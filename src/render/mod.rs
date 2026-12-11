@@ -10,6 +10,9 @@
 //! whole point of the split.
 
 pub mod accretion_disc;
+pub mod binary_disc;
+pub mod binary_ray;
+pub mod binary_view;
 pub mod black_hole_view;
 pub mod bridge;
 pub mod constants;

@@ -1167,6 +1167,9 @@ pub struct Scene {
     /// The wormhole this scene is in, if it is in one: then its bodies coast through curved space and
     /// nothing pulls on anything. See [`crate::core::wormhole`].
     pub wormhole: Option<crate::core::wormhole::WormholeSpace>,
+    /// The two black holes orbiting each other in this scene, if there are: their orbit moves them
+    /// each substep, until they merge. See [`crate::core::binary`].
+    pub binary: Option<crate::core::binary::BinaryHoles>,
     /// `BodyId` for each entry in `props`, kept in lockstep (same length, same
     /// order). Private so callers cannot desynchronize the two vectors.
     ids: Vec<BodyId>,
@@ -1190,6 +1193,7 @@ impl PartialEq for Scene {
             && self.gravity_model == other.gravity_model
             && self.collision == other.collision
             && self.wormhole == other.wormhole
+            && self.binary == other.binary
             && self.ids == other.ids
             && self.next_id == other.next_id
     }
@@ -1248,6 +1252,7 @@ impl Scene {
             gravity_model: GravityModel::Newtonian,
             collision: CollisionSettings::DEFAULT,
             wormhole: None,
+            binary: None,
             ids: Vec::new(),
             next_id: 0,
             revision: next_revision(),
@@ -1304,6 +1309,7 @@ impl Scene {
             gravity_model: GravityModel::Newtonian,
             collision: CollisionSettings::DEFAULT,
             wormhole: None,
+            binary: None,
             ids: Vec::new(),
             next_id: 0,
             revision: next_revision(),
@@ -1508,6 +1514,12 @@ impl Scene {
 
     pub fn get(&self, id: BodyId) -> Option<&Prop> {
         self.index_of(id).map(|index| &self.props[index])
+    }
+
+    /// The prop `id` stands for, to change, or `None` if it has been removed. `props` is public
+    /// too; this finds it by its id.
+    pub fn get_mut(&mut self, id: BodyId) -> Option<&mut Prop> {
+        self.index_of(id).map(|index| &mut self.props[index])
     }
 
     /// Where `id` sits in `props`, by binary search over the sorted `ids`.
@@ -1738,6 +1750,10 @@ impl Scene {
         // built from particles are touched; in any other scene this is one pass that finds none.
         let contacts = crate::collision::collision::push_contacts(&mut self.props, substep);
         crate::core::integrator::integrate_gravity_with(&mut self.props, substep, softening, model);
+        // Two black holes orbiting each other: gravity has just moved them with everything else,
+        // and their orbit puts them back where it says (or merges them), before anything below
+        // looks at where they are. Everything else was pulled from where they started the substep.
+        self.advance_binary(substep);
         // The heat the contacts made, now that the substep's velocities are final: see
         // `push_contacts` for why it waits for gravity.
         contacts.heat(&mut self.props, substep);

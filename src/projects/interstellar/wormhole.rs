@@ -16,9 +16,48 @@ use crate::projects::interstellar::constants::{
     WORMHOLE_TIME_SCALE,
 };
 
+/// Which of the two shapes of [`WormholeShape`] the wormhole has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WormholeForm {
+    /// A cylinder with flaring mouths, set by the half-length and the lensing width: the film's.
+    #[default]
+    Dneg,
+    /// `r² = ρ² + ℓ²`, set by the throat alone: no tunnel, and mouths that flare over a throat
+    /// radius.
+    Ellis,
+}
+
+impl WormholeForm {
+    /// Both forms, in menu order.
+    pub const ALL: [Self; 2] = [Self::Dneg, Self::Ellis];
+
+    /// The form's name in `wormhole.toml`: `dneg` or `ellis`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dneg => "dneg",
+            Self::Ellis => "ellis",
+        }
+    }
+
+    /// The form a name in `wormhole.toml` stands for, or `None` for an unknown name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|form| form.name() == name)
+    }
+
+    /// How the menu shows the form.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dneg => "Dneg (the film's)",
+            Self::Ellis => "Ellis",
+        }
+    }
+}
+
 /// The wormhole's shape, as set in `config/wormhole.toml` and the menu.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WormholeSettings {
+    /// Which shape: the two lengths below are the Dneg shape's, and the Ellis shape ignores them.
+    pub form: WormholeForm,
     /// The throat's radius `ρ`, in world units.
     pub throat_units: f32,
     /// Half the tunnel's length, `a/ρ`.
@@ -30,6 +69,7 @@ pub struct WormholeSettings {
 impl Default for WormholeSettings {
     fn default() -> Self {
         Self {
+            form: WormholeForm::Dneg,
             throat_units: DEFAULT_WORMHOLE_THROAT_UNITS,
             half_length: DEFAULT_WORMHOLE_HALF_LENGTH,
             lensing_width: DEFAULT_WORMHOLE_LENSING_WIDTH,
@@ -55,6 +95,9 @@ impl WormholeSettings {
             Self::default()
         };
         let throat = f64::from(settings.throat_units);
+        if settings.form == WormholeForm::Ellis {
+            return WormholeShape::Ellis { throat };
+        }
         let half_length = f64::from(settings.half_length) * throat;
         let flare = f64::from(settings.lensing_width) * throat
             / crate::physics_utils::relativity::wormhole::lensing_width_per_flare();

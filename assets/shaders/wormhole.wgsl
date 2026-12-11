@@ -19,6 +19,8 @@ struct Wormhole {
     camera: vec4<f32>,
     // x = half-length, y = flare, z = step fraction, w = exposure.
     shape: vec4<f32>,
+    // x = 1 for the Ellis shape (then the half-length is 0 and the flare 1), 0 for the Dneg.
+    form: vec4<u32>,
     // x = most steps, y = what to draw (0 the skies, 1 the test pattern), z = 1 for stars, w = how many
     // bodies there are.
     limits: vec4<u32>,
@@ -62,6 +64,9 @@ const STAR_SIZE_RAD: f32 = 0.0012;
 
 // Mirrors `radius`.
 fn radius(l: f32) -> f32 {
+    if wormhole.form.x == 1u {
+        return sqrt(1.0 + l * l);
+    }
     let outside = abs(l) - wormhole.shape.x;
     if outside <= 0.0 {
         return 1.0;
@@ -72,6 +77,9 @@ fn radius(l: f32) -> f32 {
 
 // Mirrors `slope`.
 fn slope(l: f32) -> f32 {
+    if wormhole.form.x == 1u {
+        return l / sqrt(1.0 + l * l);
+    }
     let outside = abs(l) - wormhole.shape.x;
     if outside <= 0.0 {
         return 0.0;

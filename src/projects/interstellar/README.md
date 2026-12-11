@@ -31,12 +31,13 @@ description of a world, not a renderer.
 | `objects.rs` | `StellarObject` and `stellar_object`: the dwarfs, neutron star, and black holes the `B` key places into a running experiment. |
 | `jovian.rs` | `experiment_4`: Jupiter and the Galilean moons. `jovian_primary`, `jovian_orbit_speed_units_s`, `jovian_orbit_period_seconds`. |
 | `scale_check.rs` | `experiment_5`: a static size-comparison row. `ScaleRow`, `scale_rows`, `scale_check_layout`. A ruler, not a simulation. |
+| `binary_black_hole.rs` | `experiment_10`: two black holes on their post-Newtonian orbit (`core::binary`), merging into one. `binary_black_hole`, `HEAVY_HOLE_NAME`, `LIGHT_HOLE_NAME`. |
 | `black_hole.rs` | `experiment_6`: Sgr A*, spinning, with an accretion disc and six real S-stars on their measured orbits. `black_hole`, `SStar` and `s_star_state` (a measured orbit to a position and velocity), `spinning_horizon_units`, `BlackHoleRadii` and `black_hole_radii` (the non-spinning radii, for comparison), `black_hole_centre_units`, `SGR_A_STAR_NAME`. |
 | `earth_moon.rs` | `experiment_7`: the Earth and the Moon alone, at true size and distance, both orbiting their barycentre. `earth_moon_system`, `earth_moon_primary`, `earth_moon_satellite`, `earth_moon_mass_fraction`, `earth_moon_orbit_speed_units_s`, `earth_moon_orbit_period_seconds`. |
 | `moon_forming.rs` | `experiment_8`: the Moon-forming impact, the same planets as `experiment_1` meeting at escape speed and `45°`. `moon_forming_impact_with`, `moon_forming_impact_seconds` (Barker's equation for the parabolic approach), `moon_forming_impact_speed_m_s`, `moon_forming_angular_momentum`. |
 | `wormhole.rs` | `experiment_9`: `WormholeSettings` (throat, length, lensing width; `config/wormhole.toml`), `wormhole`, `is_wormhole`. Empty but for what `B` places. No gravity. |
 
-## The nine experiments
+## The ten experiments
 
 | Slug | Also | What it is |
 | --- | --- | --- |
@@ -48,7 +49,8 @@ description of a world, not a renderer.
 | `experiment_6` | `6`, `black-hole`, `sgr-a` | Sgr A*, spinning at `a = 0.9`, with a glowing accretion disc dragged round it. |
 | `experiment_7` | `7`, `earth-moon`, `earth`, `moon`, `luna` | The Earth and the Moon alone, at true size and true distance, both orbiting their barycentre every `27.3` days. |
 | `experiment_8` | `8`, `moon-forming`, `oblique`, `canonical` | The Moon-forming impact: the same particle planets meeting at their mutual escape speed (`9.25 km/s`) and at `45°` after `1.5` hours, with `1.1` times the Earth–Moon system's angular momentum. They merge into one hot, spinning body and throw material onto orbits that clear its surface. The particles spin, so angular momentum is kept exactly. Measured on the GPU after a day: `1.6%` to `2.0%` of the mass in the disk from `2,000` to `20,000` particles per planet, `1.5` lunar masses, inside the one to two Canup (2004) finds. |
-| `experiment_9` | `9`, `wormhole` | A traversable wormhole (James et al. 2015) `10` million km across between two skies: look into the mouth, fly through it and back. `V` draws both skies' latitudes and longitudes; `G` shows or hides the geometry view; the shape is Configuration > Wormhole, applied at once. |
+| `experiment_9` | `9`, `wormhole` | A traversable wormhole (James et al. 2015) `10` million km across between two skies: look into the mouth, fly through it and back. `V` draws both skies' latitudes and longitudes; `G` shows or hides the geometry view; the shape (the film's Dneg or Ellis's) is Configuration > Wormhole, applied at once. |
+| `experiment_10` | `10`, `binary`, `binary-black-hole`, `merger` | Two black holes of similar mass (`4.3` and `3.4` million suns, not spinning) in a circumbinary disc of gas with a cavity and streams (Holman & Wiegert 1999), spiralling together as they radiate gravitational waves (post-Newtonian, Kidder 1995), until they merge into one spinning hole (Barausse & Rezzolla 2009; Barausse, Morozova & Rezzolla 2012). About two and a half minutes to the merger at `500×`. |
 
 ```bash
 cargo run --release                          # experiment_1

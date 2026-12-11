@@ -16,10 +16,12 @@
 //!   out over a length set by `ℳ`:
 //!   `r = ρ + ℳ [x atan x − ½ ln(1 + x²)]`, `x = 2(|ℓ| − a)/(πℳ)`, and `r = ρ` for `|ℓ| < a`.
 //!   James, von Tunzelmann, Franklin & Thorne (2015), "Visualizing Interstellar's Wormhole",
-//!   American Journal of Physics, doi:10.1119/1.4916949, arXiv:1502.03809, eqs. (5a–c). How sharply
+//!   American Journal of Physics 83(6), 486–499, doi:10.1119/1.4916949, arXiv:1502.03809, eqs. (5a–c)
+//!   (volume and pages checked at Crossref). How sharply
 //!   it flares is given as the lensing width `𝒲 = 1.42953… ℳ` (their eq. 7).
-//! - **Ellis**, `r² = ρ² + ℓ²` (the same paper's eqs. 1–2, credited there to Ellis 1973). Kept
-//!   because light's whole bend through it has a closed form, which the tests hold the integrator to.
+//! - **Ellis**, `r² = ρ² + ℓ²` (the same paper's eqs. 1–2, credited there to Ellis 1973). Light's
+//!   whole bend through it has a closed form, which the tests hold the integrator to; it can be
+//!   chosen in `experiment_9` (`form = "ellis"` in `config/wormhole.toml`).
 //!
 //! # Light, and anything coasting
 //!
@@ -285,6 +287,315 @@ impl WormholePath {
         }
         None
     }
+
+    /// The path followed until it has gone `angle` round the centre (`B > 0`, so `α` only grows),
+    /// and how far that took; `None` if it would take more than `max_length`, or if it leaves for
+    /// good first.
+    ///
+    /// It has left for good when heading out where `r′ = k ≥ ½`: from there `α` can grow by no more
+    /// than `asin(B/r)/k`, which is what a cone of that slope allows, and `r′` only grows outwards.
+    pub fn sweep(
+        mut self,
+        shape: &WormholeShape,
+        impact: f64,
+        angle: f64,
+        fraction: f64,
+        max_length: f64,
+    ) -> Option<(Self, f64)> {
+        let mut length = 0.0;
+        while length < max_length {
+            let slope = shape.slope(self.l) * self.l.signum();
+            if self.l * self.p > 0.0 && slope >= 0.5 {
+                let left = (impact / shape.radius(self.l)).min(1.0).asin() / slope;
+                if self.angle + left < angle {
+                    return None;
+                }
+            }
+            let h = (fraction * shape.scale(self.l)).min(max_length - length);
+            let next = self.step(shape, impact, h);
+            if next.angle < angle {
+                self = next;
+                length += h;
+                continue;
+            }
+            // Within this step: the part of it that ends at `angle`, by bisection, as `α` grows
+            // along it.
+            let (mut low, mut high) = (0.0, h);
+            for _ in 0..100 {
+                let middle = 0.5 * (low + high);
+                if middle <= low || middle >= high {
+                    break;
+                }
+                if self.step(shape, impact, middle).angle < angle {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
+            }
+            return Some((self.step(shape, impact, high), length + high));
+        }
+        None
+    }
+}
+
+/// A path between two places, as [`geodesic_between`] and [`shortest_between`] give it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geodesic {
+    /// The heading at the start, from `+ℓ`: positive towards the place it goes round to, negative
+    /// for the long way round.
+    pub heading: f64,
+    /// Its length.
+    pub length: f64,
+}
+
+/// Where the path from `l_from` at `heading` (`0 < heading < π`) has got to when it has gone
+/// `angle` round the centre, and how far that took.
+fn swept(
+    shape: &WormholeShape,
+    l_from: f64,
+    heading: f64,
+    angle: f64,
+    fraction: f64,
+    max_length: f64,
+) -> Option<(f64, f64)> {
+    let (start, impact) = WormholePath::start(shape, l_from, heading);
+    start
+        .sweep(shape, impact, angle, fraction, max_length)
+        .map(|(end, length)| (end.l, length))
+}
+
+/// The straightest path from `ℓ = l_from` to `ℓ = l_to` that goes `angle` round the centre
+/// (`0 ≤ angle ≤ π`), found from `guess`, a heading in `(0, π)`; `None` if none is found no longer
+/// than `max_length`.
+///
+/// The heading is solved for by bracketing from `guess` and then regula falsi (the Illinois
+/// variant): the path from `guess` and those near it are followed until they have gone `angle`
+/// round. For two places close together compared with the length the geometry changes over, the
+/// guess of flat space is close and the path found is the shortest. [`shortest_between`] looks at
+/// every heading.
+pub fn geodesic_between(
+    shape: &WormholeShape,
+    l_from: f64,
+    l_to: f64,
+    angle: f64,
+    guess: f64,
+    fraction: f64,
+    max_length: f64,
+) -> Option<Geodesic> {
+    if angle <= 0.0 {
+        return radial(l_from, l_to, max_length);
+    }
+    from_guess(shape, l_from, l_to, angle, guess, fraction, max_length)
+        .or_else(|| shortest_between(shape, l_from, l_to, angle, fraction, max_length))
+}
+
+/// [`geodesic_between`] without falling back on [`shortest_between`].
+fn from_guess(
+    shape: &WormholeShape,
+    l_from: f64,
+    l_to: f64,
+    angle: f64,
+    guess: f64,
+    fraction: f64,
+    max_length: f64,
+) -> Option<Geodesic> {
+    let edge = 1.0e-9;
+    let miss = |heading: f64| {
+        swept(shape, l_from, heading, angle, fraction, max_length).map(|(l, _)| l - l_to)
+    };
+    let guess = guess.clamp(edge, std::f64::consts::PI - edge);
+    let first = miss(guess);
+    // Out from the guess, both ways, in widening steps, until the miss changes sign.
+    let mut bracket = None;
+    // Near straight up or down `ℓ` a small turn of the heading moves the landing far, so the first
+    // step is a small part of the way to either.
+    let mut width = 0.05 * guess.min(std::f64::consts::PI - guess).min(0.2);
+    'widen: while width < 4.0 {
+        for heading in [guess + width, guess - width] {
+            let heading = heading.clamp(edge, std::f64::consts::PI - edge);
+            if let (Some(a), Some(b)) = (first, miss(heading)) {
+                if a == 0.0 {
+                    bracket = Some(((guess, a), (guess, a)));
+                    break 'widen;
+                }
+                if a.signum() != b.signum() {
+                    bracket = Some(((guess, a), (heading, b)));
+                    break 'widen;
+                }
+            }
+        }
+        width *= 2.0;
+    }
+    let (low, high) = bracket?;
+    refine(shape, l_from, l_to, angle, fraction, max_length, low, high)
+}
+
+/// The heading between `a` and `b`, whose misses differ in sign, at which the path lands at `l_to`.
+#[allow(clippy::too_many_arguments)]
+fn refine(
+    shape: &WormholeShape,
+    l_from: f64,
+    l_to: f64,
+    angle: f64,
+    fraction: f64,
+    max_length: f64,
+    (mut a, mut fa): (f64, f64),
+    (mut b, mut fb): (f64, f64),
+) -> Option<Geodesic> {
+    let tolerance = 1.0e-12 * shape.throat();
+    let mut side = 0;
+    for _ in 0..200 {
+        let c = if fa == fb {
+            0.5 * (a + b)
+        } else {
+            (a * fb - b * fa) / (fb - fa)
+        };
+        let (l, length) = swept(shape, l_from, c, angle, fraction, max_length)?;
+        let fc = l - l_to;
+        if fc.abs() <= tolerance || (b - a).abs() <= 1.0e-15 {
+            return Some(Geodesic { heading: c, length });
+        }
+        if fc.signum() == fb.signum() {
+            (b, fb) = (c, fc);
+            if side == -1 {
+                fa *= 0.5;
+            }
+            side = -1;
+        } else {
+            (a, fa) = (c, fc);
+            if side == 1 {
+                fb *= 0.5;
+            }
+            side = 1;
+        }
+    }
+    None
+}
+
+/// Straight along `ℓ`, the one path between two places of one label.
+fn radial(l_from: f64, l_to: f64, max_length: f64) -> Option<Geodesic> {
+    let length = (l_to - l_from).abs();
+    (length <= max_length).then_some(Geodesic {
+        heading: if l_to >= l_from {
+            0.0
+        } else {
+            std::f64::consts::PI
+        },
+        length,
+    })
+}
+
+/// From `landed`, a heading and its miss, towards `gone`, a heading whose path leaves first: two
+/// headings whose misses differ in sign, or `None` if there are none before the edge between them.
+fn towards_edge(
+    miss: &impl Fn(f64) -> Option<f64>,
+    landed: (f64, f64),
+    gone: f64,
+) -> Option<((f64, f64), (f64, f64))> {
+    let (mut inside, mut outside) = (landed, gone);
+    for _ in 0..60 {
+        let middle = 0.5 * (inside.0 + outside);
+        match miss(middle) {
+            Some(f) if f.signum() != inside.1.signum() => return Some((inside, (middle, f))),
+            Some(f) => inside = (middle, f),
+            None => outside = middle,
+        }
+    }
+    None
+}
+
+/// How many headings [`shortest_between`] tries each way round.
+const SCAN_HEADINGS: usize = 96;
+
+/// The shortest straightest path from `ℓ = l_from` to `ℓ = l_to` that goes `angle` round the
+/// centre (`0 ≤ angle ≤ π`) or `2π − angle` the other way, no longer than `max_length`.
+///
+/// Every heading is tried, `SCAN_HEADINGS` (96) each way, closer together towards straight up and down
+/// `ℓ` (as the nodes of Chebyshev polynomials are), and each change of sign of the miss refined;
+/// and the path from the heading flat space would give, as [`geodesic_between`] finds it. A path
+/// that winds round the throat more than once is not looked for: it is longer than the throat's
+/// circumference. Nor is one that all but circles the throat (`B` within a hair of `ρ`, where the
+/// landing changes faster than any scan resolves): with no tunnel and a sharp mouth, a path that
+/// crosses from radius `r₁` to `r₂` without circling goes round by less than
+/// `acos(B/r₁) + acos(B/r₂) − 2 acos(B/ρ)`, as in two flat spaces joined at the throat, so two places
+/// on either side further round than that may find no path.
+pub fn shortest_between(
+    shape: &WormholeShape,
+    l_from: f64,
+    l_to: f64,
+    angle: f64,
+    fraction: f64,
+    max_length: f64,
+) -> Option<Geodesic> {
+    if angle <= 0.0 {
+        return radial(l_from, l_to, max_length);
+    }
+    let round = shape.radius(0.5 * (l_from + l_to)) * angle;
+    let mut best = from_guess(
+        shape,
+        l_from,
+        l_to,
+        angle,
+        round.atan2(l_to - l_from),
+        fraction,
+        max_length,
+    );
+    let tau = std::f64::consts::TAU;
+    for (way, sweep) in [(1.0, angle), (-1.0, tau - angle)] {
+        if sweep >= tau {
+            continue;
+        }
+        let headings = (1..SCAN_HEADINGS)
+            .map(|i| {
+                let node = std::f64::consts::PI * i as f64 / SCAN_HEADINGS as f64;
+                std::f64::consts::FRAC_PI_2 * (1.0 - node.cos())
+            })
+            .collect::<Vec<_>>();
+        let misses = headings
+            .iter()
+            .map(|&heading| {
+                swept(shape, l_from, heading, sweep, fraction, max_length).map(|(l, _)| l - l_to)
+            })
+            .collect::<Vec<_>>();
+        let miss = |heading: f64| {
+            swept(shape, l_from, heading, sweep, fraction, max_length).map(|(l, _)| l - l_to)
+        };
+        for i in 1..headings.len() {
+            let (a, b) = (headings[i - 1], headings[i]);
+            let ends = match (misses[i - 1], misses[i]) {
+                (Some(fa), Some(fb)) if fa.signum() != fb.signum() || fa == 0.0 => {
+                    ((a, fa), (b, fb))
+                }
+                // Next to headings whose paths leave first, the landing runs off to either end, so
+                // a landing can hide between: towards the edge until the miss changes sign.
+                (Some(fa), None) => match towards_edge(&miss, (a, fa), b) {
+                    Some(found) => found,
+                    None => continue,
+                },
+                (None, Some(fb)) => match towards_edge(&miss, (b, fb), a) {
+                    Some(found) => found,
+                    None => continue,
+                },
+                _ => continue,
+            };
+            let Some(found) = refine(
+                shape, l_from, l_to, sweep, fraction, max_length, ends.0, ends.1,
+            ) else {
+                continue;
+            };
+            // A change of sign across a jump (a path that all but circles the throat lands on
+            // either side) is not a landing.
+            let landed = swept(shape, l_from, found.heading, sweep, fraction, max_length)
+                .is_some_and(|(l, _)| (l - l_to).abs() <= 1.0e-9 * shape.scale(l_to));
+            if landed && best.is_none_or(|b| found.length < b.length) {
+                best = Some(Geodesic {
+                    heading: way * found.heading,
+                    length: found.length,
+                });
+            }
+        }
+    }
+    best
 }
 
 #[cfg(test)]

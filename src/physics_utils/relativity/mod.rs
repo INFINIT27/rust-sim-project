@@ -21,6 +21,7 @@
 //! | [`dynamics`] | Force and acceleration, where `F = ma` becomes `γ³ma` along the motion and `γma` across it. |
 //! | [`energy`] | `E = γmc²`, `KE = (γ−1)mc²`, and work — where `W = ΔKE` survives **unchanged**. |
 //! | [`spacetime`] | Events: the Lorentz transformation, the interval, and the relativity of simultaneity. |
+//! | [`superposed`] | Two black holes' spacetime as the sum of their Kerr–Schild pieces, and light through it. |
 //! | [`rapidity`] | `φ = atanh β`, which adds where velocity does not, and motion under constant proper acceleration. |
 //! | [`doppler`] | Frequency shift of light from a moving source, along the line of sight and at any angle. |
 //! | [`energy_momentum`] | `E² = (pc)² + (mc²)²`, invariant mass, light (`m = 0`), and mass–energy conversion. |
@@ -29,6 +30,7 @@
 //! | [`four_vector`] | `FourVector`, the Minkowski product, and the boost in any direction. |
 //! | [`gravity`] | General relativity around one mass: clock rates, redshift, perihelion precession, light bending. |
 //! | [`kerr`] | Spinning black holes: horizon, ergosphere, ISCO, photon orbits, frame dragging, the accretion disc's flux, and motion in Kerr–Schild coordinates. |
+//! | [`binary`] | Two black holes orbiting each other: the post-Newtonian inspiral, its end, and the merged hole. |
 //!
 //! The last two mirror the parent layer's own split — [`conservation_laws`] holds momentum and
 //! [`newtons_laws`] holds force, so [`momentum`] and [`dynamics`] sit in the same relationship here.
@@ -76,6 +78,7 @@
 //! The original eight modules are re-exported from the crate root; the later ones are reached by
 //! path, for example `physics_utils::relativity::doppler::redshift`.
 
+pub mod binary;
 pub mod collisions;
 pub mod constants;
 pub mod doppler;
@@ -90,6 +93,7 @@ pub mod lorentz;
 pub mod momentum;
 pub mod rapidity;
 pub mod spacetime;
+pub mod superposed;
 pub mod time_dilation;
 pub mod velocity;
 pub mod velocity_3d;

@@ -19,6 +19,7 @@
 //! - [`integrator`] — the body of the `Scene::step` seam: mutual gravitation,
 //!   composed entirely from [`crate::physics_utils`] functions.
 
+pub mod binary;
 pub mod constants;
 pub mod integrator;
 pub mod scene;

@@ -103,6 +103,7 @@ cargo run --release -- scale    # the planets side by side at true size
 cargo run --release -- black-hole  # Sgr A*, the Milky Way's central black hole
 cargo run --release -- earth-moon  # the Earth and the Moon at true size and distance
 cargo run --release -- wormhole    # a traversable wormhole to fly through
+cargo run --release -- binary      # two black holes spiralling together until they merge
 ```
 
 Inside the window, `Esc` > Experiments lists them all, and clicking one switches to it.

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::performance::BlackHoleQuality;
+use crate::projects::interstellar::wormhole::WormholeForm;
 use crate::render::constants::{
     WORMHOLE_BODY_AMBIENT, WORMHOLE_BODY_BRIGHTNESS, WORMHOLE_BODY_GLOW, WORMHOLE_NEBULA_CELLS,
     WORMHOLE_NEBULA_COLOUR, WORMHOLE_NEBULA_EDGES, WORMHOLE_NEBULA_TINT, WORMHOLE_PATTERN_FAR,
@@ -20,6 +21,7 @@ fn shader(name: &str) -> String {
 
 fn settings() -> WormholeSettings {
     WormholeSettings {
+        form: WormholeForm::Dneg,
         throat_units: 5.0,
         half_length: 0.5,
         lensing_width: 0.05,
@@ -140,6 +142,27 @@ fn the_uniform_is_in_throat_radii() {
     };
     let uniform = WormholeUniform::new(&shape, &place, BlackHoleView::Shaded, &dark);
     assert_eq!((uniform.limits.y, uniform.limits.z), (0, 0));
+    assert_eq!(uniform.form, UVec4::ZERO);
+}
+
+#[test]
+fn the_ellis_shape_is_marched_as_ellis() {
+    let ellis = WormholeSettings {
+        form: WormholeForm::Ellis,
+        ..settings()
+    }
+    .shape();
+    let performance = PerformanceSettings::default();
+    let ray = ray_wormhole(&ellis, &performance);
+    assert!(ray.ellis);
+    assert_eq!((ray.half_length, ray.flare), (0.0, 1.0));
+    let place = WormholePlace {
+        l: 10.0,
+        n: DVec3::Z,
+    };
+    let uniform = WormholeUniform::new(&ellis, &place, BlackHoleView::Shaded, &performance);
+    assert_eq!(uniform.form, UVec4::new(1, 0, 0, 0));
+    assert_eq!((uniform.shape.x, uniform.shape.y), (0.0, 1.0));
 }
 
 #[test]
