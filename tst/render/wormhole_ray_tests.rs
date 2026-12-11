@@ -102,6 +102,24 @@ fn every_ray_reaches_the_sky_the_f64_path_does() {
 }
 
 #[test]
+fn the_ellis_radius_and_slope_are_the_f64_ones() {
+    let (w, shape) = (RayWormhole::ellis(), WormholeShape::Ellis { throat: 1.0 });
+    for i in -500..500 {
+        let l = f64::from(i) * 0.021;
+        assert!((f64::from(radius(&w, l as f32)) - shape.radius(l)).abs() < 2e-5);
+        assert!((f64::from(slope(&w, l as f32)) - shape.slope(l)).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn every_ray_reaches_the_sky_the_f64_path_does_through_an_ellis_wormhole() {
+    let (w, shape) = (RayWormhole::ellis(), WormholeShape::Ellis { throat: 1.0 });
+    let (error, steps) = worst_error(&w, &shape);
+    println!("Ellis: worst {error:.2e} rad, most steps {steps}");
+    assert!(error < 4e-3, "Ellis: {error}");
+}
+
+#[test]
 fn low_quality_still_reaches_the_right_sky() {
     for (half, width) in SHAPES {
         let (mut w, shape) = pair(half, width);

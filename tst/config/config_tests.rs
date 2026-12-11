@@ -7,6 +7,7 @@ use crate::config::files::{
     CameraFile, CollisionFile, PerformanceFile, SpacecraftFile, TrailsFile, UiFile, WormholeFile,
 };
 use crate::performance::AntiAliasing;
+use crate::projects::interstellar::wormhole::WormholeForm;
 use crate::spacecraft::{Propulsion, Spacecraft, Trip};
 use bevy::input::keyboard::KeyCode;
 
@@ -369,6 +370,7 @@ fn every_page_saves_a_file_that_loads_back_as_what_was_saved() {
     assert_eq!(reloaded.trails, trails);
 
     let wormhole = WormholeSettings {
+        form: WormholeForm::Ellis,
         throat_units: 12.5,
         half_length: 2.0,
         lensing_width: 0.2,
@@ -383,6 +385,8 @@ fn every_page_saves_a_file_that_loads_back_as_what_was_saved() {
         let error = parse(bad, WormholeFile::into_runtime).unwrap_err();
         assert!(error.contains(&bad[..8]), "{error}");
     }
+    let error = parse("form = \"morris\"", WormholeFile::into_runtime).unwrap_err();
+    assert!(error.contains("`form`"), "{error}");
 
     let performance = PerformanceSettings {
         anti_aliasing: AntiAliasing::Fxaa,

@@ -26,8 +26,9 @@
 //! Two spheres touch when the proper distance between their places is less than their radii
 //! together, and bounce along the line between them, at the lower restitution of the two. The impulse
 //! acts along the straightest path between the centres, so momentum passed from one to the other, and
-//! angular momentum about the wormhole's centre, balance. The distance is worked out as for bodies
-//! close together compared with the throat, which touching ones are unless they are its size.
+//! angular momentum about the wormhole's centre, balance. The distance is the length of the shortest
+//! path between them ([`separation`]), followed through the curved space from the heading flat space
+//! would give, so bodies the size of the throat meet where they truly touch.
 
 use bevy::math::{DMat3, DQuat, DVec3};
 
@@ -35,7 +36,7 @@ use crate::core::constants::{
     WORMHOLE_MAX_SUBSTEPS, WORMHOLE_SUBSTEP_RADII, WORMHOLE_TRAVEL_STEP_FRACTION,
 };
 use crate::core::scene::{Body, BodyId, Prop, Scene};
-use crate::physics_utils::relativity::wormhole::{WormholePath, WormholeShape};
+use crate::physics_utils::relativity::wormhole::{geodesic_between, WormholePath, WormholeShape};
 use crate::time::simulation::TimeStep;
 
 /// A place in the wormhole: how far along it, and which way round the centre.
@@ -255,9 +256,11 @@ fn put(prop: &mut Prop, place: &WormholePlace, shape: &WormholeShape) {
     prop.body.translate(moved);
 }
 
-/// The direction at `a` (label frame, unit) to `b` and the proper distance between them, for places
-/// close together compared with the throat. `None` when they are the same place.
-pub fn separation(
+/// The direction at `a` (label frame, unit) to `b` and the proper distance between them, as if the
+/// space between them were flat: `√(Δℓ² + (r̄γ)²)`, `r̄` the radius halfway and `γ` the angle
+/// between the labels. Exact on the cylinder; good for places close together compared with the
+/// length the geometry changes over. `None` when they are the same place.
+pub fn nearby_separation(
     shape: &WormholeShape,
     a: &WormholePlace,
     b: &WormholePlace,
@@ -271,6 +274,51 @@ pub fn separation(
     (distance > 0.0).then(|| ((along * a.n + round * t) / distance, distance))
 }
 
+/// The direction at `a` (label frame, unit) to `b` along the shortest path between them, and its
+/// length, when that is less than `within`; `None` when they are the same place or further apart.
+///
+/// The path is the straightest one from the heading [`nearby_separation`] gives
+/// ([`geodesic_between`]), so it is the shortest for places close together compared with the
+/// throat, which is what `within` is for: two bodies that may touch. Pairs that
+/// [`nearby_separation`] puts more than twice `within` apart are not followed;
+/// `the_nearby_separation_is_within_a_factor_two_of_the_true_one` holds it to that.
+pub fn separation(
+    shape: &WormholeShape,
+    a: &WormholePlace,
+    b: &WormholePlace,
+    within: f64,
+) -> Option<(DVec3, f64)> {
+    let (guess, nearby) = nearby_separation(shape, a, b)?;
+    if nearby > 2.0 * within {
+        return None;
+    }
+    // On the cylinder the space is flat and the nearby separation is the path itself.
+    let mouth = shape.half_length();
+    if a.l.abs() < mouth && b.l.abs() < mouth {
+        return (nearby < within).then_some((guess, nearby));
+    }
+    let across = b.n - b.n.dot(a.n) * a.n;
+    let angle = across.length().atan2(b.n.dot(a.n));
+    let t = across.try_normalize().unwrap_or(DVec3::ZERO);
+    let heading = guess.dot(t).atan2(guess.dot(a.n));
+    let path = geodesic_between(
+        shape,
+        a.l,
+        b.l,
+        angle,
+        heading,
+        WORMHOLE_TRAVEL_STEP_FRACTION,
+        within,
+    )?;
+    let direction = if t == DVec3::ZERO {
+        // One label: straight along it.
+        a.n * path.heading.cos()
+    } else {
+        path.heading.cos() * a.n + path.heading.sin() * t
+    };
+    (path.length > 0.0 && path.length < within).then_some((direction, path.length))
+}
+
 /// Bounce two bodies off one another if they touch and are closing, and part them.
 fn bounce(
     shape: &WormholeShape,
@@ -282,12 +330,9 @@ fn bounce(
     if (at.l - bt.l).abs() > reach {
         return;
     }
-    let Some((direction, distance)) = separation(shape, at, bt) else {
+    let Some((direction, distance)) = separation(shape, at, bt, reach) else {
         return;
     };
-    if distance >= reach {
-        return;
-    }
     let inverse = |prop: &Prop| {
         if prop.immovable || prop.mass_kg <= 0.0 {
             0.0

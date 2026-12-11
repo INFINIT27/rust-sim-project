@@ -88,6 +88,8 @@ mod uniform {
         pub camera: Vec4,
         /// Half-length, flare (both in throat radii), step fraction, exposure.
         pub shape: Vec4,
+        /// `x`: `1` for the Ellis shape, `0` for the Dneg. The rest are `0`.
+        pub form: UVec4,
         /// `x`: the most steps per ray. `y`: `1` for the test pattern. `z`: `1` for stars. `w`: how many bodies.
         pub limits: UVec4,
         /// Each body: `xyz` its label, `w` its `ℓ` in throat radii.
@@ -118,6 +120,7 @@ impl WormholeUniform {
                 ray.step_fraction,
                 WORMHOLE_EXPOSURE,
             ),
+            form: UVec4::new(u32::from(ray.ellis), 0, 0, 0),
             limits: UVec4::new(
                 ray.max_steps,
                 u32::from(view == BlackHoleView::Pattern),
@@ -133,10 +136,11 @@ impl WormholeUniform {
 /// same halving and doubling as the black hole's).
 pub fn ray_wormhole(shape: &WormholeShape, settings: &PerformanceSettings) -> RayWormhole {
     let throat = shape.throat();
-    let flare = match *shape {
-        WormholeShape::Dneg { flare, .. } => flare,
-        // The shader draws the Dneg shape only.
-        WormholeShape::Ellis { throat } => throat,
+    let shipped = match *shape {
+        WormholeShape::Dneg {
+            half_length, flare, ..
+        } => RayWormhole::new((half_length / throat) as f32, (flare / throat) as f32),
+        WormholeShape::Ellis { .. } => RayWormhole::ellis(),
     };
     let quality = settings.black_hole_quality;
     let coarser = quality.step_fraction() / KERR_RAY_STEP_FRACTION;
@@ -144,10 +148,7 @@ pub fn ray_wormhole(shape: &WormholeShape, settings: &PerformanceSettings) -> Ra
     RayWormhole {
         step_fraction: WORMHOLE_RAY_STEP_FRACTION * coarser,
         max_steps: (f64::from(WORMHOLE_RAY_MAX_STEPS) * longer) as u32,
-        ..RayWormhole::new(
-            (shape.half_length() / throat) as f32,
-            (flare / throat) as f32,
-        )
+        ..shipped
     }
 }
 

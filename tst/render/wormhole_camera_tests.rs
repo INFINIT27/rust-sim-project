@@ -5,12 +5,14 @@
 
 use super::*;
 use crate::projects::interstellar::catalog::ExperimentId;
+use crate::projects::interstellar::wormhole::WormholeForm;
 use crate::render::wormhole_ray::{far_frame, march, RaySky, RayWormhole};
 use bevy::app::{App, Update};
 use bevy::math::{DVec3, EulerRot};
 
 fn settings() -> WormholeSettings {
     WormholeSettings {
+        form: WormholeForm::Dneg,
         throat_units: 5.0,
         half_length: 0.5,
         lensing_width: 0.05,

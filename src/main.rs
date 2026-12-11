@@ -25,12 +25,12 @@ use bevy::prelude::*;
 use physics_sandbox::constants::{WINDOW_HEIGHT_PX, WINDOW_MODE, WINDOW_TITLE, WINDOW_WIDTH_PX};
 use physics_sandbox::{
     catalog_lines, config_dir, discard_relaunch_dir, help_text, parse_args, saved_dir,
-    take_relaunch_dir, AccretionDiscPlugin, ArrivalPopupPlugin, BlackHoleViewPlugin, Command,
-    CompassPlugin, Config, ConfigPlugin, CrosshairPlugin, DebugUiPlugin, FloorGridPlugin,
-    FreeFlyCameraPlugin, GpuPhysicsPlugin, HudPlugin, LaunchInputPlugin, MenuInputPlugin,
-    MenuPanelPlugin, MissionPlugin, PerformancePlugin, PerformanceSettings, PlacementInputPlugin,
-    PlacementPanelPlugin, PlacementPlugin, ScenePlugin, Selection, SimulationControlsPlugin,
-    TrailPlugin, WormholeMapPlugin, WormholeViewPlugin,
+    take_relaunch_dir, AccretionDiscPlugin, ArrivalPopupPlugin, BinaryDiscPlugin, BinaryViewPlugin,
+    BlackHoleViewPlugin, Command, CompassPlugin, Config, ConfigPlugin, CrosshairPlugin,
+    DebugUiPlugin, FloorGridPlugin, FreeFlyCameraPlugin, GpuPhysicsPlugin, HudPlugin,
+    LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin, MissionPlugin, PerformancePlugin,
+    PerformanceSettings, PlacementInputPlugin, PlacementPanelPlugin, PlacementPlugin, ScenePlugin,
+    Selection, SimulationControlsPlugin, TrailPlugin, WormholeMapPlugin, WormholeViewPlugin,
 };
 
 fn main() {
@@ -170,6 +170,9 @@ fn run(selection: Selection, dir: PathBuf, config: Config, performance: Performa
     .add_plugins(AccretionDiscPlugin)
     // The hole ray-marched on the GPU, after the disc, whose CPU drawing it switches off.
     .add_plugins(BlackHoleViewPlugin)
+    // The binary black hole, after the single hole, whose view switch it reads.
+    .add_plugins(BinaryDiscPlugin)
+    .add_plugins(BinaryViewPlugin)
     // The wormhole, after the black hole, whose view and star keys it shares.
     .add_plugins(WormholeViewPlugin)
     .add_plugins(FreeFlyCameraPlugin)

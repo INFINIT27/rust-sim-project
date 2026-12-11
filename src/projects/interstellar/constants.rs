@@ -1703,6 +1703,91 @@ pub const S_STARS: [SStar; 6] = [
 ];
 
 // -----------------------------------------------------------------------
+// The binary black hole (experiment_10)
+// -----------------------------------------------------------------------
+
+/// The heavier hole of `experiment_10`, in kilograms.
+///
+/// **Why this value.** Sgr A*'s mass ([`SGR_A_STAR_MASS_KG`], `4.3e6 M☉`): a supermassive pair, as
+/// at the centre of two merging galaxies, so the horizons are several units across at the scene's
+/// `10⁹ m` unit. The binary is fictional; no such pair is known.
+///
+/// **Used by.** [`crate::projects::interstellar::binary_black_hole::binary_black_hole`].
+///
+/// **If you change it.** The orbit is in units of the total mass, so the picture scales with it and
+/// the clock with it too: [`BINARY_TIME_SCALE`] should follow.
+pub const BINARY_HEAVY_MASS_KG: f64 = SGR_A_STAR_MASS_KG;
+
+/// The mass ratio `q = m₂/m₁` of `experiment_10`'s holes.
+///
+/// **Why this value.** Similar but not equal, as asked: equal masses hide which hole is which.
+///
+/// **Used by.** [`crate::projects::interstellar::binary_black_hole::binary_black_hole`].
+///
+/// **If you change it.** Nearer `1` the remnant spins faster (to `0.686`); further from it, the
+/// lighter hole swings wider and the remnant spins slower.
+pub const BINARY_MASS_RATIO: f64 = 0.8;
+
+/// How far apart `experiment_10`'s holes start, in total masses (`GM/c²`).
+///
+/// **Why this value.** Close enough that the inspiral is watched to its end in about two minutes:
+/// Peters gives about `3,000` total-mass times (`32` hours, `4` minutes at [`BINARY_TIME_SCALE`]),
+/// and the post-Newtonian terms bring the merger in sooner (at `12` it came in about one minute).
+/// Far enough that those terms are a few per cent (`M/r = 0.07`) when it starts.
+///
+/// **Used by.** [`crate::projects::interstellar::binary_black_hole::binary_black_hole`].
+///
+/// **If you change it.** The time to the merger grows as its fourth power.
+pub const BINARY_START_SEPARATION_M: f64 = 14.0;
+
+/// Simulated seconds per real second for `experiment_10`.
+///
+/// **Why this value.** One total mass of time is `38 s`; the first orbit takes `2.8` hours and the
+/// last before the merger about one. At `500×` they take `20` and `7` seconds, and the inspiral
+/// about two minutes.
+///
+/// **Used by.** [`crate::projects::interstellar::binary_black_hole::binary_black_hole`].
+///
+/// **If you change it.** The binary is stepped in its own small steps, so any rate is accurate;
+/// bodies placed with `B` are stepped with the scene's.
+pub const BINARY_TIME_SCALE: f32 = 500.0;
+
+/// Where the camera starts for `experiment_10`, relative to the centre of mass, in world units.
+///
+/// **Why this value.** It frames [`BINARY_FRAMED_RADIUS_UNITS`] through a 45° field of view, which
+/// needs `520 / tan(22.5°) = 1,255` units; `(0, 440, 1210)` is `1,288` out (`113` total masses) and
+/// `20°` above the orbit's plane, so the orbit and the disc are seen opened out rather than edge on.
+///
+/// **Used by.** [`crate::projects::interstellar::binary_black_hole::binary_black_hole`].
+///
+/// **If you change it.** `catalog_tests::every_experiment_frames_its_own_scene` checks it is still
+/// far enough back.
+pub const BINARY_CAMERA_OFFSET_UNITS: Vec3 = Vec3::new(0.0, 440.0, 1210.0);
+
+/// Radius about the centre of mass that `experiment_10`'s opening view contains, in world units.
+///
+/// **Why this value.** The circumbinary disc's inner edge, where the stable orbits start, is at
+/// about `34` total masses (`385` units) at the start; `520` frames it and the streams inside it,
+/// and the disc runs on out of the frame to `70` total masses.
+///
+/// **Used by.** `binary_black_hole`, as the spec's
+/// [`framed_radius_units`](crate::projects::interstellar::catalog::ExperimentSpec::framed_radius_units).
+///
+/// **If you change it.** Pinned against [`BINARY_CAMERA_OFFSET_UNITS`] by `catalog_tests`.
+pub const BINARY_FRAMED_RADIUS_UNITS: f32 = 520.0;
+
+/// How long motion trails are in `experiment_10`, in world units.
+///
+/// **Why this value.** The holes' orbits are `445` and `555` units round at the start: `300` shows
+/// over half of one, and the spiral as it tightens.
+///
+/// **Used by.** `binary_black_hole`, as the spec's
+/// [`trail_length_units`](crate::projects::interstellar::catalog::ExperimentSpec::trail_length_units).
+///
+/// **If you change it.** Visual only.
+pub const BINARY_TRAIL_LENGTH_UNITS: f32 = 300.0;
+
+// -----------------------------------------------------------------------
 // The wormhole (experiment_9)
 // -----------------------------------------------------------------------
 

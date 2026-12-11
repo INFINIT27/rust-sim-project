@@ -29,9 +29,16 @@ use crate::render::constants::{
 };
 use crate::render::kerr_ray::{hash, star_field, unit};
 
-/// A Dneg wormhole as the ray-marcher sees it, in throat radii, and the march's settings.
+/// A wormhole as the ray-marcher sees it, in throat radii, and the march's settings.
+///
+/// The Ellis shape is marched as a Dneg one with no cylinder (`a = 0`) and a flare of one throat
+/// radius: the length each step is a fraction of, `√(ℳ² + (|ℓ| − a)²)`, is then `√(1 + ℓ²)`, the
+/// Ellis shape's own ([`WormholeShape::scale`](crate::physics_utils::relativity::wormhole::WormholeShape::scale)).
+/// Only the radius and the slope differ.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RayWormhole {
+    /// `true` for the Ellis shape, `r² = 1 + ℓ²`; then the half-length is `0` and the flare `1`.
+    pub ellis: bool,
     /// Half the cylinder's length, `a/ρ`.
     pub half_length: f32,
     /// The flare, `ℳ/ρ`.
@@ -43,19 +50,31 @@ pub struct RayWormhole {
 }
 
 impl RayWormhole {
-    /// The wormhole with the shipped march settings.
+    /// The Dneg wormhole with the shipped march settings.
     pub fn new(half_length: f32, flare: f32) -> Self {
         Self {
+            ellis: false,
             half_length,
             flare,
             step_fraction: WORMHOLE_RAY_STEP_FRACTION,
             max_steps: WORMHOLE_RAY_MAX_STEPS,
         }
     }
+
+    /// The Ellis wormhole with the shipped march settings.
+    pub fn ellis() -> Self {
+        Self {
+            ellis: true,
+            ..Self::new(0.0, 1.0)
+        }
+    }
 }
 
 /// The radius at `l`, in throat radii.
 pub fn radius(w: &RayWormhole, l: f32) -> f32 {
+    if w.ellis {
+        return (1.0 + l * l).sqrt();
+    }
     let outside = l.abs() - w.half_length;
     if outside <= 0.0 {
         return 1.0;
@@ -66,6 +85,9 @@ pub fn radius(w: &RayWormhole, l: f32) -> f32 {
 
 /// `dr/dℓ` at `l`.
 pub fn slope(w: &RayWormhole, l: f32) -> f32 {
+    if w.ellis {
+        return l / (1.0 + l * l).sqrt();
+    }
     let outside = l.abs() - w.half_length;
     if outside <= 0.0 {
         return 0.0;

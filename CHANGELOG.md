@@ -7,6 +7,91 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-10
+
+### Added
+
+- **The orbit of two black holes** (`physics_utils::relativity::binary`), the first part of a binary
+  black hole experiment (the plan is in `notes.md`). The relative motion is Newton plus the 1PN,
+  2PN and 2.5PN (radiation-reaction) terms of Kidder (1995), Phys. Rev. D 52, 821. The holes don't
+  spin before they merge. The inspiral ends where the orbital frequency reaches the test-mass ISCO's
+  (`MΩ = 6^{−3/2}`), and the holes then become one, with its mass and spin from Barausse, Morozova &
+  Rezzolla (2012) and Barausse & Rezzolla (2009). The plunge, merger and ringdown are not modelled,
+  and no kick is applied. Tests hold it to Kepler without the corrections, to staying circular
+  without radiation, to Peters (1964) for the decay of a wide orbit (within 5%), and to the
+  equal-mass remnant (`a_f = 0.68646`, `E_rad = 0.04827 M`).
+- **`experiment_10`, a binary black hole** (`10`, `binary`, `merger`;
+  `projects::interstellar::binary_black_hole`, `core::binary`). Two holes that don't spin, of
+  `4.3` and `3.4` million suns (fictional), start `14` total masses (`159` units) apart. At `500×`
+  they take about two and a half minutes to spiral to the merger, and then become one spinning hole under the
+  scene's Kerr gravity. The orbit puts the holes where it says after each substep's gravity
+  (`Scene::advance_binary`), so the integrator moves only the rest. Each hole's pull on anything else
+  is its Schwarzschild pull, added together. Because the body's velocity relative to each moving hole
+  is taken by subtraction, not a boost, a distant body falls about `2%` faster than Newton for the
+  two masses.
+  `Scene::get_mut` is new, to change a prop by its id.
+- **The spacetime of two black holes** (`physics_utils::relativity::superposed`): the superposed
+  Kerr–Schild metric `η + 2H₁l₁l₁ + 2H₂l₂l₂` (Lopez Armengol et al. 2021, ApJ 913, 16, eq. 11) with
+  the holes frozen and not boosted. Its inverse comes in closed form from the Woodbury identity,
+  checked against a numerical inverse, and light rays follow Hamilton's equations. In the tests,
+  light bends as Einstein's `4M/b` round one hole and round the pair's total mass far away.
+  This is the `f64` reference the binary's shader will be held to.
+- **The binary black hole, ray-marched on the GPU** (`render::binary_ray`, its twin;
+  `render::binary_view`; `assets/shaders/binary_black_hole.wgsl`). Each pixel's light is followed
+  back through the two holes' superposed metric, frozen at the frame, into either hole or out to the
+  lensed stars. Both shadows show, and the stars between them are squeezed together. The holes'
+  bodies are hidden while the pair is ray-marched. The view uses the single hole's settings and
+  keys: `V` puts a latitude–longitude test pattern on the sky. At the merger the view hands over to
+  the single hole's. The twin's light follows the analytic gradient of the closed-form inverse and
+  is held to the `f64` reference: the rates, the sky each ray comes from (within `2` mrad), and a lone
+  hole's shadow at `3√3 m`. Not yet: the holes' motion during the light's crossing, and their
+  boost.
+- **A circumbinary disc round the binary black hole** (`render::binary_disc`, drawn by the binary's
+  shader). It holds 10,000 clumps of gas on Keplerian orbits round the centre of mass, from Holman &
+  Wiegert's stability edge (`circumbinary_stability_radius`, 1999 AJ 117, 621, eq. 3: `2.42a` for
+  these masses) out to `70 M`.
+  - The inflow is sped up to one orbit per `e`-fold in radius. Gas drifting past the edge is let go
+    into the two holes' Newtonian pull. The same inflow torque keeps acting on it in the cavity, so
+    it drifts in until the binary breaks its orbit, and the clumps form streams. Some are swallowed
+    (within `3m` of a hole), and some are flung back out to rejoin the disc.
+  - Each clump let go brings a fresh one in at the outer edge, so the disc keeps its steady flow.
+  - The light is a steady thin disc's, `F = (3GMṀ/8πr³)(1 − √(r_in/r))`, derived in the module docs,
+    with Shakura & Sunyaev and Frank, King & Raine not read at first hand. It is fed at `10%` of
+    Eddington, as the single hole's disc is. The streams are drawn at the disc's peak temperature.
+  - The gas is splatted each frame into a texture over the plane, holding coverage and velocity. The
+    shader composites it at every crossing of the plane, redshifted by the gas's motion in the
+    superposed metric. `V` paints the disc as a test pattern.
+  - The holes now start `14 M` apart (was `12`). The camera starts `113 M` out to frame the disc,
+    which also frames the remnant's disc after the merger. The disc ends at the merger.
+
+## 2026-12-09
+
+### Added
+
+- **The Ellis wormhole can be chosen in `experiment_9`** (`form = "ellis"` in `wormhole.toml`, or
+  `Esc` > Configuration > Wormhole > Shape). It was already in the maths but could not be drawn: the
+  ray-marcher and its twin (`RayWormhole::ellis`) now march it as a Dneg wormhole with no tunnel and
+  a flare of one throat radius, which gives the same step lengths, and use its own radius and slope.
+  Its rays reach the sky the `f64` paths do, within the same `4·10⁻³` rad
+  (`every_ray_reaches_the_sky_the_f64_path_does_through_an_ellis_wormhole`). The Dneg sliders are
+  greyed out while it is chosen.
+
+### Fixed
+
+- **Bodies in a wormhole touch where the shortest path between them says** (`core::wormhole::separation`).
+  The distance was worked out as if the space between them were flat (`√(Δℓ² + (r̄γ)²)`), which is
+  exact on the cylinder only, and wrong for bodies the throat's size round a mouth. It is now the
+  length of the straightest path between them, found by shooting from the flat-space heading
+  (`geodesic_between`). A search over every heading (`shortest_between`) holds it to being the
+  shortest, and lands on the flat chord far out and the unrolled strip on the cylinder. Pairs the
+  flat formula puts more than twice the reach apart are not followed, and a test holds the flat
+  formula to within that factor of the true distance.
+
+### Docs
+
+- **James et al. (2015) cited in full**: American Journal of Physics 83(6), 486–499, volume and
+  pages checked at Crossref.
+
 ## 2026-11-27
 
 ### Changed

@@ -4,6 +4,7 @@ use super::*;
 
 fn settings() -> WormholeSettings {
     WormholeSettings {
+        form: WormholeForm::Dneg,
         throat_units: 5.0,
         half_length: 0.5,
         lensing_width: 0.05,
@@ -16,6 +17,29 @@ fn the_shape_is_the_settings_in_world_units() {
         settings().shape(),
         WormholeShape::dneg(5.0, 2.5, f64::from(0.05_f32) * 5.0).unwrap()
     );
+}
+
+#[test]
+fn the_ellis_form_has_the_throat_alone() {
+    let ellis = WormholeSettings {
+        form: WormholeForm::Ellis,
+        ..settings()
+    };
+    assert_eq!(ellis.shape(), WormholeShape::Ellis { throat: 5.0 });
+    let longer = WormholeSettings {
+        half_length: 3.0,
+        lensing_width: 0.3,
+        ..ellis
+    };
+    assert_eq!(longer.shape(), ellis.shape());
+}
+
+#[test]
+fn the_form_names_round_trip() {
+    for form in WormholeForm::ALL {
+        assert_eq!(WormholeForm::from_name(form.name()), Some(form));
+    }
+    assert_eq!(WormholeForm::from_name("morris"), None);
 }
 
 #[test]

@@ -567,18 +567,24 @@ pub fn hole_body(scene: &Scene) -> Option<BodyId> {
         .map(|(id, _)| id)
 }
 
-/// Bevy system that hides the hole's own body while the hole is ray-marched. Its mesh is an opaque
-/// ball that would cover the near side of the ray-marched disc; the shader draws the true shadow
-/// in its place. With the ray-marcher off it is shown, as the fallback.
+/// Bevy system that hides the hole's own body while the hole is ray-marched, and both holes' bodies
+/// while a binary black hole is ([`crate::render::binary_view`]). Their meshes are opaque balls
+/// that would cover the near side of the ray-marched picture; the shaders draw the true shadows in
+/// their place. With the ray-marcher off they are shown, as the fallback.
 pub fn hide_hole_body_system(
     scene: Res<Scene>,
     settings: Option<Res<PerformanceSettings>>,
     mut bodies: Query<(&MirroredBody, &mut Visibility), Without<BlackHoleSphere>>,
 ) {
     let hole = hole_body(&scene);
+    let pair = scene
+        .binary
+        .as_ref()
+        .map(|binary| [binary.heavy, binary.light]);
     let marched = ray_marched(settings.as_deref());
     for (body, mut visibility) in &mut bodies {
-        let wanted = if marched && Some(body.0) == hole {
+        let drawn = Some(body.0) == hole || pair.is_some_and(|pair| pair.contains(&body.0));
+        let wanted = if marched && drawn {
             Visibility::Hidden
         } else {
             Visibility::Inherited

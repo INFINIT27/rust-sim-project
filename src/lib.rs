@@ -69,7 +69,9 @@ pub use crate::projects::interstellar::catalog::{
 pub use crate::projects::interstellar::random::Rng;
 
 // The wormhole: its settings and its scene.
-pub use crate::projects::interstellar::wormhole::{is_wormhole, wormhole, WormholeSettings};
+pub use crate::projects::interstellar::wormhole::{
+    is_wormhole, wormhole, WormholeForm, WormholeSettings,
+};
 
 // The interstellar objects the `B` key can place, and the catalog they come from.
 pub use crate::projects::interstellar::objects::{stellar_object, StellarObject};
@@ -302,6 +304,11 @@ pub use crate::core::wormhole::{separation, WormholeSpace};
 pub use crate::render::accretion_disc::{
     advance_accretion_disc_system, blackbody_rgb, disc_source, ergosphere_outline, AccretionDisc,
     AccretionDiscPlugin, DiscParticle, DiscProfile, Plunge,
+};
+pub use crate::render::binary_disc::{BinaryClump, BinaryDisc, BinaryDiscPlugin, PlaneHoles};
+pub use crate::render::binary_ray::{BinaryRayEnd, RayBinary};
+pub use crate::render::binary_view::{
+    sync_binary_view_system, BinaryMaterial, BinarySphere, BinaryUniform, BinaryViewPlugin,
 };
 pub use crate::render::black_hole_view::{
     gas_image, hide_hole_body_system, hole_body, ray_marched, sphere_radius_rg, splat_gas,

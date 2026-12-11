@@ -1064,6 +1064,149 @@ pub const BLACK_HOLE_SHADER_PATH: &str = "shaders/black_hole.wgsl";
 /// well outside the disc's edge, [`DISC_OUTER_RADIUS_RG`].
 pub const BLACK_HOLE_VIEW_SPHERE_RG: f32 = 100.0;
 
+/// Where the two black holes' ray-marching fragment shader lives, relative to `assets/`.
+///
+/// **Why this value.** Beside `black_hole.wgsl`, the single hole's.
+///
+/// **Used by.** [`BinaryMaterial`](crate::render::binary_view::BinaryMaterial).
+///
+/// **If you change it.** The file must move with it. A missing shader is a runtime error: the app
+/// logs an asset-not-found and the pair is not drawn.
+pub const BINARY_SHADER_PATH: &str = "shaders/binary_black_hole.wgsl";
+
+/// How far from the two holes' centre of mass, in total masses `M`, their light is followed: the
+/// radius of the sphere they are ray-marched on, and where a ray leaving it is taken to come from
+/// the sky.
+///
+/// **Why this value.** It must hold the circumbinary disc, out to [`BINARY_DISC_OUTER_M`], with room:
+/// `1.5` times its edge, as the single hole's sphere is to its disc. Light leaving a radius `R` past
+/// a mass `M` at impact `b` is bent by about `Mb/R²` more on its way out: at `105 M`, under `0.002`
+/// rad for light that passed the holes within `20 M`, and `0.006` for light off the disc's edge.
+///
+/// **Used by.** [`crate::render::binary_ray`] and [`crate::render::binary_view`].
+///
+/// **If you change it.** Smaller ends rays while they are still bending, and cuts off the disc;
+/// larger costs a few more steps per pixel, since steps grow with distance.
+pub const BINARY_RAY_SKY_M: f32 = 105.0;
+
+/// How many clumps of gas make up the circumbinary disc.
+///
+/// **Why this value.** As many as the single hole's disc ([`DISC_PARTICLES`]): with streaks
+/// [`BINARY_DISC_STREAK_RAD`] long and [`BINARY_DISC_CLUMP_WIDTH_M`] wide they cover about three
+/// quarters of the disc, leaving gaps the lensed images behind show through.
+///
+/// **Used by.** [`crate::render::binary_disc`].
+///
+/// **If you change it.** The disc's cost and its coverage scale with it.
+pub const BINARY_DISC_PARTICLES: u32 = 10_000;
+
+/// The circumbinary disc's outer edge, in total masses `M` from the centre of mass.
+///
+/// **Why this value.** About twice the inner edge at the start (Holman & Wiegert's `2.42a`, `34 M`
+/// at `14 M` apart), so the disc is a broad ring round the cavity. Real discs reach far further; out
+/// here their light is faint (`r⁻³`) and their orbits too slow to see turn.
+///
+/// **Used by.** [`crate::render::binary_disc`]; [`BINARY_RAY_SKY_M`] must stay well outside it.
+///
+/// **If you change it.** Keep [`BINARY_RAY_SKY_M`] at `1.5` times it.
+pub const BINARY_DISC_OUTER_M: f64 = 70.0;
+
+/// How many of its own orbits the circumbinary disc's gas takes to drift in by a factor `e` in
+/// radius.
+///
+/// **Why this value.** The real inflow takes thousands of orbits. Sped up to one, gas reaches the
+/// cavity's edge fast enough to keep streams falling across it all through the inspiral: at `35 M`
+/// an orbit is about `1,300 M`, `100 s` at `500×`. Like [`DISC_INFLOW_ORBITS_PER_EFOLD`], the one
+/// rate in the disc that is not physical.
+///
+/// **Used by.** [`crate::render::binary_disc`].
+///
+/// **If you change it.** Larger thins the streams; smaller empties the outer disc faster than it
+/// fills.
+pub const BINARY_DISC_INFLOW_ORBITS_PER_EFOLD: f64 = 1.0;
+
+/// How long each clump's streak is, in radians of its orbit (round the centre of mass in the
+/// disc, round the nearer hole in a stream): the clump drawn along the path it took in that time.
+///
+/// **Why this value.** As the single disc's [`DISC_STREAK_ARC_RAD`].
+///
+/// **Used by.** [`crate::render::binary_disc`].
+///
+/// **If you change it.** Longer smears the gas into rings and streams into lines; shorter breaks
+/// them into dots.
+pub const BINARY_DISC_STREAK_RAD: f64 = 0.3;
+
+/// How wide a strip each clump's streak covers in the circumbinary disc, in total masses.
+///
+/// **Why this value.** At `50 M` there is about one clump per `M²`, each streak `15 M` long: at
+/// `0.1 M` wide they cover each texel about `1.5` times over, so about three quarters of the disc
+/// is gas (`1 − e^{−1.5}`).
+///
+/// **Used by.** [`crate::render::binary_disc::splat_binary_gas`].
+///
+/// **If you change it.** Wider makes a solid sheet; narrower, a sparse web.
+pub const BINARY_DISC_CLUMP_WIDTH_M: f32 = 0.1;
+
+/// How the gas falling across the cavity is drawn: its flux over the disc's peak flux. It is drawn
+/// at the disc's peak temperature.
+///
+/// **Why this value.** The thin disc's model says nothing of gas inside its inner edge; real streams
+/// are heated where they strike the gas round each hole, which is not modelled. Half the peak shows
+/// them without outshining the disc.
+///
+/// **Used by.** [`crate::render::binary_ray::disc_profile`], and the shader's mirror of it.
+///
+/// **If you change it.** Visual only.
+pub const BINARY_DISC_STREAM_FLUX: f32 = 0.5;
+
+/// Each step of a clump falling freely through the cavity, as a fraction of the time to orbit the
+/// nearer hole at its distance (`r^{3/2}/√m`).
+///
+/// **Why this value.** Leapfrog at `1%` of an orbit keeps a clump's energy round one hole to well
+/// under a percent per orbit (`binary_disc_tests`), and clumps are taken out at the photon sphere,
+/// so steps stay a fair size.
+///
+/// **Used by.** [`crate::render::binary_disc`].
+///
+/// **If you change it.** Larger lets clumps gain or lose energy near the holes.
+pub const BINARY_DISC_STEP_FRACTION: f64 = 0.01;
+
+/// The most steps one falling clump takes in a frame; past that it waits for the next frame.
+///
+/// **Why this value.** At [`BINARY_DISC_STEP_FRACTION`] a clump at the photon sphere of the lighter
+/// hole needs about `40` steps for one frame (`0.2 M` at `500×`); more is only needed closer in,
+/// where clumps are already taken out.
+///
+/// **Used by.** [`crate::render::binary_disc`].
+///
+/// **If you change it.** Lower lets clumps near the holes lag a frame behind.
+pub const BINARY_DISC_MAX_SUBSTEPS: u32 = 64;
+
+/// Seed for the circumbinary disc's random placement of clumps.
+///
+/// **Why this value.** Any fixed seed, so every run looks the same.
+///
+/// **Used by.** [`crate::render::binary_disc`].
+///
+/// **If you change it.** A different but equivalent disc.
+pub const BINARY_DISC_SEED: u64 = 0xB1_DD15C;
+
+/// Inside this many of its own masses from a hole, light falling in (backwards in time: moving
+/// towards the hole) is taken never to come out: the photon sphere of a lone Schwarzschild hole,
+/// `3m`.
+///
+/// **Why this value.** For a lone hole it is exact. Between two holes the photon orbits are not
+/// spheres, but the other hole's pull at `3m` from one is small against the one's own until close
+/// to the merger: at `6 M` apart, the lighter hole's tide is under a fifth of the heavier hole's
+/// own pull there. Light that skims it is a hairline at the shadow's edge.
+///
+/// **Used by.** [`crate::render::binary_ray::march`], and `PHOTON_SPHERE` in
+/// `assets/shaders/binary_black_hole.wgsl`, which must match (a test checks).
+///
+/// **If you change it.** Below `3` shadow rays creep round the hole until they run out of steps;
+/// above, light that would have escaped is cut off.
+pub const BINARY_RAY_PHOTON_SPHERE: f32 = 3.0;
+
 /// How many samples of the disc's temperature and flux the GPU ray-marcher (and its Rust twin)
 /// carries, from the ISCO to the outer edge.
 ///

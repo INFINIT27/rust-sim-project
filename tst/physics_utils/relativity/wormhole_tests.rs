@@ -207,3 +207,135 @@ fn unusable_shapes_are_refused() {
         assert_eq!(WormholeShape::dneg(throat, half, width), None);
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Paths between two places
+// ---------------------------------------------------------------------------------------------
+
+/// The step fraction the shortest paths are followed at in these tests.
+const FINE: f64 = 0.005;
+
+#[test]
+fn a_path_swept_round_ends_at_the_angle_and_its_length_is_its_own() {
+    for shape in shapes() {
+        let (start, impact) = WormholePath::start(&shape, 3.0, 2.0);
+        let (end, length) = start.sweep(&shape, impact, 0.4, FINE, 100.0).unwrap();
+        assert!((end.angle - 0.4).abs() < 1e-12, "{}", end.angle);
+        // Followed for that length, the path is where the sweep left it.
+        let again = start.advance(&shape, impact, length, FINE);
+        assert!((again.l - end.l).abs() < 1e-9 && (again.angle - 0.4).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_path_heading_away_never_sweeps_round_further_than_it_can() {
+    // Straight up a mouth with a little angular momentum: it leaves with far less than a radian.
+    let (start, impact) = WormholePath::start(&ELLIS, 3.0, 0.05);
+    assert_eq!(start.sweep(&ELLIS, impact, 1.0, FINE, 1.0e6), None);
+}
+
+#[test]
+fn on_the_cylinder_the_shortest_path_is_a_straight_line_on_the_unrolled_strip() {
+    let long = WormholeShape::dneg(1.0, 5.0, 0.05).unwrap();
+    for (from, to, angle) in [(-2.0, 1.5, 0.7), (0.3, 0.3, 2.5), (-4.0, 4.0, 0.1)] {
+        let found = shortest_between(&long, from, to, angle, FINE, 100.0).unwrap();
+        let flat = f64::hypot(to - from, angle);
+        assert!(
+            (found.length - flat).abs() < 1e-9,
+            "{} {flat}",
+            found.length
+        );
+    }
+}
+
+#[test]
+fn far_out_the_shortest_path_is_the_flat_chord() {
+    // Far from an Ellis throat, `r ≈ ℓ` and the space is all but flat: the law of cosines.
+    let (from, to, angle) = (2000.0_f64, 2003.0_f64, 0.002);
+    let found = shortest_between(&ELLIS, from, to, angle, FINE, 100.0).unwrap();
+    let (r1, r2) = (ELLIS.radius(from), ELLIS.radius(to));
+    let chord = (r1 * r1 + r2 * r2 - 2.0 * r1 * r2 * angle.cos()).sqrt();
+    assert!(
+        (found.length / chord - 1.0).abs() < 1e-6,
+        "{} {chord}",
+        found.length
+    );
+}
+
+#[test]
+fn one_label_is_straight_along_it() {
+    for shape in shapes() {
+        let found = shortest_between(&shape, 2.0, -1.5, 0.0, FINE, 100.0).unwrap();
+        assert_eq!(
+            found,
+            Geodesic {
+                heading: PI,
+                length: 3.5
+            }
+        );
+    }
+}
+
+#[test]
+fn the_shortest_path_is_as_long_both_ways() {
+    for shape in shapes() {
+        for (from, to, angle) in [(1.2, 2.5, 0.6), (-0.8, 1.9, 1.4), (3.0, -3.0, 1.9)] {
+            let there = shortest_between(&shape, from, to, angle, FINE, 100.0).unwrap();
+            let back = shortest_between(&shape, to, from, angle, FINE, 100.0).unwrap();
+            assert!(
+                (there.length - back.length).abs() < 1e-7 * there.length,
+                "{shape:?} {from} {to} {angle}: {} {}",
+                there.length,
+                back.length
+            );
+            // Never shorter than the difference of their ℓ.
+            assert!(there.length >= (to - from).abs() - 1e-12);
+        }
+    }
+}
+
+#[test]
+fn the_shortest_path_lands_where_it_was_aimed() {
+    for shape in shapes() {
+        let (from, to, angle) = (1.7, 0.9, 1.1);
+        let found = shortest_between(&shape, from, to, angle, FINE, 100.0).unwrap();
+        let heading = found.heading.abs();
+        let (start, impact) = WormholePath::start(&shape, from, heading);
+        let end = start.advance(&shape, impact, found.length, FINE);
+        assert!((end.l - to).abs() < 1e-7, "{shape:?}: {}", end.l);
+        let swept = if found.heading > 0.0 {
+            angle
+        } else {
+            std::f64::consts::TAU - angle
+        };
+        assert!((end.angle - swept).abs() < 1e-7, "{shape:?}: {}", end.angle);
+    }
+}
+
+#[test]
+fn from_the_flat_guess_the_path_found_is_the_shortest_for_places_close_together() {
+    for shape in shapes() {
+        let rho = shape.throat();
+        let mut checked = 0;
+        for i in 0..40 {
+            let x = f64::from(i);
+            let from = rho * (2.5 * (0.37 * x).sin());
+            let to = from + rho * 0.3 * (1.3 * x).cos();
+            let angle = 0.3 * (0.7 * x).sin().abs() + 0.01;
+            // The heading flat space would give, as the core's separation guesses it.
+            let round = shape.radius(0.5 * (from + to)) * angle;
+            let guess = round.atan2(to - from);
+            let found = geodesic_between(&shape, from, to, angle, guess, FINE, 10.0 * rho);
+            let best = shortest_between(&shape, from, to, angle, FINE, 10.0 * rho).unwrap();
+            let found = found.unwrap();
+            assert!(
+                (found.length - best.length).abs() < 1e-7 * rho,
+                "{shape:?} {from} {to} {angle}: {} {}",
+                found.length,
+                best.length
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 40);
+    }
+}

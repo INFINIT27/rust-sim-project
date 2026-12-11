@@ -182,7 +182,7 @@ fn two_bodies_meeting_in_the_tunnel_bounce_and_keep_what_they_should() {
     // They did meet: each has turned back.
     assert!(state(&scene, a).1.dot(n) < 0.0);
     assert!(state(&scene, b).1.dot(other) > 0.0);
-    let apart = separation(&shape(), &state(&scene, a).0, &state(&scene, b).0).unwrap();
+    let apart = nearby_separation(&shape(), &state(&scene, a).0, &state(&scene, b).0).unwrap();
     assert!(apart.1 > 0.6 - 1e-9);
 }
 
@@ -250,4 +250,82 @@ fn a_scene_without_a_wormhole_is_stepped_as_ever() {
     flat.step(seconds(2.0));
     let moved = flat.get(id).unwrap().body.center();
     assert!(moved.distance(DVec3::new(2.0, 0.0, 9.0)) < 1e-9);
+}
+
+/// Places round the mouths and in the tunnel of `shape`, labels spread over the sphere.
+fn places(shape: &WormholeShape) -> Vec<WormholePlace> {
+    let rho = shape.throat();
+    (0..24)
+        .map(|i| {
+            let x = f64::from(i);
+            let z = 1.0 - 2.0 * (x + 0.5) / 24.0;
+            let a = 2.399_963 * x;
+            let s = (1.0 - z * z).sqrt();
+            WormholePlace {
+                l: rho * 2.5 * (0.61 * x).sin(),
+                n: DVec3::new(s * a.cos(), s * a.sin(), z),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn the_nearby_separation_is_within_a_factor_two_of_the_true_one() {
+    use crate::physics_utils::relativity::wormhole::shortest_between;
+    // `separation` follows no pair the nearby separation puts more than twice `within` apart, so it
+    // must never be more than twice the true one for places that could touch.
+    for shape in [
+        shape(),
+        WormholeShape::dneg(5.0, 2.5, 5.0 * 0.014).unwrap(),
+        WormholeShape::Ellis { throat: 5.0 },
+    ] {
+        let rho = shape.throat();
+        let all = places(&shape);
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                let angle = b.n.angle_between(a.n);
+                let Some(best) = shortest_between(&shape, a.l, b.l, angle, 0.005, 1.5 * rho) else {
+                    continue;
+                };
+                let (_, nearby) = nearby_separation(&shape, a, b).unwrap();
+                assert!(
+                    nearby < 2.0 * best.length,
+                    "{a:?} {b:?}: {nearby} {}",
+                    best.length
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_separation_is_the_shortest_path() {
+    use crate::physics_utils::relativity::wormhole::shortest_between;
+    let shape = WormholeShape::Ellis { throat: 5.0 };
+    let all = places(&shape);
+    let within = 10.0;
+    let mut met = 0;
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            let angle = b.n.angle_between(a.n);
+            let best = shortest_between(&shape, a.l, b.l, angle, 0.005, within);
+            let found = separation(&shape, a, b, within);
+            match (best, found) {
+                (Some(best), Some((direction, length))) => {
+                    met += 1;
+                    assert!(
+                        (length - best.length).abs() < 1e-6,
+                        "{length} {}",
+                        best.length
+                    );
+                    // Followed along the direction for that length, it reaches the other place.
+                    let (end, _) = travel(&shape, *a, direction, length);
+                    assert!((end.l - b.l).abs() < 1e-4 && end.n.distance(b.n) < 1e-4);
+                }
+                (None, None) => {}
+                (best, found) => panic!("{a:?} {b:?}: {best:?} {found:?}"),
+            }
+        }
+    }
+    assert!(met > 0);
 }

@@ -76,7 +76,7 @@ use crate::projects::interstellar::constants::{
     WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
 };
 use crate::projects::interstellar::selection::Selection;
-use crate::projects::interstellar::wormhole::WormholeSettings;
+use crate::projects::interstellar::wormhole::{WormholeForm, WormholeSettings};
 use crate::render::mission::Mission;
 use crate::render::plugin::PhysicsBackend;
 use crate::render::trail::TrailConfig;
@@ -1095,25 +1095,42 @@ fn collisions_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
 fn wormhole_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
     edit_copy(&mut resources.wormhole, |wormhole| {
         settings_grid(ui, "menu_wormhole", |ui| {
-            for (label, value, (low, high)) in [
+            ui.label("Shape");
+            egui::ComboBox::from_id_source("menu_wormhole_form")
+                .selected_text(wormhole.form.label())
+                .show_ui(ui, |ui| {
+                    for choice in WormholeForm::ALL {
+                        ui.selectable_value(&mut wormhole.form, choice, choice.label());
+                    }
+                });
+            ui.end_row();
+            // The two lengths are the Dneg shape's; the Ellis shape has the throat alone.
+            let dneg = wormhole.form == WormholeForm::Dneg;
+            for (label, value, (low, high), enabled) in [
                 (
                     "Throat radius (units)",
                     &mut wormhole.throat_units,
                     WORMHOLE_THROAT_RANGE_UNITS,
+                    true,
                 ),
                 (
                     "Half length (throat radii)",
                     &mut wormhole.half_length,
                     WORMHOLE_HALF_LENGTH_RANGE,
+                    dneg,
                 ),
                 (
                     "Lensing width (throat radii)",
                     &mut wormhole.lensing_width,
                     WORMHOLE_LENSING_WIDTH_RANGE,
+                    dneg,
                 ),
             ] {
                 ui.label(label);
-                ui.add(egui::Slider::new(value, low..=high).logarithmic(true));
+                ui.add_enabled(
+                    enabled,
+                    egui::Slider::new(value, low..=high).logarithmic(true),
+                );
                 ui.end_row();
             }
         });
@@ -1122,7 +1139,8 @@ fn wormhole_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
         egui::RichText::new(
             "The wormhole of experiment 9, applied at once. The length is the tunnel between the \
              mouths; the lensing width is how gradually each mouth flares, and so how much of the \
-             sky round it is bent.",
+             sky round it is bent. The Ellis shape has no tunnel, and its mouths flare over a \
+             throat radius.",
         )
         .weak(),
     );
