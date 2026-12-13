@@ -22,4 +22,5 @@ pub mod hud;
 pub mod menu;
 pub mod overlay;
 pub mod placement;
+pub mod stream_hud;
 pub mod wormhole_map;

@@ -16,6 +16,8 @@
 //!   [`core`], it is Bevy-free; unlike [`core`], it works in `f64`.
 //! - [`time`] — the two clocks and the [`TimeStep`] every physics entry point
 //!   takes. No Bevy import at all, not even `bevy::math`.
+//! - [`fluid`] — fluids on a grid, in SI `f64`: the shallow-water solver
+//!   ([`ShallowWater`]) and the exact solutions it is held to. No Bevy import at all.
 //! - [`projects`] — the simulations, one module per kind; [`projects::interstellar`] holds
 //!   every experiment so far, the catalog of simulations, each one's settings, and the
 //!   command-line selection that picks one. Bevy-free like [`core`].
@@ -42,6 +44,7 @@ pub mod compute;
 pub mod config;
 pub mod constants;
 pub mod core;
+pub mod fluid;
 pub mod input;
 pub mod performance;
 pub mod physics_utils;
@@ -50,6 +53,19 @@ pub mod render;
 pub mod spacecraft;
 pub mod time;
 pub mod ui;
+
+// Fluids: water over a bed on a grid, and the exact solutions it is held to.
+pub use crate::fluid::analytic::{
+    bernoulli_depth, critical_depth, hydraulic_jump_residual, ritter, stoker,
+    stoker_middle_celerity, Branch,
+};
+pub use crate::fluid::constants::{DRY_DEPTH_M, SHALLOW_WATER_COURANT, TWIN_DRY_DEPTH_M};
+pub use crate::fluid::shallow_water::{face_flux, Boundaries, Boundary, Physics, ShallowWater};
+pub use crate::fluid::twin::{
+    advect_tracer, cells_of, write_cells, Advanced as ShallowWaterAdvance,
+    Params as ShallowWaterParams, ShallowWaterTwin, Stats as ShallowWaterStats,
+    Tracer as WaterTracer,
+};
 
 // Time: the validated step every physics entry point takes, the clock that
 // produces it, and the wall clock the camera and overlay run on instead.
@@ -135,6 +151,14 @@ pub use crate::projects::interstellar::solar_system::{
     circular_orbit_period_seconds, circular_orbit_speed_units_s, radius_units, solar_system,
     MoonSystem, Planet,
 };
+// The fluids project, and the launch that picks an experiment of either project.
+pub use crate::projects::fluids::catalog::FluidExperimentId;
+pub use crate::projects::fluids::creek::{build_creek, creek_setup, CreekSettings, Step};
+pub use crate::projects::fluids::setup::{cell_within, FluidSetup};
+pub use crate::projects::fluids::stream::{build_stream, stream_setup, Rock, StreamSettings};
+pub use crate::projects::launch::{
+    all_catalog_lines, launch_help_text, parse_launch, Launch, LaunchCommand,
+};
 
 // Re-export the public scene API at the crate root so consumers can write
 // `physics_sandbox::{Body, Scene, ...}` per the design's `Example Usage`.
@@ -206,7 +230,7 @@ pub use crate::compute::constants::{
     DEFAULT_OPENING_ANGLE, GPU_FRAME_TIME_TARGET_SECONDS, GPU_LEAF_SIZE, GPU_MAX_TIME_BINS,
     GPU_MIN_SUBSTEP_BUDGET, GPU_NEIGHBOUR_STEP_RATIO, GPU_PHYSICS_ENV, GPU_PROFILE_ENV,
     GPU_PROFILE_WINDOW_FRAMES, GPU_READBACK_INTERVAL_FRAMES, GPU_TIME_BIN_HEADROOM,
-    GPU_WORKGROUP_SIZE, MAX_OPENING_ANGLE, MIN_OPENING_ANGLE,
+    GPU_WORKGROUP_SIZE, MAX_OPENING_ANGLE, MIN_OPENING_ANGLE, SHALLOW_WATER_WORKGROUP,
 };
 pub use crate::compute::device::{gpu_physics_enabled, gpu_physics_enabled_by, GpuDevice};
 pub use crate::compute::particles::{
@@ -216,6 +240,7 @@ pub use crate::compute::particles::{
 pub use crate::compute::profiler::{
     gpu_profile_enabled, gpu_profile_enabled_by, GpuPhase, GpuProfile, GPU_PHASES,
 };
+pub use crate::compute::shallow_water::{even_budget, GpuShallowWater, SHALLOW_WATER_SHADER};
 // Configuration files: `config/*.toml`, read once at startup into the resources above.
 pub use crate::config::constants::{
     CAMERA_FILE, COLLISION_FILE, CONFIG_DIR_NAME, CONFIG_DIR_VAR, CONTROLS_FILE, PERFORMANCE_FILE,
@@ -336,6 +361,18 @@ pub use crate::render::wormhole_view::{
     sync_wormhole_view_system, WormholeMaterial, WormholeMouth, WormholeSphere, WormholeUniform,
     WormholeViewPlugin,
 };
+// The fluid experiments (`experiment_11`, `experiment_12`), run and drawn in metres.
+pub use crate::render::stream::{
+    bed_mesh, fluid_setup, grid_indices, grid_normals, readout, water_mesh, world_point, yaw_pitch,
+    FluidChoice, Stream, StreamReadout, StreamViewPlugin, WaterBuffer,
+};
+pub use crate::render::stream_gpu::{
+    gpu_step_budget, step_on_gpu, StreamBackend, StreamDevice, StreamGpu, StreamGpuPlugin,
+};
+pub use crate::render::water_surface::{
+    surface_colour, surface_normal, surface_point, water_colour, SurfaceGrid, WaterMaterial,
+    WaterSurface,
+};
 
 // The floor grid: a tracing aid drawn on the ground plane as render-only entities.
 pub use crate::render::grid::{
@@ -444,6 +481,7 @@ pub use crate::ui::crosshair::{
 pub use crate::ui::hud::{
     debug_panel_shown, hud_shown, toggle_hud_system, DebugPanel, HudPlugin, HudVisibility,
 };
+pub use crate::ui::stream_hud::{key_hint, StreamHudPlugin};
 
 // Re-export the physics surface so consumers can write
 // `physics_sandbox::gravitational_constant_calculator(..)` and

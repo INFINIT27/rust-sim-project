@@ -3,13 +3,16 @@
 > **Purpose:** Stepping a scene made only of particles on the GPU: finding a device, the kernels
 > (`particles.wgsl`), the switchable algorithms (exact pairs or a tree, for gravity and for
 > neighbours), and the stepper that uploads the scene, keeps the scene on the GPU, advances it in individually stepped
-> ticks, and copies it back now and then.
+> ticks, and copies it back now and then. And the stream's shallow water on a grid
+> (`shallow_water.wgsl`, `GpuShallowWater`).
 > **Edit here to:** change a GPU kernel, the algorithms, the tree, the workgroup or leaf size, how
 > the device is chosen, or the `RGA_GPU_PHYSICS` switch.
 > **Not here:** the CPU physics it mirrors is in [`collision/`](../collision/README.md) and
-> [`core/`](../core/README.md); the Bevy plugin and resources that put it in the app are in
+> [`core/`](../core/README.md), and the shallow-water solver and its `f32` twin in
+> [`fluid/`](../fluid/README.md); the Bevy plugin and resources that put it in the app are in
 > [`render/`](../render/README.md) (`GpuPhysicsPlugin`, `PhysicsBackend`, the `GpuSolver`
-> resource); the menu rows are in [`ui/`](../ui/README.md); the file is `collision.toml`.
+> resource; `StreamGpuPlugin` for the stream); the menu rows are in [`ui/`](../ui/README.md); the
+> file is `collision.toml`.
 
 The CPU physics adds up gravity and contact one pair at a time, in `f64`. For a planet built from
 thousands of particles that sum over every pair is the whole cost, and it is exactly the work a GPU
@@ -23,11 +26,46 @@ and the heat the contacts make. The app falls back to the CPU for everything els
 | File | Job |
 | --- | --- |
 | `mod.rs` | Declares the layer and its import restrictions. |
-| `constants.rs` | `GPU_WORKGROUP_SIZE` (`64`), `GPU_LEAF_SIZE` (`16`), the opening angle's default and range, the gravity interval's default and limit (`DEFAULT_GRAVITY_INTERVAL`, `MAX_GRAVITY_INTERVAL`), `GPU_PHYSICS_ENV` (`RGA_GPU_PHYSICS`), the pass timer's `GPU_PROFILE_ENV` (`RGA_GPU_PROFILE`) and `GPU_PROFILE_WINDOW_FRAMES` (`30`), the residency and frame budget (`GPU_READBACK_INTERVAL_FRAMES`, `GPU_FRAME_TIME_TARGET_SECONDS`, `GPU_MIN_SUBSTEP_BUDGET`), and the individual time steps (`GPU_TIME_BIN_HEADROOM`, `GPU_MAX_TIME_BINS`, `GPU_NEIGHBOUR_STEP_RATIO`). |
+| `constants.rs` | `GPU_WORKGROUP_SIZE` (`64`), `GPU_LEAF_SIZE` (`16`), the opening angle's default and range, the gravity interval's default and limit (`DEFAULT_GRAVITY_INTERVAL`, `MAX_GRAVITY_INTERVAL`), `GPU_PHYSICS_ENV` (`RGA_GPU_PHYSICS`), the pass timer's `GPU_PROFILE_ENV` (`RGA_GPU_PROFILE`) and `GPU_PROFILE_WINDOW_FRAMES` (`30`), the residency and frame budget (`GPU_READBACK_INTERVAL_FRAMES`, `GPU_FRAME_TIME_TARGET_SECONDS`, `GPU_MIN_SUBSTEP_BUDGET`), and the individual time steps (`GPU_TIME_BIN_HEADROOM`, `GPU_MAX_TIME_BINS`, `GPU_NEIGHBOUR_STEP_RATIO`). `SHALLOW_WATER_WORKGROUP` (`256`) for the shallow-water kernels. |
 | `device.rs` | `GpuDevice::from_render`: the physics on Bevy's own device, so the renderer can draw its buffer. `GpuDevice::request`: a device of its own (headless), or `None`; it logs and remembers a lost device or an error instead of letting `wgpu` panic. `gpu_physics_enabled`: the switch. |
 | `particles.rs` | `GpuParticles`: compile the kernels; keep a scene on the GPU (`upload`, `holds`, `advance`, `sync`, `particle_buffer`, `simulated_seconds`); for tests, `step` a scene in one blocking call and `step_in` at a given fixed step count. `GpuSolver`, `GravitySolver`, `NeighbourSearch`. `can_step_on_gpu`. `morton_order`. |
 | `profiler.rs` | The GPU pass timer, on with `RGA_GPU_PROFILE=on`: each group of kernels (`GpuPhase`: sort, restore, drift, refit, grid, density, pairs, gravity, tree, contacts, kick) as its own compute pass with a timestamp at each end (`wgpu::Features::TIMESTAMP_QUERY`), read back without waiting, and averaged a frame (`GpuProfile`): per phase, between passes, ticks run against substeps queued, and the fraction of particles active a tick (`activate`'s count, `Control::active_sum`). Shown in the debug overlay and printed by the benchmark. |
 | `particles.wgsl` | The kernels: the tick and its timing (`tick`, `activate`, `limits`, `plan`, the kicks), the drift, the tree refit, the fluid density (both ways), the forces with their heating (tiled all-pairs, and the tree walk), and the GPU sort. |
+| `shallow_water.rs` | `GpuShallowWater`: a shallow-water grid on the GPU. `submit` queues up to a budget of steps and the copy back; `collect` takes the copy when it is ready without waiting; `advance` waits (tests). Each step is planned on the GPU, so nothing comes back between steps. It carries the tracers (`set_tracers`, `tracers`) and the panel's figures (`stats`); the cells stay on the GPU (`surface_buffer`, for drawing; `read_cells`, blocking, for tests). |
+| `shallow_water.wgsl` | The transcription of `fluid/twin.rs`, function for function: `fastest_partial` (each workgroup's fastest wave), `plan_step` (the fastest of all, the step: stable, or what is left; then the tracers moved by it), `update_cells` (each cell through its four faces, then friction, and the next step's fastest wave reduced as it goes), `stats_partial` (each workgroup's share of the figures), the cells ping-ponging between two buffers. |
+
+## The shallow water
+
+Twin-first, like the ray-marchers: the scheme was written in `f32` in [`fluid/twin.rs`](../fluid/twin.rs)
+and held to the `f64` solver and SWASHES there, and the shader is its transcription. The tests hold
+the shader's text to the twin (every function, every constant, the uniform's layout) and, on a GPU,
+its results. Measured on an RTX 4070 SUPER against one core of a Ryzen 7 7800X3D:
+
+| Cells | GPU, a step | CPU, a step |
+| --- | --- | --- |
+| `12,000` (`0.2 m`) | `9 µs` | `0.67 ms` |
+| `48,000` (`0.1 m`, shipped) | `12 µs` | `2.9 ms` |
+| `192,000` (`0.05 m`) | `20 µs` | `11.6 ms` |
+
+Over twenty steps of a basin with waves, wetting and drying, the GPU and the twin agree to a unit in
+the last place (`3e-8 m`). Where a face's normal velocity is round-off, as across a stream that starts
+straight, the HLL flux's upwind choice for the tangential momentum follows the round-off's sign, which
+the GPU and the CPU need not share; the stream then differs by up to `3e-3 m²/s` for a few steps
+before it dies away, and after `90 s` the stream is the `f64` solver's within the test's `1 cm`.
+
+At `2400 × 640` cells (`1.5` million) a step takes `77 µs`, and the creek's `2000 × 360` `94 µs`; the CPU,
+coarsened to `100,000` cells, `4.3 ms` for the creek. What keeps the frame free of the GPU's water:
+
+- **Two dispatches a step.** `update_cells` reduces the next step's fastest wave as it writes the
+  cells, so `plan_step` reads the workgroups' partial maxima straight away; only the first step of an
+  advance needs `fastest_partial` first.
+- **Nothing comes back but a few bytes.** `plan_step` also moves the tracers through the cells by the
+  step it planned (`advect_tracer`), and at the end `stats_partial` reduces the panel's figures per
+  workgroup. One readback carries the control block, those partial figures and the tracers; the cells
+  never leave the GPU (`read_cells` is for tests).
+- **An even number of steps.** Each advance takes `even_budget` steps, so the water ends in the
+  buffer it started in, `surface_buffer`, which the water's surface shader draws from
+  (`render/water_surface.rs`). Steps past the time asked for change nothing.
 
 ## The algorithms
 

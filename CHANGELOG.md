@@ -7,6 +7,123 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-12
+
+### Added
+
+- **A fluid layer, `src/fluid/`, and its shallow-water solver** (`fluid::shallow_water::ShallowWater`),
+  the first step towards water in a stream (the plan is in `notes.md`). It models water averaged
+  over its depth on a grid over a bed, in SI `f64`, with no Bevy. It is its own world, not a
+  `Scene`, because the scene's unit is `10⁹ m`. The scheme is FullSWOF's first-order one (Delestre et
+  al., arXiv:1401.4125): HLL fluxes, the hydrostatic reconstruction of Audusse et al. (2004), and
+  semi-implicit Manning friction. There are walls, outflow, a held depth, and inflow imposed as an
+  exact flux. Nothing draws it yet.
+- **Exact solutions to test it against** (`fluid::analytic`), from SWASHES (Delestre et al. 2013,
+  arXiv:1110.0288): the critical depth, steady flow over a bump, the hydraulic jump, and Ritter's
+  and Stoker's dam breaks. Each is first checked against what SWASHES says of it. The solver then
+  meets each one:
+  - lakes at rest stay at rest to `1e-13`;
+  - walls keep water to `1e-12`;
+  - both dam breaks come within `2%`;
+  - steady flows over a bump and down a slope (Manning's normal depth) have errors that halve with
+    the cells;
+  - the hydraulic jump lands within three cells of Rankine–Hugoniot's.
+
+- **`experiment_11`, water in a stream** (`11`, `stream`, `water`; `projects::fluids`), the
+  first experiment of a second project. A channel `60 m` long and `8 m` wide on a `0.1 m` grid,
+  with `4 m³/s` pouring in, three boulders, and a `0.6 m` sill across it. The water pools about
+  `1 m` deep behind the sill, turns critical on its crest, runs supercritical down its face
+  (`Fr ≈ 2.6`), and jumps back to the `0.55 m` normal depth below it. It parts round the rocks,
+  which stand out of the pool. It is built from `config/stream.toml`, starts close to steady, and
+  settles within a minute; it steps on the GPU (below), or where there is none in real time on a
+  quarter of one core. The outlet holds the
+  normal depth: free outflow let the depth drift `30%` high and drowned the jump. Tests run it to
+  steady: what flows out equals what pours in to `0.5%`, and the pool level, the supercritical
+  face and the normal depth below come out as open-channel hydraulics says.
+- **The fluid app.** A fluid experiment is a grid in metres, not a `Scene`, so `main.rs` runs it
+  in an app of its own (`run_stream`). It has the window, the free-fly camera at the stream's own
+  speed, the stream's view (`render::stream`) and its panel (`ui::stream_hud`), and none of the
+  space experiments' plugins.
+  - The bed has its banks as vertical walls, as the solver has them.
+  - The water's surface is rewritten every frame and coloured by Froude number: blue where slow,
+    white foam past critical.
+  - Tracers ride the flow.
+  - The panel shows the flow in and out, the volume, the fastest water and the highest Froude
+    number. The pause and time keys work as in space. `Esc` lists every experiment to switch to.
+- **`projects::launch`**: one command line and one menu for both projects. `parse_launch` reads
+  a fluid experiment's name and hands any other command line to `parse_args` unchanged. `--list`
+  and `--help` list both catalogs. The Experiments page lists the fluid experiments under their
+  own heading, and the menu relaunches a `Launch` of either project.
+- **The stream on the GPU.** It was written twin-first, as the ray-marchers were.
+  - `fluid::twin::ShallowWaterTwin` is the solver in `f32`, kernel for kernel as the GPU runs it:
+    each cell computes its own four faces, and the step is planned from the fastest wave and the
+    time left. It follows the `f64` solver to `2e-5` over two hundred steps and meets SWASHES's
+    dam breaks within `2%`.
+  - `compute/shallow_water.wgsl` is its transcription. `compute::shallow_water::GpuShallowWater`
+    runs it, three dispatches a step, with the cells ping-ponging between two buffers and nothing
+    read back between steps. It agrees with the twin to a unit in the last place over twenty steps
+    of a basin, and after `90 s` the stream is the `f64` solver's water within `1 cm`.
+  - `render::stream_gpu::StreamGpuPlugin` puts the stream on Bevy's GPU unless `RGA_GPU_PHYSICS`
+    says `off`. Each frame collects the GPU's last advance without waiting and queues the next, so
+    the water drawn is a frame or two old. The panel names the solver.
+  - On an RTX 4070 SUPER a step takes `12 µs` at the shipped `48,000` cells, against `2.9 ms` on
+    one core. So the shipped cell is now `0.1 m` (was `0.2 m`).
+- **`experiment_12`, a shallow creek** (`12`, `creek`, `brook`; `projects::fluids::creek`). A
+  valley `100 m` long and `18 m` wide on a `0.05 m` grid, `720,000` cells. A `6 m` gravel channel
+  is carved into its terrain, with banks rather than walls, and winds through two and a half
+  bends. Riffles rise between the bends and pools dip at them; a point bar rises inside each bend;
+  pebbles ruffle the bed. It spills over a `0.3 m` rock step into a pool and runs through a narrows
+  half its width. Eighty seeded boulders, a hand across to a knee high, lie in it. `0.8 m³/s` pours
+  in across the channel's mouth at a `1%` slope: ankle to knee deep (normal depth `0.15 m`,
+  `Fr ≈ 0.7`), with under a centimetre of spare energy, so each riffle chokes it into a pool above
+  and a jump below. Stones and bars stand dry out of it, and the water parts round them. It is
+  built from `config/creek.toml` and starts flowing, or dry with `start_dry`; it fills for about
+  three minutes before its outflow matches its inflow. A test creek settles to carry what pours in
+  within `1%`, stays in its banks, leaves bars and stone tops dry, and runs supercritical somewhere.
+- **The water drawn where it lies on the GPU** (`render::water_surface`). The water's mesh is a
+  flat grid uploaded once; its vertex shader (`assets/shaders/water_surface.wgsl`, held to an `f32`
+  twin) places each vertex from the solver's own cells buffer. It colours the water by Froude
+  number and takes the normal from the neighbours. Where a bank rises out of deep water within a
+  cell, the water's level is carried flat into it, so the water meets it where it reaches the level
+  rather than sloping up it. Nothing is rebuilt on the CPU each frame.
+- **Tracers and the panel's figures on the GPU.** The kernels move the tracers by each step they
+  plan and reduce the panel's figures per workgroup; one small readback carries both, and the
+  cells never come back. A step is two dispatches now, the fastest wave reduced as the cells are
+  written, and an advance takes an even number of steps so the water ends in the buffer drawn. The
+  creek takes `94 µs` a step on an RTX 4070 SUPER, and `1.5` million cells `77 µs`.
+- **A CPU fallback at any size.** Without a GPU, a grid over `100,000` cells is coarsened to that:
+  the creek at `0.134 m`, `4.3 ms` a step on one Ryzen 7 7800X3D core, in real time. The same
+  surface shader draws it from a buffer the CPU writes each frame.
+- **An inflow over part of a side** (`Boundary::Inflow { span, .. }`), in the solver, the twin and
+  the shader alike; beyond the span the side is a wall.
+
+### Changed
+
+- **Outflow is one way.** Where the cell inside flows back towards the grid, the outflow side
+  reflects it as a wall would. A plain copy let an eddy at a slanted outlet draw in water without
+  limit. Flow leaving the grid is unchanged.
+- **The panel's fastest speed and highest Froude number count only water at least `1 cm` deep**
+  (`TWIN_FIGURE_DEPTH_M`, the shader's `FIGURE`). Films at the wet edges read a Froude number of
+  `26` in the creek, where the flow itself is under `4`.
+- The fluid app runs either experiment (`run_fluid`, `FluidChoice`). Each builds a
+  `projects::fluids::setup::FluidSetup`, which the view draws. `STREAM_MAX_CELLS` is now
+  `4,000,000` (was `500,000`). The panel's readout (`StreamReadout`) moved from `ui::stream_hud` to
+  `render::stream`, where the GPU's figures arrive.
+
+- `MenuRequests` carries a `Launch` instead of a `Selection`, so the menu can switch to a fluid
+  experiment. `request_relaunch` still takes a `Selection`, through `Into<Launch>`.
+
+### Docs
+
+- `src/README.md` counts thirteen layers. It said eleven, and was one behind before `fluid/` too.
+- READMEs for `src/projects/fluids/` and `tst/projects/fluids/`. The projects, render, ui, config
+  and root READMEs now list the stream. The compute, fluid and render READMEs and their test
+  READMEs list the twin and the GPU solver, with the timings. `tst/ui/README.md` now gives the menu's test count as 17;
+  it said 13.
+- The fluids, fluid, compute, render, ui and config READMEs and their test READMEs cover the creek,
+  the water's surface shader, the GPU's tracers and figures, the inflow span and the one-way outflow,
+  with the creek's timings.
+
 ## 2026-12-10
 
 ### Added

@@ -239,3 +239,17 @@ pub const DEFAULT_GRAVITY_INTERVAL: u32 = 1;
 ///
 /// **If you change it.** Keep it a power of two; measure the error against gravity every tick first.
 pub const MAX_GRAVITY_INTERVAL: u32 = 16;
+
+/// Threads per workgroup of the shallow-water kernels (`shallow_water.wgsl`).
+///
+/// **Why this value.** `256`, the most WebGPU guarantees. Each thread is one cell and does a cell's
+/// whole step alone, so nothing is shared but the reduction for the fastest wave. A wider
+/// workgroup makes that reduction shorter: `600 × 80` cells are `188` workgroups, which one
+/// workgroup then reduces in a single pass.
+///
+/// **Used by.** [`crate::compute::shallow_water`], to size the dispatch, and the shader's
+/// `WORKGROUP`, which must equal it; `GpuShallowWater::new` checks.
+///
+/// **If you change it.** Change the shader's `WORKGROUP` and every `@workgroup_size` with it. Keep
+/// it a power of two, which the reduction assumes.
+pub const SHALLOW_WATER_WORKGROUP: u32 = 256;

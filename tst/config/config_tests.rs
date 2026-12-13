@@ -4,9 +4,12 @@
 use super::*;
 use crate::compute::particles::{GravitySolver, NeighbourSearch};
 use crate::config::files::{
-    CameraFile, CollisionFile, PerformanceFile, SpacecraftFile, TrailsFile, UiFile, WormholeFile,
+    CameraFile, CollisionFile, CreekFile, PerformanceFile, SpacecraftFile, StreamFile, TrailsFile,
+    UiFile, WormholeFile,
 };
 use crate::performance::AntiAliasing;
+use crate::projects::fluids::creek::Step;
+use crate::projects::fluids::stream::Rock;
 use crate::projects::interstellar::wormhole::WormholeForm;
 use crate::spacecraft::{Propulsion, Spacecraft, Trip};
 use bevy::input::keyboard::KeyCode;
@@ -39,6 +42,8 @@ fn the_shipped_files_are_the_built_in_configuration() {
     assert_eq!(config.arrival, ArrivalPopupConfig::default());
     assert_eq!(config.trails, TrailConfig::default());
     assert_eq!(config.wormhole, WormholeSettings::default());
+    assert_eq!(config.stream, StreamSettings::default());
+    assert_eq!(config.creek, CreekSettings::default());
     assert_eq!(config.collision, CollisionSettings::default());
     assert_eq!(config.performance, PerformanceSettings::default());
     assert_eq!(config.keymap, KeyMap::default());
@@ -324,6 +329,119 @@ fn save_and_reload<F: serde::Serialize>(name: &str, file: &F) -> Config {
         "a saved file says it was generated"
     );
     Config::load(&dir).expect("a saved file loads")
+}
+
+#[test]
+fn a_stream_file_loads_back_as_written_and_refuses_a_bad_value_by_name() {
+    let stream = StreamSettings {
+        length_m: 30.0,
+        width_m: 5.0,
+        cell_m: 0.25,
+        slope: 0.004,
+        discharge_m3_s: 2.5,
+        manning: 0.025,
+        sill_x_m: 18.0,
+        sill_height_m: 0.0,
+        sill_length_m: 2.0,
+        rocks: vec![Rock {
+            x_m: 8.0,
+            y_m: 2.5,
+            radius_m: 0.7,
+            height_m: 1.1,
+        }],
+        time_scale: 2.0,
+        tracers: 120,
+        camera_speed_m_s: 4.0,
+    };
+    let reloaded = save_and_reload(STREAM_FILE, &StreamFile::from_runtime(&stream));
+    assert_eq!(reloaded.stream, stream);
+
+    for (bad, key) in [
+        ("length_m = 0.0", "`length_m`"),
+        ("slope = 0.5", "`slope`"),
+        ("manning = -0.01", "`manning`"),
+        ("time_scale = 100.0", "`time_scale`"),
+        ("discharge_m3_s = nan", "`discharge_m3_s`"),
+        ("tracers = 50000", "`tracers`"),
+        ("cell_m = 0.001", "`cell_m`"),
+        ("sill_x_m = 999.0", "`sill_x_m`"),
+    ] {
+        let error = parse(bad, StreamFile::into_runtime).unwrap_err();
+        assert!(error.contains(key), "{bad}: {error}");
+    }
+    let off_the_bank = "[[rocks]]\nx_m = 10.0\ny_m = 40.0\nradius_m = 1.0\nheight_m = 1.0\n";
+    let error = parse(off_the_bank, StreamFile::into_runtime).unwrap_err();
+    assert!(error.contains("rock 1"), "{error}");
+    let error = parse("rocks = [{ x_m = 1.0 }]", StreamFile::into_runtime).unwrap_err();
+    assert!(
+        error.contains("y_m"),
+        "a rock must say where it is: {error}"
+    );
+}
+
+#[test]
+fn a_creek_file_loads_back_as_written_and_refuses_a_bad_value_by_name() {
+    let creek = CreekSettings {
+        length_m: 120.0,
+        width_m: 24.0,
+        cell_m: 0.1,
+        discharge_m3_s: 1.5,
+        manning: 0.04,
+        slope: 0.02,
+        channel_width_m: 7.0,
+        bank_height_m: 0.8,
+        meander_amplitude_m: 4.0,
+        meander_wavelength_m: 60.0,
+        riffle_height_m: 0.1,
+        bar_height_m: 0.25,
+        pebble_relief_m: 0.03,
+        pebble_size_m: 0.5,
+        steps: vec![
+            Step {
+                x_m: 40.0,
+                drop_m: 0.4,
+            },
+            Step {
+                x_m: 80.0,
+                drop_m: 0.2,
+            },
+        ],
+        narrows_from_m: 90.0,
+        narrows_to_m: 105.0,
+        narrows_width_m: 4.0,
+        narrows_bank_height_m: 1.5,
+        boulders: 20,
+        boulder_seed: 99,
+        start_dry: true,
+        time_scale: 2.0,
+        tracers: 800,
+        camera_speed_m_s: 5.0,
+    };
+    let reloaded = save_and_reload(CREEK_FILE, &CreekFile::from_runtime(&creek));
+    assert_eq!(reloaded.creek, creek);
+
+    for (bad, key) in [
+        ("length_m = 0.0", "`length_m`"),
+        ("slope = 0.5", "`slope`"),
+        ("manning = 0.0", "`manning`"),
+        ("time_scale = 100.0", "`time_scale`"),
+        ("discharge_m3_s = nan", "`discharge_m3_s`"),
+        ("tracers = 50000", "`tracers`"),
+        ("boulders = 5000", "`boulders`"),
+        ("cell_m = 0.001", "`cell_m`"),
+        ("cell_m = 3.0", "`cell_m`"),
+        ("narrows_to_m = 10.0", "`narrows_to_m`"),
+        ("meander_amplitude_m = 30.0", "`meander_amplitude_m`"),
+        ("riffle_height_m = 5.0", "`riffle_height_m`"),
+        ("bar_height_m = -0.1", "`bar_height_m`"),
+        ("pebble_size_m = 0.0", "`pebble_size_m`"),
+    ] {
+        let error = parse(bad, CreekFile::into_runtime).unwrap_err();
+        assert!(error.contains(key), "{bad}: {error}");
+    }
+    let off_the_valley = "[[steps]]\nx_m = 999.0\ndrop_m = 0.3\n";
+    let error = parse(off_the_valley, CreekFile::into_runtime).unwrap_err();
+    assert!(error.contains("step 1"), "{error}");
 }
 
 #[test]

@@ -71,12 +71,14 @@ use crate::input::camera::CameraSettings;
 use crate::input::menu::{ConfigTab, MenuPage, MenuState, SettingsTab};
 use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings};
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
+use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::interstellar::catalog::{ExperimentId, ExperimentSpec};
 use crate::projects::interstellar::constants::{
     WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
 };
 use crate::projects::interstellar::selection::Selection;
 use crate::projects::interstellar::wormhole::{WormholeForm, WormholeSettings};
+use crate::projects::launch::Launch;
 use crate::render::mission::Mission;
 use crate::render::plugin::PhysicsBackend;
 use crate::render::trail::TrailConfig;
@@ -216,7 +218,7 @@ impl SaveTarget {
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct MenuRequests {
     save: Option<SaveTarget>,
-    relaunch: Option<Selection>,
+    relaunch: Option<Launch>,
     status: Option<String>,
 }
 
@@ -232,14 +234,15 @@ impl MenuRequests {
         self.save.take()
     }
 
-    /// Ask for the app to start `selection` in place of the current run.
-    pub fn request_relaunch(&mut self, selection: Selection) {
-        self.relaunch = Some(selection);
+    /// Ask for the app to start `launch` (a [`Selection`], or a fluid experiment) in place of the
+    /// current run.
+    pub fn request_relaunch(&mut self, launch: impl Into<Launch>) {
+        self.relaunch = Some(launch.into());
         self.status = None;
     }
 
     /// The run asked for, if any, clearing it. Taken by whoever starts it.
-    pub fn take_relaunch(&mut self) -> Option<Selection> {
+    pub fn take_relaunch(&mut self) -> Option<Launch> {
         self.relaunch.take()
     }
 
@@ -543,6 +546,48 @@ fn experiments_page(ui: &mut egui::Ui, resources: &mut MenuResources) {
         });
         ui.label(id.description());
         ui.add_space(MENU_SECTION_GAP_PX);
+    }
+    fluid_experiments(ui, &mut resources.requests);
+}
+
+/// The fluid experiments, under their own heading: each a button that starts it in place of the
+/// current run. Shared by the Experiments page and the stream's panel (`ui::stream_hud`), which
+/// never runs one of the list above.
+pub fn fluid_experiments(ui: &mut egui::Ui, requests: &mut MenuRequests) {
+    ui.label(egui::RichText::new("Fluids").strong().underline());
+    ui.add_space(MENU_SECTION_GAP_PX);
+    for id in FluidExperimentId::ALL {
+        ui.horizontal(|ui| {
+            if ui
+                .selectable_label(false, egui::RichText::new(id.name()).strong())
+                .on_hover_text(format!("Switch to {}. {RELAUNCH_NOTE}", id.name()))
+                .clicked()
+            {
+                requests.request_relaunch(id);
+            }
+            ui.label(egui::RichText::new(id.slug()).weak());
+        });
+        ui.label(id.description());
+        ui.add_space(MENU_SECTION_GAP_PX);
+    }
+}
+
+/// The interstellar experiments as buttons, each starting it in place of the current run: for the
+/// stream's panel, which has no [`ExperimentSpec`] to mark one as running.
+pub fn interstellar_experiments(ui: &mut egui::Ui, requests: &mut MenuRequests) {
+    ui.label(egui::RichText::new("Interstellar").strong().underline());
+    ui.add_space(MENU_SECTION_GAP_PX);
+    for id in ExperimentId::ALL {
+        ui.horizontal(|ui| {
+            if ui
+                .selectable_label(false, egui::RichText::new(id.name()).strong())
+                .on_hover_text(format!("Switch to {}. {RELAUNCH_NOTE}", id.name()))
+                .clicked()
+            {
+                requests.request_relaunch(Selection { id, seed: None });
+            }
+            ui.label(egui::RichText::new(id.slug()).weak());
+        });
     }
 }
 

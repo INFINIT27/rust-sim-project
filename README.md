@@ -152,6 +152,8 @@ concerns live instead (**Not here**).
 | [`src/time/`](src/time/README.md) | The simulation and observer clocks, `TimeStep`, time scaling |
 | [`src/projects/`](src/projects/README.md) | The simulations, one directory per kind of physics; adding a new kind |
 | [`src/projects/interstellar/`](src/projects/interstellar/README.md) | Every experiment so far: the catalog, planet and moon data, starting cameras, command-line arguments, the `B`-key objects |
+| [`src/projects/fluids/`](src/projects/fluids/README.md) | The fluid experiments: `experiment_11`, the stream, its shape, flow and rocks |
+| [`src/fluid/`](src/fluid/README.md) | The shallow-water solver (water on a grid, in metres) and the exact solutions it is tested against |
 | [`src/spacecraft/`](src/spacecraft/README.md) | The craft, flight planning, steering and landing, the flight report |
 | [`src/render/`](src/render/README.md) | The Scene→ECS mirror, the frame pipeline, lighting, eclipse shadows, the grid, trails, missions |
 | [`src/input/`](src/input/README.md) | The camera, what each key does, input modes |
