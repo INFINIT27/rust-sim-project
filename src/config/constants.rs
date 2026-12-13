@@ -93,6 +93,25 @@ pub const SAVED_FILE_HEADER: &str = "# Saved from the in-app menu, which does no
 /// **If you change it.** Rename the shipped file, or the built-in wormhole is used.
 pub const WORMHOLE_FILE: &str = "wormhole.toml";
 
+/// The stream file: `experiment_11`'s channel, its rocks and sill, and its flow.
+///
+/// **Why this value.** Named for what it sets, as the other files are.
+///
+/// **Used by.** [`crate::config::Config::load`]. The menu has no page for it: it is edited by hand.
+///
+/// **If you change it.** Rename the shipped file, or the built-in stream is used.
+pub const STREAM_FILE: &str = "stream.toml";
+
+/// The creek file: `experiment_12`'s valley, its bends, riffles, bars, steps, narrows and boulders,
+/// and its flow.
+///
+/// **Why this value.** Named for what it sets, as the other files are.
+///
+/// **Used by.** [`crate::config::Config::load`]. The menu has no page for it: it is edited by hand.
+///
+/// **If you change it.** Rename the shipped file, or the built-in creek is used.
+pub const CREEK_FILE: &str = "creek.toml";
+
 /// The directory inside `config/` the menu saves to.
 ///
 /// **Why this value.** The user's own settings, apart from the shipped ones. `.gitignore` names it,

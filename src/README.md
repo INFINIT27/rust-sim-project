@@ -1,12 +1,12 @@
 # `src/` — crate sources
 
 > **Purpose:** The crate root (`lib.rs`, `main.rs`), the files shared by every layer
-> (`constants.rs`, `bindings.rs`), and the map of the eleven layer directories.
+> (`constants.rs`, `bindings.rs`), and the map of the thirteen layer directories.
 > **Edit here to:** add a layer, change the window or app wiring, add a key binding, add a
 > constant two layers read, or re-export a new public item.
 > **Not here:** anything a single layer owns. Find the layer in the table below.
 
-The `physics-sandbox` crate root and its eleven layer directories. Every layer is a
+The `physics-sandbox` crate root and its thirteen layer directories. Every layer is a
 module directory with its own `README.md`; this file explains how they relate
 and where a new one would go.
 
@@ -14,7 +14,7 @@ and where a new one would go.
 
 | Path | Job |
 | --- | --- |
-| `lib.rs` | Crate root. Declares the eleven layers and re-exports every public item at the crate root. |
+| `lib.rs` | Crate root. Declares the thirteen layers and re-exports every public item at the crate root. |
 | `constants.rs` | Constants read by **more than one layer** — the unit scale, the shipped scene's configuration, the key-binding table — plus the window values `main.rs` owns. |
 | `bindings.rs` | The key bindings as *data*: `Action`, the `KeyMap` resource every input system reads keys through, `BindingGroup`, `KeyBinding`, key names, and the rows `--help` and the `Esc` menu both draw. Above every layer because several layers need it and none may import another. |
 | `main.rs` | Binary entry point. Builds the `App`, loads `config/*.toml` (see `config/`) and inserts it before any plugin, configures the window, adds the plugins, calls `run()`. The window is **full-screen and borderless** (`WINDOW_MODE` in `constants.rs`, amendment A12), so it has no close button: quit with `Cmd`-`Q`, `Alt`-`F4`, or `Ctrl`-`C`. Set `WINDOW_MODE` to `WindowMode::Windowed` for an 800×600 window. |
@@ -26,6 +26,7 @@ and where a new one would go.
 | `ui/` | The `bevy_egui` overlay, crosshair, compass, and the `Esc` menu panel. |
 | `physics_utils/` | Physical constants and closed-form formulas, in `f64`. |
 | `time/` | The two clocks and the `TimeStep` every physics entry point takes. No Bevy import at all. |
+| `fluid/` | Fluids on a grid, in SI `f64`: the shallow-water solver (water over a bed: a stream) and the exact solutions it is held to. No Bevy import at all. |
 | `projects/` | The simulations, one directory per kind of physics. `interstellar/` holds every experiment so far, the catalog of simulations with each one's settings, and the command-line selection that picks one. |
 | `spacecraft/` | What a craft is, the fleet the menu chooses from, the kind of trip (land, or loop round and return), planning a flight (the least-energy transfer by default), flying it, and its report. Above `core`, Bevy-free but for `bevy::math`. |
 | `performance/` | The `RGA_*` switches that trade image quality for frame time (anti-aliasing, floor eclipse, vsync), the frame-time benchmark, and the measurements behind each default. |
@@ -37,7 +38,7 @@ and where a new one would go.
   refer to another layer by its real path (`crate::core::scene::Body`), not via
   the `lib.rs` re-export. The re-exports exist for consumers, and routing
   internal references through them hides the real dependency graph.
-- **`time/` imports no Bevy at all**, `compute/` only `wgpu` and `bevy::tasks`, and `core/`, `collision/`, and
+- **`time/` and `fluid/` import no Bevy at all**, `compute/` only `wgpu` and `bevy::tasks`, and `core/`, `collision/`, and
   `physics_utils/` may import `bevy::math` and nothing else from Bevy — no
   `bevy::ecs`, no `bevy_egui`, no `wgpu` (Requirements 4.2 and 15.3). This is
   enforced by review, not by a lint; see `core/README.md`.

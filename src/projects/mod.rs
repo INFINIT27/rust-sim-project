@@ -7,11 +7,17 @@
 //! | Project | What it holds |
 //! | --- | --- |
 //! | [`interstellar`] | Gravity at astronomical scale: two- and three-body runs, the solar system, Jupiter's moons, the size ruler, Sgr A*, and the Earth and Moon. It also holds the experiment catalog and the command-line parsing that picks one. |
+//! | [`fluids`] | Water at the scale you could stand in, in metres: `experiment_11`, a stream. Its worlds are grids of [`crate::fluid`], not scenes. |
+//!
+//! [`launch`] sits above both: it picks an experiment of either project from the command line,
+//! and is what the menu relaunches.
 //!
 //! # Import restrictions
 //!
 //! The same for every project: **`bevy::math` only**. A project describes a world. It may read
-//! `core`, `collision`, `physics_utils`, `time`, and `crate::constants`, but not `render`, `input`,
-//! or `ui`. Projects do not import each other.
+//! `core`, `collision`, `fluid`, `physics_utils`, `time`, and `crate::constants`, but not
+//! `render`, `input`, or `ui`. Projects do not import each other; only [`launch`] reads both.
 
+pub mod fluids;
 pub mod interstellar;
+pub mod launch;

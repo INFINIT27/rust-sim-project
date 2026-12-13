@@ -1,7 +1,7 @@
 //! Starting another run from the menu: Restart, and a run picked on the Experiments page.
 //!
-//! The menu posts a [`Selection`] in [`MenuRequests`]; [`relaunch_requested_system`] starts the
-//! program again with that selection's arguments ([`Selection::to_args`]) and closes this one.
+//! The menu posts a [`Launch`] in [`MenuRequests`]; [`relaunch_requested_system`] starts the
+//! program again with its arguments ([`Launch::to_args`]) and closes this one.
 //!
 //! # Why a new process
 //!
@@ -39,7 +39,7 @@ use bevy::ecs::system::ResMut;
 
 use super::{write_page, ConfigError, Configured};
 use crate::config::constants::{RELAUNCH_CONFIG_VAR, RELAUNCH_DIR_PREFIX};
-use crate::projects::interstellar::selection::Selection;
+use crate::projects::launch::Launch;
 use crate::ui::menu::{MenuRequests, SaveTarget};
 
 /// Write every page of the running configuration into `dir`, as Save would one at a time.
@@ -98,16 +98,16 @@ pub fn discard_relaunch_dir(dir: &Path) {
     }
 }
 
-/// Start the program again with `selection`, carrying the running configuration. Returns once
+/// Start the program again with `launch`, carrying the running configuration. Returns once
 /// the new process has started; closing this one is the caller's job.
-fn relaunch(selection: &Selection, configured: &Configured) -> Result<(), String> {
+fn relaunch(launch: &Launch, configured: &Configured) -> Result<(), String> {
     let dir = fresh_relaunch_dir();
     let started = write_all(&dir, configured)
         .map_err(|error| error.to_string())
         .and_then(|()| std::env::current_exe().map_err(|error| error.to_string()))
         .and_then(|exe| {
             Command::new(exe)
-                .args(selection.to_args())
+                .args(launch.to_args())
                 .env(RELAUNCH_CONFIG_VAR, &dir)
                 .spawn()
                 .map_err(|error| error.to_string())
@@ -127,16 +127,16 @@ pub fn relaunch_requested_system(
     configured: Configured,
     mut exit: EventWriter<AppExit>,
 ) {
-    let Some(selection) = requests.take_relaunch() else {
+    let Some(launch) = requests.take_relaunch() else {
         return;
     };
-    match relaunch(&selection, &configured) {
+    match relaunch(&launch, &configured) {
         Ok(()) => {
-            requests.set_status(format!("Starting {}…", selection.id.name()));
+            requests.set_status(format!("Starting {}…", launch.name()));
             exit.send(AppExit::Success);
         }
         Err(error) => {
-            requests.set_status(format!("Could not start {}: {error}", selection.id.name()));
+            requests.set_status(format!("Could not start {}: {error}", launch.name()));
         }
     }
 }

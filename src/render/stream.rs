@@ -1,0 +1,643 @@
+//! The fluid experiments run and drawn: `experiment_11`'s stream and `experiment_12`'s creek, their
+//! beds, their water and the tracers on it.
+//!
+//! [`StreamViewPlugin`] is the fluid app's counterpart of `ScenePlugin`. It builds the experiment
+//! [`FluidChoice`] names from its settings (a [`FluidSetup`]), steps it every frame
+//! ([`step_stream_system`]) on the GPU when there is one ([`crate::render::stream_gpu`]) and on
+//! the CPU otherwise, and draws it. There is no [`Scene`](crate::core::scene::Scene) in this app.
+//!
+//! # Coordinates
+//!
+//! One world unit is one metre here, not `10⁹ m`. The solver's `x` (down the channel) is world
+//! `+X`, its `y` (across, from the right bank) is world `−Z`, and up is `+Y`, which keeps the
+//! axes right-handed. The grid is centred on the origin ([`world_point`]).
+//!
+//! # The meshes
+//!
+//! - **The bed**: one vertex per cell centre, coloured as the experiment says (sand and rock in
+//!   the stream; gravel, bars, banks, rock and meadow in the creek), and for the stream a grassy bank
+//!   beyond each wall. Built once.
+//! - **The water**: a flat grid with one vertex per cell, uploaded once. Its vertex shader places
+//!   each vertex at its cell's surface, from the cells where they lie on the GPU
+//!   ([`crate::render::water_surface`]). Nothing is rebuilt on the CPU each frame.
+//!
+//! # Without a GPU
+//!
+//! The CPU steps the `f64` solver, on a grid coarsened to at most
+//! [`STREAM_CPU_MAX_CELLS`] cells, and each frame writes its cells into the buffer the surface
+//! shader reads, moves the tracers and works out the panel's figures with the same `f32` twin
+//! functions the GPU runs ([`crate::fluid::twin`]).
+
+use bevy::core_pipeline::core_3d::Camera3dBundle;
+use bevy::math::{EulerRot, Quat, Vec3};
+use bevy::pbr::{
+    AmbientLight, DirectionalLight, DirectionalLightBundle, MaterialMeshBundle, MaterialPlugin,
+    NotShadowCaster, PbrBundle, StandardMaterial,
+};
+use bevy::prelude::{
+    default, AlphaMode, App, Assets, ButtonInput, ClearColor, Color, Commands, Gizmos,
+    IntoSystemConfigs, KeyCode, Mesh, PerspectiveProjection, Plugin, Res, ResMut, Resource,
+    Startup, Time, Transform, Update,
+};
+use bevy::render::mesh::{Indices, PrimitiveTopology};
+use bevy::render::render_asset::RenderAssetUsages;
+use bevy::render::render_resource::{Buffer, BufferDescriptor, BufferUsages};
+use bevy::render::renderer::{RenderDevice, RenderQueue};
+use bevy::render::view::NoFrustumCulling;
+
+use crate::bindings::{keymap_or_default, Action, KeyMap};
+use crate::compute::shallow_water::cells_bytes;
+use crate::fluid::shallow_water::ShallowWater;
+use crate::fluid::twin::{
+    advect_tracer, cells_of, stats, velocity_at, Cell4, Params, Stats, Tracer,
+};
+use crate::input::camera::CameraSettings;
+use crate::projects::fluids::catalog::FluidExperimentId;
+use crate::projects::fluids::constants::{STREAM_CPU_MAX_CELLS, STREAM_MAX_FRAME_S};
+use crate::projects::fluids::creek::{creek_setup, CreekSettings};
+use crate::projects::fluids::setup::{cell_within, FluidSetup};
+use crate::projects::fluids::stream::{stream_setup, StreamSettings};
+use crate::projects::interstellar::random::Rng;
+use crate::render::constants::{
+    STREAM_BANK_HEIGHT_M, STREAM_BANK_WIDTH_M, STREAM_TRACER_LIFETIME_S, STREAM_TRACER_STREAK_S,
+};
+use crate::render::stream_gpu::{step_on_gpu, StreamBackend, StreamDevice, StreamGpu};
+use crate::render::water_surface::{SurfaceGrid, WaterMaterial, WaterSurface};
+use crate::time::observer::ObserverClock;
+
+impl Resource for StreamSettings {}
+impl Resource for CreekSettings {}
+
+/// Which fluid experiment the app runs. `main.rs` inserts it; the stream otherwise.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FluidChoice(pub FluidExperimentId);
+
+impl Default for FluidChoice {
+    fn default() -> Self {
+        Self(FluidExperimentId::Stream)
+    }
+}
+
+/// What the panel shows of the water.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StreamReadout {
+    /// Simulated time, in seconds.
+    pub time_s: f64,
+    /// The water on the grid, in cubic metres.
+    pub volume_m3: f64,
+    /// The flow out through the outlet, in `m³/s`: the discharge through the last column of
+    /// cells, summed across the width.
+    pub outflow_m3_s: f64,
+    /// The highest Froude number on the grid: above `1`, some of the water is supercritical.
+    pub max_froude: f64,
+    /// The fastest water, in metres per second.
+    pub max_speed_m_s: f64,
+}
+
+impl StreamReadout {
+    /// The readout of the [`Stats`] of a grid `params` at `time_s`.
+    pub fn from_stats(stats: Stats, params: &Params, time_s: f64) -> Self {
+        Self {
+            time_s,
+            volume_m3: f64::from(stats.depth_sum) * f64::from(params.dx) * f64::from(params.dy),
+            outflow_m3_s: f64::from(stats.outflow),
+            max_froude: f64::from(stats.max_froude),
+            max_speed_m_s: f64::from(stats.max_speed),
+        }
+    }
+}
+
+/// Read `water` for the panel, through the `f32` twin's [`stats`] as the GPU reads its own.
+pub fn readout(water: &ShallowWater) -> StreamReadout {
+    let params = Params::of(water);
+    StreamReadout::from_stats(stats(&cells_of(water), &params), &params, water.time())
+}
+
+/// The running experiment: the grid, its clock, the tracers on it and what the panel shows.
+#[derive(Resource)]
+pub struct Stream {
+    /// The water and its bed. On the GPU, the water as it started: the GPU's is not copied back.
+    pub water: ShallowWater,
+    /// The grid's shape in `f32`, as the twin and the GPU have it.
+    pub params: Params,
+    /// The experiment's name, for the panel.
+    pub name: &'static str,
+    /// The water poured in, `m³/s`, for the panel.
+    pub inflow_m3_s: f64,
+    /// Whether the flow is stopped.
+    pub paused: bool,
+    /// How much faster than real time it runs before the keys' multiplier.
+    pub time_scale: f64,
+    /// The time scale's multiplier from the keys (`1` at start).
+    pub speed: f64,
+    /// The solver steps the last advance took.
+    pub steps_last_frame: usize,
+    /// The tracers on the water.
+    pub tracers: Vec<Tracer>,
+    /// Where across the west side new tracers start, `(from, to)` in metres.
+    pub inlet: (f32, f32),
+    /// What the panel shows.
+    pub readout: StreamReadout,
+    rng: Rng,
+}
+
+impl Stream {
+    /// The experiment `setup` describes, its tracers scattered over the water.
+    pub fn new(setup: &FluidSetup, name: &'static str, inflow_m3_s: f64) -> Self {
+        let water = setup.water.clone();
+        let params = Params::of(&water);
+        let readout = readout(&water);
+        let mut stream = Self {
+            water,
+            params,
+            name,
+            inflow_m3_s,
+            paused: false,
+            time_scale: setup.time_scale,
+            speed: 1.0,
+            steps_last_frame: 0,
+            tracers: Vec::with_capacity(setup.tracers),
+            inlet: (setup.inlet.0 as f32, setup.inlet.1 as f32),
+            readout,
+            rng: Rng::new(setup.tracers as u64 + 0x5EED),
+        };
+        let cells = cells_of(&stream.water);
+        for _ in 0..setup.tracers {
+            let tracer = stream.scattered_tracer(&cells);
+            stream.tracers.push(tracer);
+        }
+        stream
+    }
+
+    /// A tracer anywhere on the water, of a random age so they do not all renew at once.
+    fn scattered_tracer(&mut self, cells: &[Cell4]) -> Tracer {
+        let (length, width) = self.params.extent();
+        for _ in 0..100 {
+            let at = [
+                self.rng.next_f32_in(0.0, length),
+                self.rng.next_f32_in(0.0, width),
+            ];
+            if velocity_at(cells, &self.params, at[0], at[1]).is_some() {
+                let age = self.rng.next_f32_in(0.0, STREAM_TRACER_LIFETIME_S);
+                return Tracer::new(at, age);
+            }
+        }
+        self.inlet_tracer()
+    }
+
+    /// A new tracer at the inlet, somewhere across it.
+    fn inlet_tracer(&mut self) -> Tracer {
+        let (from, to) = self.inlet;
+        Tracer::new(
+            [
+                self.rng.next_f32_in(0.0, 2.0 * self.params.dx),
+                self.rng.next_f32_in(from, to),
+            ],
+            0.0,
+        )
+    }
+
+    /// Start again at the inlet every tracer that ran aground, left the grid, or grew old.
+    pub fn renew_tracers(&mut self) {
+        for k in 0..self.tracers.len() {
+            let tracer = self.tracers[k];
+            if !tracer.alive || tracer.age >= STREAM_TRACER_LIFETIME_S {
+                self.tracers[k] = self.inlet_tracer();
+            }
+        }
+    }
+
+    /// One frame on the CPU: the `f64` water advanced by `simulated` seconds, then the tracers
+    /// moved through its cells by the same time in one step, renewed, and the readout taken.
+    /// Returns the water's cells in `f32`, for the surface to draw.
+    pub fn step_on_cpu(&mut self, simulated: f64) -> Vec<Cell4> {
+        if simulated > 0.0 {
+            self.steps_last_frame = self.water.advance(simulated);
+        } else {
+            self.steps_last_frame = 0;
+        }
+        let cells = cells_of(&self.water);
+        if simulated > 0.0 {
+            for k in 0..self.tracers.len() {
+                self.tracers[k] =
+                    advect_tracer(&cells, &self.params, self.tracers[k], simulated as f32);
+            }
+            self.renew_tracers();
+        }
+        self.readout =
+            StreamReadout::from_stats(stats(&cells, &self.params), &self.params, self.water.time());
+        cells
+    }
+}
+
+/// The world point of the solver's `(x, y)` at height `z`, with the grid centred on the origin:
+/// see the module docs.
+pub fn world_point(x: f64, y: f64, z: f64, length: f64, width: f64) -> Vec3 {
+    Vec3::new(
+        (x - 0.5 * length) as f32,
+        z as f32,
+        (0.5 * width - y) as f32,
+    )
+}
+
+/// Triangles over an `columns × rows` grid of vertices, indexed row by row, wound so the faces
+/// look up (`+Y`) in the world, where the rows run along `−Z`.
+pub fn grid_indices(columns: usize, rows: usize) -> Vec<u32> {
+    let mut indices = Vec::with_capacity(6 * columns.saturating_sub(1) * rows.saturating_sub(1));
+    for r in 0..rows.saturating_sub(1) {
+        for c in 0..columns.saturating_sub(1) {
+            let a = (r * columns + c) as u32;
+            let b = a + 1;
+            let d = a + columns as u32;
+            let e = d + 1;
+            indices.extend_from_slice(&[a, b, e, a, e, d]);
+        }
+    }
+    indices
+}
+
+/// Normals of a `columns × rows` grid of vertex positions, from the differences between each
+/// vertex's neighbours.
+pub fn grid_normals(positions: &[[f32; 3]], columns: usize, rows: usize) -> Vec<[f32; 3]> {
+    let at = |c: usize, r: usize| Vec3::from(positions[r * columns + c]);
+    let mut normals = Vec::with_capacity(positions.len());
+    for r in 0..rows {
+        for c in 0..columns {
+            let along = at((c + 1).min(columns - 1), r) - at(c.saturating_sub(1), r);
+            let across = at(c, (r + 1).min(rows - 1)) - at(c, r.saturating_sub(1));
+            let normal = along.cross(across).normalize_or_zero();
+            let normal = if normal.y < 0.0 { -normal } else { normal };
+            normals.push(if normal == Vec3::ZERO {
+                [0.0, 1.0, 0.0]
+            } else {
+                normal.into()
+            });
+        }
+    }
+    normals
+}
+
+/// The bed's mesh: the cell centres in the experiment's colours and, where it has banks for walls
+/// ([`FluidSetup::banks`]), beyond each wall a bank that stands [`STREAM_BANK_HEIGHT_M`] above the
+/// edge's bed, straight up as the wall is in the solver, with a grassy top [`STREAM_BANK_WIDTH_M`]
+/// wide. Three rows of vertices per bank: the wall's foot and its top at the same `y`, then the
+/// top's far edge.
+pub fn bed_mesh(setup: &FluidSetup) -> Mesh {
+    let water = &setup.water;
+    let (nx, ny) = water.size();
+    let (dx, dy) = water.cell();
+    let (length, width) = (nx as f64 * dx, ny as f64 * dy);
+    let bank_rows = if setup.banks { 3 } else { 0 };
+    let rows = ny + 2 * bank_rows;
+    let mut positions = Vec::with_capacity(nx * rows);
+    let mut colours = Vec::with_capacity(nx * rows);
+    let grass = [0.20, 0.35, 0.12, 1.0];
+    let earth = [0.30, 0.22, 0.15, 1.0];
+    for r in 0..rows {
+        for i in 0..nx {
+            let (x, _) = water.centre(i, 0);
+            let south = water.bed(i, 0);
+            let north = water.bed(i, ny - 1);
+            let (y, z, colour) = if setup.banks && r < 3 {
+                match r {
+                    0 => (-STREAM_BANK_WIDTH_M, south + STREAM_BANK_HEIGHT_M, grass),
+                    1 => (0.0, south + STREAM_BANK_HEIGHT_M, earth),
+                    _ => (0.0, south, earth),
+                }
+            } else if setup.banks && r >= rows - 3 {
+                match rows - 1 - r {
+                    2 => (width, north, earth),
+                    1 => (width, north + STREAM_BANK_HEIGHT_M, earth),
+                    _ => (
+                        width + STREAM_BANK_WIDTH_M,
+                        north + STREAM_BANK_HEIGHT_M,
+                        grass,
+                    ),
+                }
+            } else {
+                let j = r - bank_rows;
+                let (_, y) = water.centre(i, j);
+                (y, water.bed(i, j), setup.bed_colours[j * nx + i])
+            };
+            positions.push(world_point(x, y, z, length, width).into());
+            colours.push(colour);
+        }
+    }
+    let normals = grid_normals(&positions, nx, rows);
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+    .with_inserted_indices(Indices::U32(grid_indices(nx, rows)))
+}
+
+/// The water's mesh: a flat `nx × ny` grid at the cell centres, the order of the cells, for the
+/// surface shader to place. White vertex colours, so Bevy's fragment takes the shader's colour.
+pub fn water_mesh(water: &ShallowWater) -> Mesh {
+    let (nx, ny) = water.size();
+    let (dx, dy) = water.cell();
+    let (length, width) = (nx as f64 * dx, ny as f64 * dy);
+    let mut positions: Vec<[f32; 3]> = Vec::with_capacity(nx * ny);
+    for j in 0..ny {
+        for i in 0..nx {
+            let (x, y) = water.centre(i, j);
+            positions.push(world_point(x, y, water.bed(i, j), length, width).into());
+        }
+    }
+    let colours = vec![[1.0f32; 4]; nx * ny];
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+    .with_inserted_indices(Indices::U32(grid_indices(nx, ny)))
+}
+
+/// The buffer the CPU writes its cells into each frame for the surface to draw, when the water
+/// steps on the CPU. Absent when the GPU steps it (the surface reads the GPU's own) or there is
+/// no renderer.
+#[derive(Resource)]
+pub struct WaterBuffer(pub Buffer);
+
+/// The fluid experiments and their view: see the module docs. Expects [`StreamSettings`],
+/// [`CreekSettings`] and [`FluidChoice`] inserted first (from the config and the command line);
+/// uses the defaults otherwise.
+pub struct StreamViewPlugin;
+
+impl Plugin for StreamViewPlugin {
+    fn build(&self, app: &mut App) {
+        if app.is_plugin_added::<bevy::render::RenderPlugin>() {
+            app.add_plugins(MaterialPlugin::<WaterMaterial>::default());
+        }
+        app.init_resource::<StreamSettings>()
+            .init_resource::<CreekSettings>()
+            .init_resource::<FluidChoice>()
+            .insert_resource(ObserverClock::new())
+            .insert_resource(ClearColor(Color::srgb(0.62, 0.76, 0.90)))
+            .insert_resource(AmbientLight {
+                color: Color::WHITE,
+                brightness: 150.0,
+            })
+            .add_systems(Startup, spawn_stream_system)
+            .add_systems(
+                Update,
+                (stream_keys_system, step_stream_system, draw_tracers_system).chain(),
+            );
+    }
+}
+
+/// The experiment `choice` names, set up from its settings, on a grid of at most `max_cells`
+/// cells (coarsened if it asks for more): its setup, name and inflow.
+pub fn fluid_setup(
+    choice: FluidExperimentId,
+    stream: &StreamSettings,
+    creek: &CreekSettings,
+    max_cells: usize,
+) -> (FluidSetup, f64) {
+    match choice {
+        FluidExperimentId::Stream => {
+            let cell = cell_within(stream.cell_m, stream.length_m, stream.width_m, max_cells);
+            let settings = StreamSettings {
+                cell_m: cell,
+                ..stream.clone()
+            };
+            (stream_setup(&settings), settings.discharge_m3_s)
+        }
+        FluidExperimentId::Creek => {
+            let cell = cell_within(creek.cell_m, creek.length_m, creek.width_m, max_cells);
+            let settings = CreekSettings {
+                cell_m: cell,
+                ..creek.clone()
+            };
+            (creek_setup(&settings), settings.discharge_m3_s)
+        }
+    }
+}
+
+/// Build the experiment, its meshes, the light and the camera; and put its water on the GPU if
+/// there is one, or on the CPU at no more than [`STREAM_CPU_MAX_CELLS`] cells.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_stream_system(
+    mut commands: Commands,
+    choice: Res<FluidChoice>,
+    stream_settings: Res<StreamSettings>,
+    creek_settings: Res<CreekSettings>,
+    camera: Option<Res<CameraSettings>>,
+    device: Option<ResMut<StreamDevice>>,
+    render: Option<Res<RenderDevice>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    water_materials: Option<ResMut<Assets<WaterMaterial>>>,
+) {
+    let gpu_device = device.and_then(|mut device| device.0.take());
+    let max_cells = if gpu_device.is_some() {
+        usize::MAX
+    } else {
+        STREAM_CPU_MAX_CELLS
+    };
+    let (setup, inflow) = fluid_setup(choice.0, &stream_settings, &creek_settings, max_cells);
+    let stream = Stream::new(&setup, choice.0.name(), inflow);
+
+    commands.spawn(PbrBundle {
+        mesh: meshes.add(bed_mesh(&setup)),
+        material: materials.add(StandardMaterial {
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
+        ..default()
+    });
+
+    // The water: from the GPU's own buffer, or from one the CPU writes.
+    let gpu = gpu_device.map(|device| StreamGpu::new(device, &stream));
+    let cells_buffer = match (&gpu, &render) {
+        (Some(gpu), _) => Some(gpu.stepper.surface_buffer()),
+        (None, Some(render)) => {
+            let buffer = render.create_buffer(&BufferDescriptor {
+                label: Some("stream cells, from the CPU"),
+                size: (stream.params.count() * 16) as u64,
+                usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            commands.insert_resource(WaterBuffer(buffer.clone()));
+            Some(buffer)
+        }
+        (None, None) => None,
+    };
+    if let (Some(cells), Some(mut water_materials)) = (cells_buffer, water_materials) {
+        commands.spawn((
+            MaterialMeshBundle {
+                mesh: meshes.add(water_mesh(&stream.water)),
+                material: water_materials.add(WaterMaterial {
+                    base: StandardMaterial {
+                        alpha_mode: AlphaMode::Blend,
+                        perceptual_roughness: 0.08,
+                        reflectance: 0.6,
+                        ..default()
+                    },
+                    extension: WaterSurface {
+                        grid: SurfaceGrid::of(&stream.params),
+                        cells,
+                    },
+                }),
+                ..default()
+            },
+            // The flat mesh is not where the water is drawn, so it is not culled by it; and the
+            // water casts no shadow.
+            NoFrustumCulling,
+            NotShadowCaster,
+        ));
+    }
+    if let Some(gpu) = gpu {
+        commands.insert_resource(gpu);
+    }
+
+    commands.spawn(DirectionalLightBundle {
+        directional_light: DirectionalLight {
+            illuminance: 12_000.0,
+            shadows_enabled: true,
+            ..default()
+        },
+        transform: Transform::from_xyz(-20.0, 30.0, 15.0).looking_at(Vec3::ZERO, Vec3::Y),
+        ..default()
+    });
+
+    let (length, width) = stream.params.extent();
+    let (length, width) = (f64::from(length), f64::from(width));
+    let [ex, ey, ez] = setup.eye;
+    let [tx, ty, tz] = setup.target;
+    let eye = world_point(ex, ey, ez, length, width);
+    let target = world_point(tx, ty, tz, length, width);
+    let (yaw, pitch) = yaw_pitch(target - eye);
+    let mut controller = camera
+        .map(|settings| settings.controller())
+        .unwrap_or_default();
+    controller.move_speed = setup.camera_speed_m_s;
+    controller.yaw = yaw;
+    controller.pitch = pitch;
+    commands.spawn((
+        Camera3dBundle {
+            transform: Transform::from_translation(eye).with_rotation(Quat::from_euler(
+                EulerRot::YXZ,
+                yaw,
+                pitch,
+                0.0,
+            )),
+            projection: PerspectiveProjection {
+                near: 0.05,
+                far: 2000.0,
+                ..default()
+            }
+            .into(),
+            ..default()
+        },
+        controller,
+    ));
+
+    commands.insert_resource(stream);
+}
+
+/// The yaw and pitch (`YXZ`, as [`FreeFlyController`](crate::input::camera::FreeFlyController) keeps them) that look along `direction`.
+pub fn yaw_pitch(direction: Vec3) -> (f32, f32) {
+    let d = direction.normalize_or_zero();
+    ((-d.x).atan2(-d.z), d.y.clamp(-1.0, 1.0).asin())
+}
+
+/// The clock keys, as the space experiments bind them: pause, faster, slower, reset.
+pub fn stream_keys_system(
+    keys: Res<ButtonInput<KeyCode>>,
+    keymap: Option<Res<KeyMap>>,
+    stream: Option<ResMut<Stream>>,
+) {
+    let Some(mut stream) = stream else {
+        return;
+    };
+    let keymap = keymap_or_default(&keymap);
+    if keymap.just_pressed(&keys, Action::Pause) {
+        stream.paused = !stream.paused;
+    }
+    if keymap.just_pressed(&keys, Action::TimeFaster) {
+        stream.speed = (stream.speed * 2.0).min(16.0);
+    }
+    if keymap.just_pressed(&keys, Action::TimeSlower) {
+        stream.speed = (stream.speed * 0.5).max(1.0 / 16.0);
+    }
+    if keymap.just_pressed(&keys, Action::TimeReset) {
+        stream.speed = 1.0;
+    }
+}
+
+/// Advance the water by the frame's real time, times the time scale, at most
+/// [`STREAM_MAX_FRAME_S`] of real time a frame: on the GPU if it holds the water, on the CPU
+/// otherwise. Also ticks the camera's [`ObserverClock`].
+pub fn step_stream_system(
+    time: Res<Time>,
+    mut observer: ResMut<ObserverClock>,
+    stream: Option<ResMut<Stream>>,
+    gpu: Option<ResMut<StreamGpu>>,
+    buffer: Option<Res<WaterBuffer>>,
+    queue: Option<Res<RenderQueue>>,
+    mut commands: Commands,
+) {
+    observer.advance(time.delta_seconds());
+    let Some(mut stream) = stream else {
+        return;
+    };
+    let real = (time.delta_seconds() as f64).min(STREAM_MAX_FRAME_S);
+    let scale = stream.time_scale * stream.speed;
+    let simulated = if stream.paused { 0.0 } else { real * scale };
+    if let Some(mut gpu) = gpu {
+        if !gpu.stepper.has_failed() {
+            let stream = &mut *stream;
+            let steps = step_on_gpu(&mut gpu, stream, simulated, STREAM_MAX_FRAME_S * scale);
+            if let Some(steps) = steps {
+                stream.steps_last_frame = steps as usize;
+            } else if stream.paused {
+                stream.steps_last_frame = 0;
+            }
+            return;
+        }
+        // The device reported an error. The GPU's water is lost to the CPU, which carries on
+        // from the water as it started, writing into the buffer the surface already draws.
+        bevy::log::warn!("stream: the GPU failed, the water steps on the CPU from its start");
+        commands.insert_resource(WaterBuffer(gpu.stepper.surface_buffer()));
+        commands.remove_resource::<StreamGpu>();
+        commands.insert_resource(StreamBackend::Cpu("the GPU failed"));
+        return;
+    }
+    let cells = stream.step_on_cpu(simulated);
+    if let (Some(buffer), Some(queue)) = (buffer, queue) {
+        queue.write_buffer(&buffer.0, 0, &cells_bytes(&cells));
+    }
+}
+
+/// Each tracer still on the water as a short white streak on the surface, along the way it is
+/// going.
+pub fn draw_tracers_system(stream: Option<Res<Stream>>, mut gizmos: Gizmos) {
+    let Some(stream) = stream else {
+        return;
+    };
+    let (length, width) = stream.params.extent();
+    let (length, width) = (f64::from(length), f64::from(width));
+    for tracer in stream.tracers.iter().filter(|t| t.alive) {
+        let z = f64::from(tracer.surface) + 0.03;
+        let [x, y] = tracer.at;
+        let [u, v] = tracer.velocity;
+        let tail = [
+            x - STREAM_TRACER_STREAK_S * u,
+            y - STREAM_TRACER_STREAK_S * v,
+        ];
+        gizmos.line(
+            world_point(f64::from(tail[0]), f64::from(tail[1]), z, length, width),
+            world_point(f64::from(x), f64::from(y), z, length, width),
+            Color::srgba(1.0, 1.0, 1.0, 0.85),
+        );
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tst/render/stream_tests.rs"]
+mod tests;

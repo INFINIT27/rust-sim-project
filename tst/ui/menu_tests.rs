@@ -284,7 +284,10 @@ fn a_relaunch_request_is_taken_once_and_clears_the_last_status() {
         "an old save's outcome would be misleading"
     );
     assert_eq!(requests.take_save(), None, "a relaunch is not a save");
-    assert_eq!(requests.take_relaunch(), Some(selection));
+    assert_eq!(
+        requests.take_relaunch(),
+        Some(Launch::Interstellar(selection))
+    );
     assert_eq!(
         requests.take_relaunch(),
         None,
@@ -313,4 +316,14 @@ fn every_page_with_a_file_is_in_save_target_all() {
             assert_ne!(a, b, "listed twice");
         }
     }
+}
+
+#[test]
+fn a_fluid_experiment_is_relaunched_as_itself() {
+    let mut requests = MenuRequests::default();
+    requests.request_relaunch(FluidExperimentId::Stream);
+    assert_eq!(
+        requests.take_relaunch(),
+        Some(Launch::Fluids(FluidExperimentId::Stream))
+    );
 }

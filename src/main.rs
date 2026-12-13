@@ -1,10 +1,11 @@
 //! `physics-sandbox` binary entry point.
 //!
-//! Parses the command line into an [`projects::interstellar::Command`](physics_sandbox::Command) —
-//! run an experiment, list the catalog, or print usage — and for a run, hands the
-//! chosen [`Selection`](physics_sandbox::Selection) to `ScenePlugin`. The parse itself
-//! lives in `projects::interstellar::selection` so it is testable without launching a window;
-//! this file only decides what to do with the result.
+//! Parses the command line into a [`LaunchCommand`](physics_sandbox::LaunchCommand) — run an
+//! experiment, list every project's catalog, or print usage. A run of an interstellar experiment
+//! hands its [`Selection`](physics_sandbox::Selection) to `ScenePlugin`; a run of a fluid one
+//! builds the fluid app instead ([`run_fluid`]). The parse itself lives in `projects::launch`
+//! so it is testable without launching a window; this file only decides what to do with the
+//! result.
 //!
 //! Wires a Bevy [`App`] with `DefaultPlugins` (configured with a **borderless
 //! full-screen** primary window titled `"physics-sandbox"` — see
@@ -24,34 +25,36 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use physics_sandbox::constants::{WINDOW_HEIGHT_PX, WINDOW_MODE, WINDOW_TITLE, WINDOW_WIDTH_PX};
 use physics_sandbox::{
-    catalog_lines, config_dir, discard_relaunch_dir, help_text, parse_args, saved_dir,
+    all_catalog_lines, config_dir, discard_relaunch_dir, launch_help_text, parse_launch, saved_dir,
     take_relaunch_dir, AccretionDiscPlugin, ArrivalPopupPlugin, BinaryDiscPlugin, BinaryViewPlugin,
-    BlackHoleViewPlugin, Command, CompassPlugin, Config, ConfigPlugin, CrosshairPlugin,
-    DebugUiPlugin, FloorGridPlugin, FreeFlyCameraPlugin, GpuPhysicsPlugin, HudPlugin,
-    LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin, MissionPlugin, PerformancePlugin,
-    PerformanceSettings, PlacementInputPlugin, PlacementPanelPlugin, PlacementPlugin, ScenePlugin,
-    Selection, SimulationControlsPlugin, TrailPlugin, WormholeMapPlugin, WormholeViewPlugin,
+    BlackHoleViewPlugin, CompassPlugin, Config, ConfigPlugin, CrosshairPlugin, DebugUiPlugin,
+    FloorGridPlugin, FluidChoice, FluidExperimentId, FreeFlyCameraPlugin, GpuPhysicsPlugin,
+    HudPlugin, Launch, LaunchCommand, LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin,
+    MissionPlugin, PerformancePlugin, PerformanceSettings, PlacementInputPlugin,
+    PlacementPanelPlugin, PlacementPlugin, ScenePlugin, Selection, SimulationControlsPlugin,
+    StreamGpuPlugin, StreamHudPlugin, StreamViewPlugin, TrailPlugin, WormholeMapPlugin,
+    WormholeViewPlugin,
 };
 
 fn main() {
     // `skip(1)` drops the program name. A parse error is a usage mistake, not a crash:
     // print it and the usage text to stderr and exit non-zero, which is what a shell
     // expects.
-    let selection = match parse_args(std::env::args().skip(1)) {
-        Ok(Command::Run(selection)) => selection,
-        Ok(Command::List) => {
-            for line in catalog_lines() {
+    let launch = match parse_launch(std::env::args().skip(1)) {
+        Ok(LaunchCommand::Run(launch)) => launch,
+        Ok(LaunchCommand::List) => {
+            for line in all_catalog_lines() {
                 println!("{line}");
             }
             return;
         }
-        Ok(Command::Help) => {
-            print!("{}", help_text());
+        Ok(LaunchCommand::Help) => {
+            print!("{}", launch_help_text());
             return;
         }
         Err(error) => {
             eprintln!("error: {error}\n");
-            eprint!("{}", help_text());
+            eprint!("{}", launch_help_text());
             std::process::exit(2);
         }
     };
@@ -94,7 +97,54 @@ fn main() {
     };
 
     point_bevy_at_the_assets_directory();
-    run(selection, dir, config, performance);
+    match launch {
+        Launch::Interstellar(selection) => run(selection, dir, config, performance),
+        Launch::Fluids(choice) => run_fluid(choice, dir, config, performance),
+    }
+}
+
+/// Build and run the fluid app for `choice` (`experiment_11`, the stream, or `experiment_12`, the
+/// creek): a window, the free-fly camera in metres, the water and its panel. None of the space
+/// experiments' plugins: there is no `Scene`.
+///
+/// The camera keeps `config/camera.toml`'s look sensitivity and speed multipliers, but flies at
+/// the experiment's own speed (`camera_speed_m_s` in its file), since the space camera's would
+/// cross the channel in three seconds.
+fn run_fluid(
+    choice: FluidExperimentId,
+    dir: PathBuf,
+    config: Config,
+    performance: PerformanceSettings,
+) {
+    let mut camera = config.camera;
+    camera.move_speed = match choice {
+        FluidExperimentId::Stream => config.stream.camera_speed_m_s,
+        FluidExperimentId::Creek => config.creek.camera_speed_m_s,
+    };
+    let mut app = App::new();
+    config.insert_into(&mut app);
+    app.insert_resource(camera)
+        .insert_resource(FluidChoice(choice));
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: WINDOW_TITLE.into(),
+            present_mode: performance.present_mode(),
+            mode: WINDOW_MODE,
+            resolution: (WINDOW_WIDTH_PX, WINDOW_HEIGHT_PX).into(),
+            ..default()
+        }),
+        ..default()
+    }))
+    .add_plugins(StreamViewPlugin)
+    // Steps the water on the GPU when there is one; on the CPU otherwise.
+    .add_plugins(StreamGpuPlugin)
+    .add_plugins(FreeFlyCameraPlugin)
+    // `Esc` opens the stream's experiments list, and stands the camera down while it is open.
+    .add_plugins(MenuInputPlugin)
+    .add_plugins(StreamHudPlugin)
+    // Carries out the relaunch the experiments list asks for.
+    .add_plugins(ConfigPlugin::new(dir))
+    .run();
 }
 
 /// Make `assets/` findable however the binary was started.

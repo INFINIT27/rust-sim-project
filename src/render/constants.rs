@@ -1537,3 +1537,106 @@ pub const WORMHOLE_BODY_BRIGHTNESS: f32 = 0.25;
 ///
 /// **If you change it.** Change the shader with it.
 pub const WORMHOLE_BODY_AMBIENT: f32 = 0.06;
+
+/// How high the stream's grassy banks rise above its bed, in metres.
+///
+/// **Why this value.** Above the water (`0.55 m` deep at the shipped flow, more behind the sill),
+/// so the stream is seen to run between banks rather than at the edge of a plane.
+///
+/// **Used by.** [`crate::render::stream::bed_mesh`].
+///
+/// **If you change it.** Only the look changes: the banks are drawn, not simulated. The walls the
+/// water meets are the grid's edges.
+pub const STREAM_BANK_HEIGHT_M: f64 = 1.5;
+
+/// How far the stream's banks reach beyond its walls, in metres.
+///
+/// **Why this value.** A slope of about one in two up from the channel's edge.
+///
+/// **Used by.** [`crate::render::stream::bed_mesh`].
+///
+/// **If you change it.** Only the look changes.
+pub const STREAM_BANK_WIDTH_M: f64 = 3.0;
+
+/// The longest a tracer floats before it starts again at the inlet, in simulated seconds.
+///
+/// **Why this value.** Long enough to cross the channel at the stream's `0.9 m/s` (about `70 s`).
+/// Short enough that tracers caught in the still water behind a rock are renewed.
+///
+/// **Used by.** [`crate::render::stream`]'s tracers.
+///
+/// **If you change it.** Shorter and the downstream end empties of tracers. Longer and they pile
+/// up in eddies.
+pub const STREAM_TRACER_LIFETIME_S: f32 = 90.0;
+
+/// How long a tracer's streak is, as the distance it covers in this many simulated seconds.
+///
+/// **Why this value.** About `0.3 m` at the stream's normal speed and `1.3 m` down the sill's
+/// face. The streak shows the speed without hiding the water.
+///
+/// **Used by.** [`crate::render::stream::draw_tracers_system`].
+///
+/// **If you change it.** Only the look changes.
+pub const STREAM_TRACER_STREAK_S: f32 = 0.3;
+
+/// The most shallow-water steps the GPU is given in one frame.
+///
+/// **Why this value.** The shipped stream at `16×` real time owes `1.6 s` a frame (a capped
+/// `0.1 s` frame), in steps of about `0.012 s` at its `0.1 m` cells: `130` steps; at `0.05 m`
+/// cells, `270`. `1000` leaves room for finer grids and faster water. Measured on an RTX 4070
+/// SUPER, a step takes `9 µs` at `12,000` cells, `12 µs` at `48,000` and `20 µs` at `192,000`, so
+/// `1000` steps are `10` to `20 ms`, far under the two seconds after which Windows resets a GPU
+/// that is still working.
+///
+/// **Used by.** [`crate::render::stream_gpu::gpu_step_budget`].
+///
+/// **If you change it.** Lower, and a fast, fine stream falls behind real time (the panel's speed
+/// is then more than it runs at). Higher only matters on a slow GPU, which may then stall a frame.
+pub const STREAM_GPU_MAX_STEPS: u32 = 1000;
+
+/// How many more steps the GPU is given than the time owed needs at the last step's length.
+///
+/// **Why this value.** The step shortens as the water speeds up; a quarter more covers any change
+/// within a frame. Steps left over are planned at `0` and cost only their dispatches.
+///
+/// **Used by.** [`crate::render::stream_gpu::gpu_step_budget`].
+///
+/// **If you change it.** Lower, and a frame whose water quickens leaves time over for the next
+/// (which is owed, not lost). Higher costs idle dispatches.
+pub const STREAM_GPU_STEP_MARGIN: f64 = 1.25;
+
+/// The water surface's shader, relative to `assets/`: places each vertex from the solver's cells.
+///
+/// **Why this value.** Beside the other render shaders.
+///
+/// **Used by.** [`crate::render::water_surface::WaterSurface`].
+///
+/// **If you change it.** Move the file with it.
+pub const WATER_SURFACE_SHADER_PATH: &str = "shaders/water_surface.wgsl";
+
+/// How far under the bed a dry cell's water vertex is sunk, in metres.
+///
+/// **Why this value.** Under the bed so the water's edge meets the bed at the shore rather than
+/// lying flat over dry ground, and only just, so the triangles reaching from it to the wet cells
+/// beside it barely dip. Half a cell at the stream's `0.1 m`.
+///
+/// **Used by.** [`crate::render::water_surface::surface_point`], and the shader's `SINK`, which must
+/// equal it.
+///
+/// **If you change it.** Deeper and the shore's triangles show as dark wedges through the bed;
+/// shallower and the water's edge floats over dry ground.
+pub const WATER_SURFACE_SINK_M: f32 = 0.05;
+
+/// The shallowest water the surface is drawn over, in metres: a cell with less is drawn as dry.
+///
+/// **Why this value.** The solver leaves films a millimetre deep where water ran up a bank and
+/// fell back (measured: some `300` on the CPU's run of a `240 m` river, the creek's forerunner,
+/// after `13 s`; `115` of them on its gorge's walls). Drawn, a film lies on its bed exactly, and the two fight for each pixel: a row of
+/// spikes up the walls at a distance. A centimetre is too thin to see as water anyway.
+///
+/// **Used by.** [`crate::render::water_surface::surface_point`], and the shader's `FILM`, which must
+/// equal it.
+///
+/// **If you change it.** Lower, and the spikes come back; higher, and the shallows at the water's
+/// edge vanish into the bed.
+pub const WATER_SURFACE_FILM_M: f32 = 0.01;

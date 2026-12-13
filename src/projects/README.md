@@ -14,6 +14,8 @@
 | --- | --- |
 | `mod.rs` | Declares each project, and the import restrictions they share. |
 | [`interstellar/`](interstellar/README.md) | Gravity at astronomical scale: the two-body and three-body runs, the solar system, Jupiter's moons, the size ruler, Sgr A*, and the Earth and Moon. Also the experiment catalog and the command-line parsing that picks one. |
+| [`fluids/`](fluids/README.md) | Water at the scale you could stand in, in metres: `experiment_11`, a stream with rocks and a sill. Its worlds are grids of [`fluid/`](../fluid/README.md), not scenes, and `main.rs` runs them in an app of their own. |
+| `launch.rs` | Above both projects: `parse_launch` reads an experiment of either from the command line, `Launch` is what `main.rs` runs and the menu relaunches, and `all_catalog_lines` and `launch_help_text` list both catalogs. |
 
 This directory has no constants of its own. Each project keeps its constants in its own
 `constants.rs`.
@@ -21,9 +23,9 @@ This directory has no constants of its own. Each project keeps its constants in 
 ## Rules and invariants
 
 - **`bevy::math` only**, like `core/` and `collision/`. A project describes a world. It may read
-  `core`, `collision`, `physics_utils`, `time` and `crate::constants`, but not `render`, `input`
-  or `ui`.
-- **Projects do not import each other.** What two projects need goes down into a shared layer
+  `core`, `collision`, `fluid`, `physics_utils`, `time` and `crate::constants`, but not `render`,
+  `input` or `ui`.
+- **Projects do not import each other.** Only `launch.rs`, above them all, reads more than one. What two projects need goes down into a shared layer
   (`core/`, `physics_utils/`, or `src/constants.rs`).
 - **Every public item is re-exported from `src/lib.rs`**, so moving a file between projects
   breaks no caller outside the crate.
@@ -42,6 +44,10 @@ project. Each test file is `#[path]`-included at the end of the source file it t
 3. Mirror it in `tst/projects/<name>/`, with its own `README.md`.
 4. Add both directories to the index in the root [`README.md`](../../README.md).
 
-Today the experiment catalog (`ExperimentId`, `ExperimentSpec`) and the command-line parsing live
-in `interstellar/`, because every experiment so far is interstellar. When a second project brings
-its own experiments, lift those two up into this directory, so the catalog spans every project.
+The interstellar catalog (`ExperimentId`, `ExperimentSpec`) and its command-line parsing stayed
+in `interstellar/` when `fluids/` arrived: everything that runs a `Scene` is built on them.
+`launch.rs` spans both instead. It reads a fluid experiment's name itself and hands every other
+command line to `interstellar`'s `parse_args` unchanged. The fluid experiments are numbered after
+the interstellar ones (`experiment_11` on), so one name picks one experiment across projects. A
+test holds that no name is shared. A project with its own experiments adds its catalog to
+`launch.rs` the same way.

@@ -27,3 +27,4 @@ pub mod constants;
 pub mod device;
 pub mod particles;
 pub mod profiler;
+pub mod shallow_water;
