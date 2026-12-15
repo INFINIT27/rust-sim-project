@@ -7,6 +7,20 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-14
+
+### Docs
+
+- **The root `README.md` is general now.** It says what the sandbox is, how to set it up and run
+  it, lists all twelve experiments in a table, and gives the main keys, settings and tests. The
+  spacecraft's details are gone (they are in `src/spacecraft/README.md`), and so are three stale
+  claims: that the tests need no GPU (the `*_gpu_tests.rs` do), that the engine never runs out of
+  propellant (the Saturn V lander does), and the experiments list without the stream and the
+  creek. The index's relativity, interstellar, fluids, compute, render and assets rows describe
+  what those directories hold now.
+- `tst/projects/fluids/README.md` has its `stream_tests.rs` row back; the creek's rewrite had
+  dropped it.
+
 ## 2026-12-12
 
 ### Added
