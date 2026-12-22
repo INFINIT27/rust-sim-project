@@ -11,9 +11,12 @@
 
 A fluid experiment is not a `Scene`: the scene's unit is `10⁹ m`, and a stream is metres across.
 It is a [`ShallowWater`](../../fluid/shallow_water.rs) grid, with metres for its units. `main.rs`
-runs either in an app of its own (`run_fluid`): the window, the free-fly camera,
-`StreamViewPlugin`, `StreamGpuPlugin`, `StreamHudPlugin`, and `Esc`'s experiments list. None of
-the space experiments' plugins are added.
+runs both in the in-place app (`run_in_place`), which also holds the experiment picker and
+switches between them without a restart (`render/showing.rs`): the window, the free-fly camera,
+`StreamViewPlugin`, `StreamGpuPlugin`, `StreamHudPlugin`, the picker, and the menu every
+experiment shares, where `Esc` > Settings > Stream and Creek edit their files. None of the space
+experiments' plugins are added. `StreamSettings::check` and `CreekSettings::check` are the rules
+their files must meet; the menu checks an edit with them before applying it.
 
 ## What lives here
 

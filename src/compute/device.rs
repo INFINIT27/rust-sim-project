@@ -15,6 +15,10 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use crate::compute::constants::GPU_PHYSICS_ENV;
 
 /// A GPU device and its queue, ready for compute work: Bevy's, in the app.
+///
+/// A clone is another handle on the same device, sharing its `failed` flag: the fluid app hands
+/// one to each run it builds in place.
+#[derive(Clone)]
 pub struct GpuDevice {
     /// The device: buffers, pipelines and command encoders are made from it. Bevy's handle type, so
     /// a buffer made from it can be handed to the renderer; [`GpuDevice::wgpu`] is the raw device.

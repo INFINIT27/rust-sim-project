@@ -5,9 +5,12 @@
 //!   camera is looking at.
 //! - [`compass`] — the three world axes, drawn top-right as an orientation gizmo.
 //! - [`wormhole_map`] — the geometry view of the wormhole, bottom-right.
-//! - [`menu`] — the `Esc` panel: current settings and the key bindings. The only
-//!   module here with an interactive widget; see its docs for why that does not
-//!   break Requirement 11.4.
+//! - [`menu`] — the `Esc` panel, the same for every experiment: Restart, the experiments of
+//!   every project, and every setting. With [`settings`] (the settings as data, and the renderer
+//!   that draws them) and [`picker`] (the experiment picker the program opens on), the only
+//!   modules here with interactive widgets; see the menu's docs for why that does not break
+//!   Requirement 11.4.
+//! - [`stream_hud`] — the fluid experiments' panel.
 //!
 //! This directory is deliberately the only place in the crate that imports
 //! `bevy_egui`, so swapping the UI toolkit is a one-directory change. Both
@@ -21,6 +24,8 @@ pub mod crosshair;
 pub mod hud;
 pub mod menu;
 pub mod overlay;
+pub mod picker;
 pub mod placement;
+pub mod settings;
 pub mod stream_hud;
 pub mod wormhole_map;

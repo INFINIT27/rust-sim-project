@@ -70,6 +70,29 @@ mod gpu_tests;
 - **CI's `gpu` job** runs every `gpu_tests` module on lavapipe, one test at a time. It does not
   fail the workflow. Name the module `gpu_tests`: the job finds them by that name.
 
+## Heavy tests
+
+A test that takes minutes rather than seconds, such as a whole impact run several ways or every
+experiment run for hundreds of frames, carries
+
+```rust
+#[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: runs locally, see tst/README.md"
+)]
+```
+
+- **`cargo test`** runs them: the `heavy-tests` feature is on by default.
+- **Both CI jobs leave the feature off**, so there they are compiled, linted and listed as ignored,
+  but not run. Run `cargo test` locally before a merge; that is the only place they run.
+- **Keep the quick version in CI.** A heavy test should have a lighter sibling that covers the
+  same kernel or law on a small scene, so CI still catches a break in it.
+- The heavy tests today: `the_giant_impact_on_the_gpu_comes_out_as_on_the_cpu_with_every_algorithm`
+  (about 170 s on an RTX 4070 SUPER), `the_moon_forming_impact_on_the_gpu_keeps_its_angular_momentum_with_either_solver`
+  (20 s), `gravity_every_few_ticks_follows_gravity_every_tick` (11 s) and
+  `every_experiment_runs_without_going_invalid` (over a minute, no GPU).
+
 ## Rules and invariants
 
 - **Mirror the `src/` path exactly.** A test file's location is derived from its

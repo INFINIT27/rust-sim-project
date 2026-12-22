@@ -259,6 +259,19 @@ pub const MENU_KEY_COLUMN_PX: f32 = 140.0;
 /// so nothing becomes ambiguous — it just gets tight.
 pub const MENU_SECTION_GAP_PX: f32 = 8.0;
 
+/// How opaque a setting is drawn when the running experiment does not use it, from `0` (hidden)
+/// to `1` (as any other).
+///
+/// **Why this value.** The menu keeps every setting in place and editable, whichever experiment
+/// runs, and marks the ones it does not use by drawing them faint. At `0.4` they still read
+/// clearly when looked at, yet the eye passes over them to the settings that matter now.
+///
+/// **Used by.** [`crate::ui::settings`], on the label and the control of a setting not in use.
+///
+/// **If you change it.** Purely cosmetic. Much below `0.3` the text is hard to read, which
+/// defeats keeping it editable; much above `0.6` the mark stops being visible.
+pub const MENU_UNUSED_OPACITY: f32 = 0.4;
+
 /// Width of the buttons on the menu's first page (Settings, Configuration, Exit), in logical
 /// pixels.
 ///

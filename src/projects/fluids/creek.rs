@@ -55,7 +55,7 @@ use crate::projects::fluids::constants::{
     CREEK_CHANNEL_WIDTH_M, CREEK_DISCHARGE_M3_S, CREEK_LENGTH_M, CREEK_MANNING,
     CREEK_MEANDER_AMPLITUDE_M, CREEK_MEANDER_WAVELENGTH_M, CREEK_NARROWS,
     CREEK_NARROWS_BANK_HEIGHT_M, CREEK_PEBBLES, CREEK_RIFFLE_HEIGHT_M, CREEK_SLOPE, CREEK_STEPS,
-    CREEK_TIME_SCALE, CREEK_TRACERS, CREEK_VALLEY_WIDTH_M, CREEK_WATERFALL,
+    CREEK_TIME_SCALE, CREEK_TRACERS, CREEK_VALLEY_WIDTH_M, CREEK_WATERFALL, STREAM_MAX_CELLS,
 };
 use crate::projects::fluids::setup::{mix_colour, FluidSetup};
 use crate::projects::fluids::stream::Rock;
@@ -258,6 +258,124 @@ fn lattice(i: i64, j: i64, seed: u64) -> f64 {
 }
 
 impl CreekSettings {
+    /// Whether these settings build a creek, or a message naming the first bad key as
+    /// `creek.toml` spells it. `config` reads the file through this, and the menu checks an edit
+    /// with it before applying it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use physics_sandbox::CreekSettings;
+    ///
+    /// assert_eq!(CreekSettings::default().check(), Ok(()));
+    /// let swinging = CreekSettings { meander_amplitude_m: 30.0, ..CreekSettings::default() };
+    /// assert!(swinging.check().unwrap_err().contains("meander_amplitude_m"));
+    /// ```
+    pub fn check(&self) -> Result<(), String> {
+        let positive = [
+            ("length_m", self.length_m),
+            ("width_m", self.width_m),
+            ("cell_m", self.cell_m),
+            ("discharge_m3_s", self.discharge_m3_s),
+            ("manning", self.manning),
+            ("slope", self.slope),
+            ("channel_width_m", self.channel_width_m),
+            ("bank_height_m", self.bank_height_m),
+            ("meander_wavelength_m", self.meander_wavelength_m),
+            ("pebble_size_m", self.pebble_size_m),
+            ("narrows_width_m", self.narrows_width_m),
+            ("narrows_bank_height_m", self.narrows_bank_height_m),
+            ("time_scale", self.time_scale),
+            ("camera_speed_m_s", f64::from(self.camera_speed_m_s)),
+        ];
+        for (key, value) in positive {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(format!("`{key}` must be above 0, got {value}"));
+            }
+        }
+        for (key, value, (low, high)) in [
+            ("slope", self.slope, (0.0, 0.1)),
+            ("manning", self.manning, (0.0, 0.2)),
+            ("time_scale", self.time_scale, (0.01, 16.0)),
+            (
+                "meander_amplitude_m",
+                self.meander_amplitude_m,
+                (0.0, self.width_m),
+            ),
+            (
+                "riffle_height_m",
+                self.riffle_height_m,
+                (0.0, self.bank_height_m),
+            ),
+            ("bar_height_m", self.bar_height_m, (0.0, self.bank_height_m)),
+            (
+                "pebble_relief_m",
+                self.pebble_relief_m,
+                (0.0, self.bank_height_m),
+            ),
+            ("narrows_from_m", self.narrows_from_m, (0.0, self.length_m)),
+            (
+                "narrows_to_m",
+                self.narrows_to_m,
+                (self.narrows_from_m, self.length_m),
+            ),
+            ("waterfall_x_m", self.waterfall_x_m, (0.0, self.length_m)),
+            ("waterfall_drop_m", self.waterfall_drop_m, (0.0, 10.0)),
+        ] {
+            if !(low..=high).contains(&value) {
+                return Err(format!("`{key}` must be from {low} to {high}, got {value}"));
+            }
+        }
+        // The channel and its banks must stay inside the valley at the bends' furthest swing.
+        let widest = self.channel_width_m.max(self.narrows_width_m);
+        if self.meander_amplitude_m + widest > 0.5 * self.width_m {
+            return Err(format!(
+                "`meander_amplitude_m` ({}) and the widest channel ({widest}) leave the creek \
+                 no room in a valley {} wide: keep their sum under half the valley",
+                self.meander_amplitude_m, self.width_m
+            ));
+        }
+        if self.tracers > 10_000 {
+            return Err(format!(
+                "`tracers` must be at most 10000, got {}",
+                self.tracers
+            ));
+        }
+        if self.boulders > 1000 {
+            return Err(format!(
+                "`boulders` must be at most 1000, got {}",
+                self.boulders
+            ));
+        }
+        let cells = (self.length_m / self.cell_m).round() * (self.width_m / self.cell_m).round();
+        if cells > STREAM_MAX_CELLS as f64 {
+            return Err(format!(
+                "`cell_m` of {} makes {cells} cells, more than {STREAM_MAX_CELLS}",
+                self.cell_m
+            ));
+        }
+        if self.cell_m > 0.25 * self.channel_width_m.min(self.narrows_width_m) {
+            return Err(format!(
+                "`cell_m` of {} is too coarse for the channel: keep it under a quarter of its \
+                 narrowest width",
+                self.cell_m
+            ));
+        }
+        for (index, step) in self.steps.iter().enumerate() {
+            let inside = step.x_m > 0.0
+                && step.x_m < self.length_m
+                && step.drop_m.is_finite()
+                && (0.0..=10.0).contains(&step.drop_m);
+            if !inside {
+                return Err(format!(
+                    "step {} must stand in the valley with a drop of 0 to 10 m, got {step:?}",
+                    index + 1
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// The grid's cells along and across: the valley over the cell side, rounded.
     pub fn cells(&self) -> (usize, usize) {
         (

@@ -339,7 +339,10 @@ fn app(choice: FluidExperimentId) -> App {
         .init_resource::<ButtonInput<KeyCode>>()
         .insert_resource(settings())
         .insert_resource(creek())
-        .insert_resource(FluidChoice(choice))
+        .add_plugins(bevy::state::app::StatesPlugin)
+        .add_plugins(crate::render::showing::ShowingPlugin {
+            start: Showing::Fluid(choice),
+        })
         .add_plugins(StreamViewPlugin);
     app
 }

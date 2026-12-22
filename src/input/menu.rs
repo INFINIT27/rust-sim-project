@@ -53,33 +53,25 @@ use crate::input::popup::PopupState;
 /// The menu always opens on [`Main`](Self::Main), the page with the way into everything else.
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
 pub enum MenuPage {
-    /// The first page: Restart, Experiments, Settings, Configuration, Exit, and what the run is
-    /// doing.
+    /// The first page: Restart, Experiments, Settings, Exit, and what the run is doing.
     #[default]
     Main,
-    /// Every experiment in the catalog, to switch to one.
+    /// Every experiment of every project, to switch to one.
     Experiments,
-    /// The controls and video settings.
+    /// Every setting of every project, one tab per page (`ui::settings` lays them out).
     Settings(SettingsTab),
-    /// The runtime configuration from `config/*.toml`.
-    Configuration(ConfigTab),
 }
 
-/// The tabs of the Settings page.
-#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
+/// The tabs of the Settings page: one per page of settings, each one file in `config/`. Every tab
+/// is always there, whichever experiment runs; one it does not use is greyed, not hidden.
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum SettingsTab {
-    /// Every key binding, and rebinding them.
+    /// Every key binding, and rebinding them: `controls.toml`.
     #[default]
     Controls,
-    /// Anti-aliasing, vsync, and the floor's eclipse shadows.
+    /// Anti-aliasing, vsync, the floor's eclipse shadows, the black hole: `performance.toml`.
     Video,
-}
-
-/// The tabs of the Configuration page, one per configuration file the menu edits.
-#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
-pub enum ConfigTab {
     /// `camera.toml`.
-    #[default]
     Camera,
     /// `ui.toml`: the crosshair, the compass, and the arrival pop-up.
     Interface,
@@ -91,6 +83,26 @@ pub enum ConfigTab {
     Wormhole,
     /// `spacecraft.toml`.
     Spacecraft,
+    /// `stream.toml`: `experiment_11`.
+    Stream,
+    /// `creek.toml`: `experiment_12`.
+    Creek,
+}
+
+impl SettingsTab {
+    /// Every tab, in the order the Settings page lists them.
+    pub const ALL: [Self; 10] = [
+        Self::Controls,
+        Self::Video,
+        Self::Camera,
+        Self::Interface,
+        Self::Trails,
+        Self::Collisions,
+        Self::Wormhole,
+        Self::Spacecraft,
+        Self::Stream,
+        Self::Creek,
+    ];
 }
 
 /// Whether the menu is open, which page it shows, and whether it is waiting for a key to rebind.

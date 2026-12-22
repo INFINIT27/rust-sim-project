@@ -231,6 +231,8 @@ pub struct Configured<'w> {
     collision: Option<Res<'w, CollisionSettings>>,
     solver: Option<Res<'w, GpuSolver>>,
     mission: Option<Res<'w, Mission>>,
+    stream: Option<Res<'w, StreamSettings>>,
+    creek: Option<Res<'w, CreekSettings>>,
 }
 
 /// The value of an optional resource, or its default.
@@ -305,6 +307,16 @@ fn write_page(dir: &Path, target: SaveTarget, c: &Configured) -> Result<PathBuf,
                 .map_or_else(Fleet::default, |mission| mission.fleet.clone());
             write_file(dir, SPACECRAFT_FILE, &SpacecraftFile::from_runtime(&fleet))
         }
+        SaveTarget::Stream => write_file(
+            dir,
+            STREAM_FILE,
+            &StreamFile::from_runtime(&or_default(&c.stream)),
+        ),
+        SaveTarget::Creek => write_file(
+            dir,
+            CREEK_FILE,
+            &CreekFile::from_runtime(&or_default(&c.creek)),
+        ),
     }
 }
 

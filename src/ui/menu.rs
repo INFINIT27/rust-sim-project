@@ -1,39 +1,44 @@
-//! The menu panel: what `Esc` puts on screen.
+//! The menu panel: what `Esc` puts on screen, the same in every app and for every experiment.
 //!
 //! Two halves in two layers, and this is the second one. [`crate::input::menu`] owns whether the
 //! menu is open, which page it shows, and the keys (including the capture of a key being
 //! rebound); this module draws the pages and edits the settings they show.
 //!
+//! # One menu for every experiment
+//!
+//! The interstellar app and the in-place app (the picker and the fluid experiments, see
+//! [`crate::render::showing`]) draw this same menu. What differs between experiments is data,
+//! not a second menu: the rows of "This run" on the first page, and which settings are in use.
+//!
 //! # The pages
 //!
 //! - **Main**, where the menu always opens: Restart (and, for a randomised experiment, Restart
-//!   with a new seed), Experiments, Settings, Configuration, Exit (which quits the app), the
-//!   "Show the debug panel" box (off at start, for this session only), and a read-only summary
-//!   of the run ([`settings_rows`]).
-//! - **Experiments**: every experiment in the catalog with its description; clicking one starts
-//!   it in place of the current run.
-//! - **Settings**, with two tabs. *Controls* lists every binding ([`crate::bindings::binding_rows`]);
-//!   a rebindable one is a button, and clicking it waits for the next key. *Video* has the
-//!   anti-aliasing mode, vsync, and the floor's eclipse shadows.
-//! - **Configuration**, one tab per configuration file: camera, interface (crosshair, compass,
-//!   arrival pop-up), trails, collisions (how many debris bodies an impact makes), and the
-//!   spacecraft fleet.
+//!   with a new seed), Experiments, Settings, Exit, the "Show the debug panel" box (off at start,
+//!   for this session only), and a read-only summary of the run.
+//! - **Experiments**: every experiment of every project, under its project's heading, with its
+//!   description; clicking one starts it in place of the current run ([`experiment_list`], which
+//!   the start-up picker draws too).
+//! - **Settings**: one tab per configuration file, in rows by project (shared, Interstellar,
+//!   Fluids). Every tab and every setting is always there and editable; one the running experiment
+//!   does not use is drawn faint in its place ([`crate::ui::settings`]). The settings that are
+//!   fixed fields are tables in `ui::settings`, drawn by its one renderer; the key bindings and
+//!   the spacecraft fleet, which are lists, are drawn here.
 //!
-//! Every editing page has **Reset**, which puts that page's settings back to the built-in
+//! Every Settings page has **Reset**, which puts that page's settings back to the built-in
 //! defaults, and **Save**, which writes that page's file in `config/`. Changes apply as they are
-//! made; Save only makes them survive a restart. Saving is done by the `config` layer, which this
-//! one may not import: the page posts a [`SaveTarget`] in [`MenuRequests`] and shows the
-//! [`MenuRequests::status`] it gets back.
+//! made, or as each setting's hover text says; Save only makes them survive a restart. Saving is
+//! done by the `config` layer, which this one may not import: the page posts a [`SaveTarget`] in
+//! [`MenuRequests`] and shows the [`MenuRequests::status`] it gets back.
 //!
-//! # Starting another run relaunches the app
+//! # Starting another run: in place, or by a relaunch
 //!
-//! Restart and the Experiments page post a [`Selection`] in [`MenuRequests`], and the `config`
-//! layer starts the program again with it and closes this one (`config::relaunch`). A new
-//! process rather than a rebuilt world, because a run's state is spread over two dozen plugins'
-//! resources, entities, GPU buffers and startup systems, each written to be built once; tearing
-//! all of that down in place is where stale state would hide. The settings changed in the menu
-//! are written for the new process to read, saved or not, so settings marked "from the next
-//! launch" (the particle count) take effect on Restart.
+//! Restart and the Experiments page start a [`Launch`]. In the in-place app, a run it can show
+//! (a fluid experiment) is started by setting its [`Showing`] state: the same window builds it
+//! in a moment, and Restart is the same state set again. Anything else is posted in
+//! [`MenuRequests`], and the `config` layer starts the program again with it and closes this one
+//! (`config::relaunch`), carrying the settings changed in the menu, saved or not. A new process,
+//! because an interstellar run's state is spread over two dozen plugins' resources, entities,
+//! GPU buffers and startup systems, each written to be built once.
 //!
 //! # Edits are written back only when they change something
 //!
@@ -51,36 +56,35 @@
 //!
 //! `EguiContexts::ctx_mut` needs a real window, so the painting is not tested headlessly. What
 //! the pages show comes from pure functions ([`settings_rows`], [`crate::bindings::binding_rows`],
-//! [`anti_aliasing_label`]) and what they change is plain data, both of which are tested. See
-//! `tst/ui/README.md`.
+//! the tables of `ui::settings`) and what they change is plain data, both of which are tested.
+//! See `tst/ui/README.md`.
 
 use bevy::app::{App, AppExit, Plugin, Update};
 use bevy::ecs::event::EventWriter;
 use bevy::ecs::system::{Res, ResMut, Resource, SystemParam};
+use bevy::state::state::{NextState, State};
 use bevy_egui::{egui, EguiContexts, EguiPlugin};
 
 use crate::bindings::{binding_rows, BindingGroup, KeyMap};
-use crate::compute::constants::{MAX_GRAVITY_INTERVAL, MAX_OPENING_ANGLE, MIN_OPENING_ANGLE};
-use crate::compute::particles::{GpuSolver, GravitySolver, NeighbourSearch};
+use crate::compute::particles::GpuSolver;
 use crate::constants::METRES_PER_UNIT;
-use crate::core::constants::{
-    MAX_DEBRIS_FRAGMENTS, MAX_PARTICLES_PER_BODY, MIN_PARTICLES_PER_BODY,
-};
-use crate::core::scene::{CollisionSettings, PlanetModel};
+use crate::core::scene::CollisionSettings;
 use crate::input::camera::CameraSettings;
-use crate::input::menu::{ConfigTab, MenuPage, MenuState, SettingsTab};
-use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings};
+use crate::input::menu::{MenuPage, MenuState, SettingsTab};
+use crate::performance::PerformanceSettings;
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
-use crate::projects::fluids::catalog::FluidExperimentId;
-use crate::projects::interstellar::catalog::{ExperimentId, ExperimentSpec};
-use crate::projects::interstellar::constants::{
-    WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
-};
+use crate::projects::catalog::{CatalogEntry, Project};
+use crate::projects::fluids::creek::CreekSettings;
+use crate::projects::fluids::stream::StreamSettings;
+use crate::projects::interstellar::catalog::ExperimentSpec;
 use crate::projects::interstellar::selection::Selection;
-use crate::projects::interstellar::wormhole::{WormholeForm, WormholeSettings};
+use crate::projects::interstellar::wormhole::WormholeSettings;
 use crate::projects::launch::Launch;
 use crate::render::mission::Mission;
 use crate::render::plugin::PhysicsBackend;
+use crate::render::showing::Showing;
+use crate::render::stream::Stream;
+use crate::render::stream_gpu::StreamBackend;
 use crate::render::trail::TrailConfig;
 use crate::spacecraft::{Fleet, Propulsion, Trip};
 use crate::time::simulation::SimulationClock;
@@ -92,6 +96,14 @@ use crate::ui::constants::{
 };
 use crate::ui::crosshair::CrosshairConfig;
 use crate::ui::hud::DebugPanel;
+use crate::ui::settings::{
+    arrival_group, camera_group, collision_group, compass_group, creek_groups, crosshair_group,
+    draw_group, in_use, interstellar, marked, solver_group, stream_groups, tab_file, tab_project,
+    tab_title, tab_uses, trails_group, unused_note, video_group, wormhole_group,
+};
+use crate::ui::stream_hud::stream_rows;
+
+pub use crate::ui::settings::{anti_aliasing_label, gravity_interval_label};
 
 /// One row of the settings list: a label and its current value.
 ///
@@ -105,7 +117,7 @@ pub struct SettingsRow {
     pub value: String,
 }
 
-/// The settings list: what is running, how fast, and what is being drawn.
+/// The settings list of an interstellar run: what is running, how fast, and what is being drawn.
 ///
 /// Pure, so the whole content of the panel is testable without a window. Reads the same
 /// resources the app runs on, so a row cannot disagree with reality.
@@ -192,12 +204,16 @@ pub enum SaveTarget {
     Wormhole,
     /// `spacecraft.toml`.
     Spacecraft,
+    /// `stream.toml`.
+    Stream,
+    /// `creek.toml`.
+    Creek,
 }
 
 impl SaveTarget {
     /// Every page that has a file, so the whole configuration can be written at once (which is
     /// what a relaunch does, to carry unsaved changes into the new run).
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Controls,
         Self::Video,
         Self::Camera,
@@ -206,15 +222,33 @@ impl SaveTarget {
         Self::Collisions,
         Self::Wormhole,
         Self::Spacecraft,
+        Self::Stream,
+        Self::Creek,
     ];
+
+    /// The file a Settings tab saves.
+    pub fn of(tab: SettingsTab) -> Self {
+        match tab {
+            SettingsTab::Controls => Self::Controls,
+            SettingsTab::Video => Self::Video,
+            SettingsTab::Camera => Self::Camera,
+            SettingsTab::Interface => Self::Interface,
+            SettingsTab::Trails => Self::Trails,
+            SettingsTab::Collisions => Self::Collisions,
+            SettingsTab::Wormhole => Self::Wormhole,
+            SettingsTab::Spacecraft => Self::Spacecraft,
+            SettingsTab::Stream => Self::Stream,
+            SettingsTab::Creek => Self::Creek,
+        }
+    }
 }
 
 /// What the menu has asked of the layer that writes files, and what it heard back.
 ///
 /// The menu sets a save request; `config::save_requested_system` takes it, writes the file, and
-/// sets the status the menu then shows under its buttons. A relaunch request (Restart, or a run
-/// picked on the Experiments page) goes the same way, to `config::relaunch_requested_system`,
-/// because starting a run means writing the configuration for it and this layer may not.
+/// sets the status the menu then shows under its buttons. A relaunch request (a run the app
+/// cannot start in place) goes the same way, to `config::relaunch_requested_system`, because
+/// starting a run means writing the configuration for it and this layer may not.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct MenuRequests {
     save: Option<SaveTarget>,
@@ -235,7 +269,7 @@ impl MenuRequests {
     }
 
     /// Ask for the app to start `launch` (a [`Selection`], or a fluid experiment) in place of the
-    /// current run.
+    /// current run, by starting the program again.
     pub fn request_relaunch(&mut self, launch: impl Into<Launch>) {
         self.relaunch = Some(launch.into());
         self.status = None;
@@ -262,33 +296,90 @@ impl MenuRequests {
     }
 }
 
-/// How an anti-aliasing mode is named on the video page.
-pub fn anti_aliasing_label(mode: AntiAliasing) -> &'static str {
-    match mode {
-        AntiAliasing::Msaa4 => "MSAA 4x (sharpest, default)",
-        AntiAliasing::Msaa2 => "MSAA 2x",
-        AntiAliasing::Smaa => "SMAA (post-process)",
-        AntiAliasing::Fxaa => "FXAA (fastest post-process)",
-        AntiAliasing::Off => "Off",
+/// What is running, read from whichever app this is: an interstellar run's spec and clock, or the
+/// in-place app's state and its fluid experiment. All optional, so one menu serves every app.
+#[derive(SystemParam)]
+pub struct RunInfo<'w> {
+    spec: Option<Res<'w, ExperimentSpec>>,
+    clock: Option<Res<'w, SimulationClock>>,
+    physics: Option<Res<'w, PhysicsBackend>>,
+    showing: Option<Res<'w, State<Showing>>>,
+    next: Option<ResMut<'w, NextState<Showing>>>,
+    stream: Option<Res<'w, Stream>>,
+    backend: Option<Res<'w, StreamBackend>>,
+}
+
+impl RunInfo<'_> {
+    /// The experiment running, if one is: none while the picker shows.
+    pub fn running(&self) -> Option<CatalogEntry> {
+        running_entry(
+            self.spec.as_deref(),
+            self.showing.as_deref().map(State::get),
+        )
+    }
+
+    /// Whether this app can start `entry` in place, without starting the program again.
+    pub fn in_place(&self, entry: CatalogEntry) -> bool {
+        self.next.is_some() && Showing::of(entry.launch()).is_some()
     }
 }
 
-/// Every anti-aliasing mode, in the order the video page lists them.
-const ANTI_ALIASING_MODES: [AntiAliasing; 5] = [
-    AntiAliasing::Msaa4,
-    AntiAliasing::Msaa2,
-    AntiAliasing::Smaa,
-    AntiAliasing::Fxaa,
-    AntiAliasing::Off,
-];
+/// The experiment running: the interstellar spec's, or the in-place app's state's.
+pub fn running_entry(
+    spec: Option<&ExperimentSpec>,
+    showing: Option<&Showing>,
+) -> Option<CatalogEntry> {
+    spec.map(|spec| CatalogEntry::Interstellar(spec.id))
+        .or_else(|| showing.and_then(Showing::entry))
+}
 
-/// Every resource the menu reads or edits. Grouped so the system stays within Bevy's and clippy's
-/// argument limits. The video settings and the mission are optional: an app without
-/// `PerformancePlugin` or `MissionPlugin` still has a menu, without those pages' contents.
+/// The run that starts the running experiment again: an interstellar one with its seed, so a
+/// randomised one replays exactly, or a fresh seed when `new_seed` is set.
+pub fn restart_launch(
+    spec: Option<&ExperimentSpec>,
+    showing: Option<&Showing>,
+    new_seed: bool,
+) -> Option<Launch> {
+    match spec {
+        Some(spec) => Some(Launch::Interstellar(restart_selection(spec, new_seed))),
+        None => showing.and_then(Showing::entry).map(|entry| entry.launch()),
+    }
+}
+
+/// The selection that runs an interstellar experiment again: the same seed, so a randomised one
+/// replays exactly, or a fresh seed when `new_seed` is set.
+pub fn restart_selection(spec: &ExperimentSpec, new_seed: bool) -> Selection {
+    Selection {
+        id: spec.id,
+        seed: if new_seed { None } else { Some(spec.seed) },
+    }
+}
+
+/// Start `launch`: in place when `next` can show it (the in-place app and a fluid experiment),
+/// by starting the program again otherwise. Returns whether it started in place.
+pub fn start(
+    launch: Launch,
+    requests: &mut MenuRequests,
+    next: Option<&mut NextState<Showing>>,
+) -> bool {
+    match (Showing::of(launch), next) {
+        (Some(showing), Some(next)) => {
+            next.set(showing);
+            requests.clear_status();
+            true
+        }
+        _ => {
+            requests.request_relaunch(launch);
+            false
+        }
+    }
+}
+
+/// Every setting the menu edits. In every app, inserted with its defaults when the config has not
+/// inserted it already; the video settings and the mission are optional, for an app without
+/// `PerformancePlugin` or one without `Config::insert_into`.
 #[derive(SystemParam)]
-pub struct MenuResources<'w> {
-    spec: Res<'w, ExperimentSpec>,
-    clock: Res<'w, SimulationClock>,
+pub struct MenuSettings<'w> {
     keymap: ResMut<'w, KeyMap>,
     trails: ResMut<'w, TrailConfig>,
     collision: ResMut<'w, CollisionSettings>,
@@ -298,11 +389,20 @@ pub struct MenuResources<'w> {
     crosshair: ResMut<'w, CrosshairConfig>,
     compass: ResMut<'w, CompassConfig>,
     arrival: ResMut<'w, ArrivalPopupConfig>,
+    stream: ResMut<'w, StreamSettings>,
+    creek: ResMut<'w, CreekSettings>,
     performance: Option<ResMut<'w, PerformanceSettings>>,
     mission: Option<ResMut<'w, Mission>>,
-    physics: Option<Res<'w, PhysicsBackend>>,
-    requests: ResMut<'w, MenuRequests>,
     debug_panel: ResMut<'w, DebugPanel>,
+}
+
+/// Every resource the menu reads or edits. Grouped so the system stays within Bevy's and clippy's
+/// argument limits.
+#[derive(SystemParam)]
+pub struct MenuResources<'w> {
+    run: RunInfo<'w>,
+    settings: MenuSettings<'w>,
+    requests: ResMut<'w, MenuRequests>,
 }
 
 /// Edit a copy of `value` with `edit`, and write it back only if it changed, so a page that is
@@ -339,7 +439,6 @@ pub fn menu_system(
         MenuPage::Main => "Menu",
         MenuPage::Experiments => "Experiments",
         MenuPage::Settings(_) => "Settings",
-        MenuPage::Configuration(_) => "Configuration",
     };
 
     egui::Window::new(title)
@@ -353,73 +452,56 @@ pub fn menu_system(
         .show(ctx, |ui| match page {
             MenuPage::Main => main_page(ui, &mut menu, &mut resources, &mut exit),
             MenuPage::Experiments => {
-                let next = sub_page_header(ui, &[], page);
-                body(ui, |ui| experiments_page(ui, &mut resources));
+                let back = back_button(ui);
+                let running = resources.run.running();
+                let chosen = body(ui, |ui| {
+                    experiment_list(ui, running, |entry| resources.run.in_place(entry))
+                });
+                if let Some(entry) = chosen {
+                    let in_place = start(
+                        entry.launch(),
+                        &mut resources.requests,
+                        resources.run.next.as_deref_mut(),
+                    );
+                    if in_place {
+                        menu.close();
+                    }
+                }
                 footer(ui, &mut resources.requests);
-                if let Some(next) = next {
+                if back {
                     resources.requests.clear_status();
-                    menu.show(next);
+                    menu.show(MenuPage::Main);
                 }
             }
             MenuPage::Settings(tab) => {
-                let next = sub_page_header(
-                    ui,
-                    &[
-                        ("Controls", MenuPage::Settings(SettingsTab::Controls)),
-                        ("Video", MenuPage::Settings(SettingsTab::Video)),
-                    ],
-                    page,
-                );
-                body(ui, |ui| match tab {
-                    SettingsTab::Controls => controls_tab(ui, &mut menu, &mut resources),
-                    SettingsTab::Video => video_tab(ui, &mut resources),
-                });
-                footer(ui, &mut resources.requests);
-                if let Some(next) = next {
-                    resources.requests.clear_status();
-                    menu.show(next);
+                let back = back_button(ui);
+                let running = resources.run.running();
+                let next = settings_tabs(ui, tab, running);
+                let editable = body(ui, |ui| settings_page(ui, tab, &mut menu, &mut resources));
+                // Under the scroll area, so they are in reach however long the page is.
+                if editable && reset_and_save(ui, tab, &mut resources.requests) {
+                    reset_tab(tab, &mut menu, &mut resources.settings);
                 }
-            }
-            MenuPage::Configuration(tab) => {
-                let next = sub_page_header(
-                    ui,
-                    &[
-                        ("Camera", MenuPage::Configuration(ConfigTab::Camera)),
-                        ("Interface", MenuPage::Configuration(ConfigTab::Interface)),
-                        ("Trails", MenuPage::Configuration(ConfigTab::Trails)),
-                        ("Collisions", MenuPage::Configuration(ConfigTab::Collisions)),
-                        ("Wormhole", MenuPage::Configuration(ConfigTab::Wormhole)),
-                        ("Spacecraft", MenuPage::Configuration(ConfigTab::Spacecraft)),
-                    ],
-                    page,
-                );
-                body(ui, |ui| match tab {
-                    ConfigTab::Camera => camera_tab(ui, &mut resources),
-                    ConfigTab::Interface => interface_tab(ui, &mut resources),
-                    ConfigTab::Trails => trails_tab(ui, &mut resources),
-                    ConfigTab::Collisions => collisions_tab(ui, &mut resources),
-                    ConfigTab::Wormhole => wormhole_tab(ui, &mut resources),
-                    ConfigTab::Spacecraft => spacecraft_tab(ui, &mut resources),
-                });
                 footer(ui, &mut resources.requests);
-                if let Some(next) = next {
+                if back {
                     resources.requests.clear_status();
-                    menu.show(next);
+                    menu.show(MenuPage::Main);
+                } else if let Some(next) = next {
+                    resources.requests.clear_status();
+                    menu.show(MenuPage::Settings(next));
                 }
             }
         });
 }
 
-/// What the hover text of every button that starts a run says it keeps and loses.
-const RELAUNCH_NOTE: &str = "The app restarts. Settings changed in this menu carry over, \
-     saved or not; spacecraft in flight and the clock do not.";
-
-/// The selection that runs the current experiment again: the same seed, so a randomised one
-/// replays exactly, or a fresh seed when `new_seed` is set.
-pub fn restart_selection(spec: &ExperimentSpec, new_seed: bool) -> Selection {
-    Selection {
-        id: spec.id,
-        seed: if new_seed { None } else { Some(spec.seed) },
+/// What the hover text of a button that starts a run says it keeps and loses: `in_place` for one
+/// the app starts in its own window.
+pub fn start_note(in_place: bool) -> &'static str {
+    if in_place {
+        "It starts in this window. Settings changed in this menu carry over, saved or not."
+    } else {
+        "The app restarts. Settings changed in this menu carry over, saved or not; spacecraft in \
+         flight and the clock do not."
     }
 }
 
@@ -431,29 +513,39 @@ fn main_page(
     exit: &mut EventWriter<AppExit>,
 ) {
     let size = egui::vec2(MENU_MAIN_BUTTON_WIDTH_PX, 0.0);
+    let running = resources.run.running();
+    let spec = resources.run.spec.as_deref();
+    let showing = resources.run.showing.as_deref().map(State::get);
+    let restart = restart_launch(spec, showing, false);
+    let reseed = restart_launch(spec, showing, true);
+    let randomised = spec.is_some_and(|spec| spec.id.is_randomised());
+    let in_place = running.is_some_and(|entry| resources.run.in_place(entry));
+    let mut start_launch = None;
     ui.vertical_centered(|ui| {
-        if ui
-            .add(egui::Button::new("Restart").min_size(size))
+        let name = running.map_or("the experiment", |entry| entry.name());
+        let restart_button = ui
+            .add_enabled(
+                restart.is_some(),
+                egui::Button::new("Restart").min_size(size),
+            )
             .on_hover_text(format!(
-                "Start {} again from the beginning, with the same seed. {RELAUNCH_NOTE}",
-                resources.spec.id.name()
+                "Start {name} again from the beginning, with the same seed. {}",
+                start_note(in_place)
             ))
-            .clicked()
-        {
-            let selection = restart_selection(&resources.spec, false);
-            resources.requests.request_relaunch(selection);
+            .on_disabled_hover_text("No experiment is running: pick one under Experiments.");
+        if restart_button.clicked() {
+            start_launch = restart;
         }
-        if resources.spec.id.is_randomised()
+        if randomised
             && ui
                 .add(egui::Button::new("Restart with a new seed").min_size(size))
                 .on_hover_text(format!(
-                    "Start {} again with new random initial conditions. {RELAUNCH_NOTE}",
-                    resources.spec.id.name()
+                    "Start {name} again with new random initial conditions. {}",
+                    start_note(in_place)
                 ))
                 .clicked()
         {
-            let selection = restart_selection(&resources.spec, true);
-            resources.requests.request_relaunch(selection);
+            start_launch = reseed;
         }
         if ui
             .add(egui::Button::new("Experiments").min_size(size))
@@ -467,163 +559,290 @@ fn main_page(
             .add(egui::Button::new("Settings").min_size(size))
             .clicked()
         {
+            resources.requests.clear_status();
             menu.show(MenuPage::Settings(SettingsTab::default()));
-        }
-        if ui
-            .add(egui::Button::new("Configuration").min_size(size))
-            .clicked()
-        {
-            menu.show(MenuPage::Configuration(ConfigTab::default()));
         }
         if ui.add(egui::Button::new("Exit").min_size(size)).clicked() {
             exit.send(AppExit::Success);
         }
         ui.add_space(MENU_SECTION_GAP_PX);
-        edit_copy(&mut resources.debug_panel, |panel| {
-            ui.checkbox(&mut panel.visible, "Show the debug panel")
-                .on_hover_text(
-                    "FPS, the clocks, the camera, and every body's state. \
-                     For this session only: it is off again at the next launch.",
-                );
+        let used = in_use(interstellar, running);
+        let hover =
+            format!(
+            "FPS, the clocks, the camera, and every body's state. For this session only: it is \
+             off again at the next launch. {}",
+            if used { String::new() } else { unused_note(running) }
+        );
+        marked(ui, used, |ui| {
+            edit_copy(&mut resources.settings.debug_panel, |panel| {
+                ui.checkbox(&mut panel.visible, "Show the debug panel")
+                    .on_hover_text(hover);
+            });
         });
     });
+    if let Some(launch) = start_launch {
+        if start(
+            launch,
+            &mut resources.requests,
+            resources.run.next.as_deref_mut(),
+        ) {
+            menu.close();
+        }
+    }
 
-    ui.add_space(MENU_SECTION_GAP_PX);
-    ui.separator();
-    ui.label(egui::RichText::new("This run").strong());
-    egui::Grid::new("menu_settings")
-        .num_columns(2)
-        .min_col_width(MENU_KEY_COLUMN_PX)
-        .show(ui, |ui| {
-            let mut rows = settings_rows(&resources.spec, &resources.clock, &resources.trails);
-            // Where the physics runs, when the app looked for a GPU at all.
-            if let Some(backend) = resources.physics.as_deref() {
-                rows.push(SettingsRow {
-                    label: "Physics",
-                    value: backend.label(),
-                });
-            }
-            for row in rows {
-                ui.label(row.label);
-                ui.label(row.value);
-                ui.end_row();
-            }
-        });
+    let rows = run_rows(&resources.run, &resources.settings.trails);
+    if !rows.is_empty() {
+        ui.add_space(MENU_SECTION_GAP_PX);
+        ui.separator();
+        ui.label(egui::RichText::new("This run").strong());
+        egui::Grid::new("menu_settings")
+            .num_columns(2)
+            .min_col_width(MENU_KEY_COLUMN_PX)
+            .show(ui, |ui| {
+                for row in rows {
+                    ui.label(row.label);
+                    ui.label(row.value);
+                    ui.end_row();
+                }
+            });
+    }
     ui.add_space(MENU_SECTION_GAP_PX);
     footer(ui, &mut resources.requests);
     ui.label(egui::RichText::new("Esc closes the menu.").weak());
 }
 
-/// The Experiments page: every experiment in the catalog, with its description. Clicking one
-/// starts it with a fresh seed, in place of the current run.
-fn experiments_page(ui: &mut egui::Ui, resources: &mut MenuResources) {
-    let running = resources.spec.id;
-    for id in ExperimentId::ALL {
-        let label = if id == running {
-            format!("{} (running)", id.name())
-        } else {
-            id.name().to_string()
-        };
-        let hover = if id == running {
-            format!(
-                "Start {} again from the beginning. {RELAUNCH_NOTE}",
-                id.name()
-            )
-        } else {
-            format!("Switch to {}. {RELAUNCH_NOTE}", id.name())
-        };
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(id == running, egui::RichText::new(label).strong())
-                .on_hover_text(hover)
-                .clicked()
-            {
-                resources
-                    .requests
-                    .request_relaunch(Selection { id, seed: None });
-            }
-            ui.label(egui::RichText::new(id.slug()).weak());
-        });
-        ui.label(id.description());
-        ui.add_space(MENU_SECTION_GAP_PX);
+/// The rows of "This run": an interstellar run's [`settings_rows`], or a fluid experiment's
+/// figures; none while the picker shows.
+fn run_rows(run: &RunInfo, trails: &TrailConfig) -> Vec<SettingsRow> {
+    if let (Some(spec), Some(clock)) = (run.spec.as_deref(), run.clock.as_deref()) {
+        let mut rows = settings_rows(spec, clock, trails);
+        // Where the physics runs, when the app looked for a GPU at all.
+        if let Some(backend) = run.physics.as_deref() {
+            rows.push(SettingsRow {
+                label: "Physics",
+                value: backend.label(),
+            });
+        }
+        return rows;
     }
-    fluid_experiments(ui, &mut resources.requests);
-}
-
-/// The fluid experiments, under their own heading: each a button that starts it in place of the
-/// current run. Shared by the Experiments page and the stream's panel (`ui::stream_hud`), which
-/// never runs one of the list above.
-pub fn fluid_experiments(ui: &mut egui::Ui, requests: &mut MenuRequests) {
-    ui.label(egui::RichText::new("Fluids").strong().underline());
-    ui.add_space(MENU_SECTION_GAP_PX);
-    for id in FluidExperimentId::ALL {
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(false, egui::RichText::new(id.name()).strong())
-                .on_hover_text(format!("Switch to {}. {RELAUNCH_NOTE}", id.name()))
-                .clicked()
-            {
-                requests.request_relaunch(id);
-            }
-            ui.label(egui::RichText::new(id.slug()).weak());
-        });
-        ui.label(id.description());
-        ui.add_space(MENU_SECTION_GAP_PX);
+    match run.stream.as_deref() {
+        Some(stream) => stream_rows(stream, run.backend.as_deref()),
+        None => Vec::new(),
     }
 }
 
-/// The interstellar experiments as buttons, each starting it in place of the current run: for the
-/// stream's panel, which has no [`ExperimentSpec`] to mark one as running.
-pub fn interstellar_experiments(ui: &mut egui::Ui, requests: &mut MenuRequests) {
-    ui.label(egui::RichText::new("Interstellar").strong().underline());
-    ui.add_space(MENU_SECTION_GAP_PX);
-    for id in ExperimentId::ALL {
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(false, egui::RichText::new(id.name()).strong())
-                .on_hover_text(format!("Switch to {}. {RELAUNCH_NOTE}", id.name()))
-                .clicked()
-            {
-                requests.request_relaunch(Selection { id, seed: None });
-            }
-            ui.label(egui::RichText::new(id.slug()).weak());
-        });
-    }
-}
-
-/// A sub-page's top row: Back, then one tab per entry. Returns the page to go to, if one was
-/// clicked.
-fn sub_page_header(
+/// Every experiment of every project, under its project's heading, each with its description.
+/// Returns the one clicked, if one was. `in_place` says which the app starts in its own window,
+/// for the hover text. The running one is marked. Shared by the Experiments page and the picker.
+pub fn experiment_list(
     ui: &mut egui::Ui,
-    tabs: &[(&str, MenuPage)],
-    current: MenuPage,
-) -> Option<MenuPage> {
+    running: Option<CatalogEntry>,
+    in_place: impl Fn(CatalogEntry) -> bool,
+) -> Option<CatalogEntry> {
+    let mut chosen = None;
+    for project in Project::ALL {
+        ui.label(egui::RichText::new(project.name()).heading());
+        ui.label(egui::RichText::new(project.description()).weak());
+        ui.add_space(0.5 * MENU_SECTION_GAP_PX);
+        for entry in project.experiments() {
+            let is_running = running == Some(entry);
+            let label = if is_running {
+                format!("{} (running)", entry.name())
+            } else {
+                entry.name().to_string()
+            };
+            let hover = if is_running {
+                format!(
+                    "Start {} again from the beginning. {}",
+                    entry.name(),
+                    start_note(in_place(entry))
+                )
+            } else {
+                format!(
+                    "Switch to {}. {}",
+                    entry.name(),
+                    start_note(in_place(entry))
+                )
+            };
+            ui.horizontal(|ui| {
+                if ui
+                    .selectable_label(is_running, egui::RichText::new(label).strong())
+                    .on_hover_text(hover)
+                    .clicked()
+                {
+                    chosen = Some(entry);
+                }
+                ui.label(egui::RichText::new(entry.slug()).weak());
+            });
+            ui.label(entry.description());
+            ui.add_space(MENU_SECTION_GAP_PX);
+        }
+    }
+    chosen
+}
+
+/// A sub-page's Back button. Returns whether it was clicked.
+fn back_button(ui: &mut egui::Ui) -> bool {
+    let back = ui.button("< Back").clicked();
+    ui.separator();
+    back
+}
+
+/// The Settings page's tabs, in a row for each project: the shared pages, then each project's.
+/// A tab the running experiment does not use is drawn faint. Returns the tab clicked, if any.
+fn settings_tabs(
+    ui: &mut egui::Ui,
+    current: SettingsTab,
+    running: Option<CatalogEntry>,
+) -> Option<SettingsTab> {
     let mut next = None;
-    ui.horizontal(|ui| {
-        if ui.button("< Back").clicked() {
-            next = Some(MenuPage::Main);
-        }
-        ui.separator();
-        for (label, page) in tabs {
-            if ui.selectable_label(current == *page, *label).clicked() && current != *page {
-                next = Some(*page);
+    let sections = [None].into_iter().chain(Project::ALL.into_iter().map(Some));
+    egui::Grid::new("menu_settings_tabs")
+        .num_columns(2)
+        .show(ui, |ui| {
+            for section in sections {
+                ui.label(
+                    egui::RichText::new(section.map_or("General", |project| project.name())).weak(),
+                );
+                ui.horizontal(|ui| {
+                    for tab in SettingsTab::ALL {
+                        if tab_project(tab) != section {
+                            continue;
+                        }
+                        let used = in_use(tab_uses(tab), running);
+                        marked(ui, used, |ui| {
+                            let response = ui.selectable_label(current == tab, tab_title(tab));
+                            let response = if used {
+                                response
+                            } else {
+                                response.on_hover_text(unused_note(running))
+                            };
+                            if response.clicked() && current != tab {
+                                next = Some(tab);
+                            }
+                        });
+                    }
+                });
+                ui.end_row();
             }
-        }
-    });
+        });
     ui.separator();
     next
 }
 
+/// One Settings tab's contents: a line if the running experiment does not use it, then its
+/// settings. Returns whether the page has settings to reset and save (not when this app lacks
+/// them).
+fn settings_page(
+    ui: &mut egui::Ui,
+    tab: SettingsTab,
+    menu: &mut MenuState,
+    resources: &mut MenuResources,
+) -> bool {
+    let running = resources.run.running();
+    let page = tab_uses(tab);
+    if !in_use(page, running) {
+        ui.label(egui::RichText::new(unused_note(running)).weak().italics());
+        ui.add_space(0.5 * MENU_SECTION_GAP_PX);
+    }
+    let s = &mut resources.settings;
+    match tab {
+        SettingsTab::Controls => controls_tab(ui, menu, &mut s.keymap),
+        SettingsTab::Video => match s.performance.as_mut() {
+            Some(performance) => draw_group(ui, performance, &video_group(), page, running),
+            None => {
+                ui.label("Video settings are not available in this app.");
+                return false;
+            }
+        },
+        SettingsTab::Camera => draw_group(ui, &mut s.camera, &camera_group(), page, running),
+        SettingsTab::Interface => {
+            draw_group(ui, &mut s.crosshair, &crosshair_group(), page, running);
+            draw_group(ui, &mut s.compass, &compass_group(), page, running);
+            draw_group(ui, &mut s.arrival, &arrival_group(), page, running);
+        }
+        SettingsTab::Trails => draw_group(ui, &mut s.trails, &trails_group(), page, running),
+        SettingsTab::Collisions => {
+            draw_group(ui, &mut s.collision, &collision_group(), page, running);
+            draw_group(ui, &mut s.solver, &solver_group(), page, running);
+        }
+        SettingsTab::Wormhole => draw_group(ui, &mut s.wormhole, &wormhole_group(), page, running),
+        SettingsTab::Spacecraft => match s.mission.as_mut() {
+            Some(mission) => spacecraft_tab(ui, mission),
+            None => {
+                ui.label("This app flies no spacecraft.");
+                return false;
+            }
+        },
+        SettingsTab::Stream => {
+            for group in stream_groups() {
+                draw_group(ui, &mut s.stream, &group, page, running);
+            }
+        }
+        SettingsTab::Creek => {
+            for group in creek_groups() {
+                draw_group(ui, &mut s.creek, &group, page, running);
+            }
+        }
+    }
+    true
+}
+
+/// Put `tab`'s settings back to the built-in defaults.
+fn reset_tab(tab: SettingsTab, menu: &mut MenuState, s: &mut MenuSettings) {
+    match tab {
+        SettingsTab::Controls => {
+            menu.cancel_rebinding();
+            if *s.keymap != KeyMap::default() {
+                s.keymap.reset();
+            }
+        }
+        SettingsTab::Video => {
+            if let Some(performance) = s.performance.as_mut() {
+                // The benchmark is a run, not a setting, so a reset leaves it as it was.
+                edit_copy(performance, |settings| {
+                    *settings = PerformanceSettings {
+                        bench: settings.bench,
+                        ..PerformanceSettings::default()
+                    };
+                });
+            }
+        }
+        SettingsTab::Camera => edit_copy(&mut s.camera, |c| *c = CameraSettings::default()),
+        SettingsTab::Interface => {
+            edit_copy(&mut s.crosshair, |c| *c = CrosshairConfig::default());
+            edit_copy(&mut s.compass, |c| *c = CompassConfig::default());
+            edit_copy(&mut s.arrival, |c| *c = ArrivalPopupConfig::default());
+        }
+        SettingsTab::Trails => edit_copy(&mut s.trails, |t| *t = TrailConfig::default()),
+        SettingsTab::Collisions => {
+            edit_copy(&mut s.collision, |c| *c = CollisionSettings::default());
+            edit_copy(&mut s.solver, |solver| *solver = GpuSolver::DEFAULT);
+        }
+        SettingsTab::Wormhole => edit_copy(&mut s.wormhole, |w| *w = WormholeSettings::default()),
+        SettingsTab::Spacecraft => {
+            if let Some(mission) = s.mission.as_mut() {
+                if mission.fleet != Fleet::default() {
+                    mission.fleet = Fleet::default();
+                }
+            }
+        }
+        SettingsTab::Stream => edit_copy(&mut s.stream, |c| *c = StreamSettings::default()),
+        SettingsTab::Creek => edit_copy(&mut s.creek, |c| *c = CreekSettings::default()),
+    }
+}
+
 /// A page's contents, in a scroll area so a long page fits a small window.
-fn body(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) {
+fn body<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::ScrollArea::vertical()
         .max_height(MENU_SCROLL_HEIGHT_PX)
         .auto_shrink([false, true])
-        .show(ui, contents);
+        .show(ui, contents)
+        .inner
 }
 
-/// Reset and Save, for the page that drew them. Returns `(reset, save)` clicks.
-fn reset_and_save(ui: &mut egui::Ui) -> (bool, bool) {
+/// Reset and Save, for `tab`. Posts the save; returns whether Reset was clicked.
+fn reset_and_save(ui: &mut egui::Ui, tab: SettingsTab, requests: &mut MenuRequests) -> bool {
     ui.add_space(MENU_SECTION_GAP_PX);
     ui.separator();
     ui.horizontal(|ui| {
@@ -631,16 +850,22 @@ fn reset_and_save(ui: &mut egui::Ui) -> (bool, bool) {
             .button("Reset to defaults")
             .on_hover_text("Put this page back to the built-in values")
             .clicked();
-        let save = ui
+        if ui
             .button("Save")
-            .on_hover_text("Write this page to its file in config/, so it survives a restart")
-            .clicked();
-        (reset, save)
+            .on_hover_text(format!(
+                "Write this page to config/{}, so it survives a restart",
+                tab_file(tab)
+            ))
+            .clicked()
+        {
+            requests.request_save(SaveTarget::of(tab));
+        }
+        reset
     })
     .inner
 }
 
-/// The outcome of the last save, under every sub-page.
+/// The outcome of the last save, under every page.
 fn footer(ui: &mut egui::Ui, requests: &mut MenuRequests) {
     if let Some(status) = requests.status() {
         ui.label(egui::RichText::new(status).weak());
@@ -668,14 +893,14 @@ fn settings_grid(ui: &mut egui::Ui, id: &str, rows: impl FnOnce(&mut egui::Ui)) 
 }
 
 /// Settings > Controls: every binding, the rebindable ones as buttons.
-fn controls_tab(ui: &mut egui::Ui, menu: &mut MenuState, resources: &mut MenuResources) {
+fn controls_tab(ui: &mut egui::Ui, menu: &mut MenuState, keymap: &mut ResMut<KeyMap>) {
     ui.label(
         egui::RichText::new(
             "Click a key, then press the new one. Esc cancels. A key already in use swaps.",
         )
         .weak(),
     );
-    let rows = binding_rows(&resources.keymap);
+    let rows = binding_rows(keymap);
     for group in BindingGroup::ALL {
         ui.add_space(0.5 * MENU_SECTION_GAP_PX);
         ui.label(egui::RichText::new(group.title()).strong());
@@ -711,501 +936,10 @@ fn controls_tab(ui: &mut egui::Ui, menu: &mut MenuState, resources: &mut MenuRes
                 }
             });
     }
-    let (reset, save) = reset_and_save(ui);
-    if reset {
-        menu.cancel_rebinding();
-        if *resources.keymap != KeyMap::default() {
-            resources.keymap.reset();
-        }
-    }
-    if save {
-        resources.requests.request_save(SaveTarget::Controls);
-    }
 }
 
-/// How a gravity interval is named on the collisions page.
-pub fn gravity_interval_label(ticks: u32) -> String {
-    match ticks {
-        1 => "tick (exact)".to_string(),
-        8 => "8 ticks (big runs)".to_string(),
-        n => format!("{n} ticks"),
-    }
-}
-
-/// How a black hole quality is named in the menu.
-fn black_hole_quality_label(quality: BlackHoleQuality) -> &'static str {
-    match quality {
-        BlackHoleQuality::Low => "Low (fastest)",
-        BlackHoleQuality::Medium => "Medium",
-        BlackHoleQuality::High => "High (screenshots)",
-    }
-}
-
-/// Settings > Video: anti-aliasing, vsync, the floor's eclipse shadows, and the black hole.
-fn video_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
-    let Some(performance) = resources.performance.as_mut() else {
-        ui.label("Video settings are not available in this app.");
-        return;
-    };
-    edit_copy(performance, |settings| {
-        settings_grid(ui, "menu_video", |ui| {
-            ui.label("Anti-aliasing");
-            egui::ComboBox::from_id_source("menu_anti_aliasing")
-                .selected_text(anti_aliasing_label(settings.anti_aliasing))
-                .show_ui(ui, |ui| {
-                    for mode in ANTI_ALIASING_MODES {
-                        ui.selectable_value(
-                            &mut settings.anti_aliasing,
-                            mode,
-                            anti_aliasing_label(mode),
-                        );
-                    }
-                });
-            ui.end_row();
-            ui.label("Vsync");
-            ui.checkbox(&mut settings.vsync, "Wait for the display's refresh");
-            ui.end_row();
-            ui.label("Floor shadows");
-            ui.checkbox(&mut settings.floor_eclipse, "Eclipse shadows on the floor");
-            ui.end_row();
-            ui.label("Black hole, wormhole");
-            ui.checkbox(
-                &mut settings.black_hole,
-                "Ray-marched on the GPU (off: a plain ball)",
-            );
-            ui.end_row();
-            ui.label("Their quality");
-            egui::ComboBox::from_id_source("menu_black_hole_quality")
-                .selected_text(black_hole_quality_label(settings.black_hole_quality))
-                .show_ui(ui, |ui| {
-                    for quality in BlackHoleQuality::ALL {
-                        ui.selectable_value(
-                            &mut settings.black_hole_quality,
-                            quality,
-                            black_hole_quality_label(quality),
-                        );
-                    }
-                });
-            ui.end_row();
-            ui.label("Stars");
-            ui.checkbox(
-                &mut settings.black_hole_stars,
-                "Stars round the black hole and the wormhole",
-            );
-            ui.end_row();
-        });
-    });
-    let (reset, save) = reset_and_save(ui);
-    if reset {
-        // The benchmark is a run, not a setting, so a reset leaves it as it was.
-        edit_copy(performance, |settings| {
-            *settings = PerformanceSettings {
-                bench: settings.bench,
-                ..PerformanceSettings::default()
-            };
-        });
-    }
-    if save {
-        resources.requests.request_save(SaveTarget::Video);
-    }
-}
-
-/// Configuration > Camera: `camera.toml`.
-fn camera_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
-    edit_copy(&mut resources.camera, |camera| {
-        settings_grid(ui, "menu_camera", |ui| {
-            number_row(
-                ui,
-                "Speed (units/s)",
-                &mut camera.move_speed,
-                0.001..=1.0e6,
-                0.5,
-            );
-            number_row(
-                ui,
-                "Fast multiplier",
-                &mut camera.boost_mult,
-                0.001..=1.0e4,
-                0.1,
-            );
-            number_row(
-                ui,
-                "Slow multiplier",
-                &mut camera.precision_mult,
-                0.0001..=1.0,
-                0.001,
-            );
-            number_row(
-                ui,
-                "Look (rad / px)",
-                &mut camera.look_sensitivity,
-                0.00001..=0.1,
-                0.0001,
-            );
-        });
-    });
-    let (reset, save) = reset_and_save(ui);
-    if reset {
-        edit_copy(&mut resources.camera, |camera| {
-            *camera = CameraSettings::default()
-        });
-    }
-    if save {
-        resources.requests.request_save(SaveTarget::Camera);
-    }
-}
-
-/// Configuration > Interface: `ui.toml`.
-fn interface_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
-    ui.label(egui::RichText::new("Crosshair").strong());
-    edit_copy(&mut resources.crosshair, |crosshair| {
-        settings_grid(ui, "menu_crosshair", |ui| {
-            number_row(
-                ui,
-                "Arm length (px)",
-                &mut crosshair.arm_length_px,
-                0.0..=200.0,
-                0.2,
-            );
-            number_row(
-                ui,
-                "Centre gap (px)",
-                &mut crosshair.gap_px,
-                0.0..=200.0,
-                0.2,
-            );
-            number_row(
-                ui,
-                "Thickness (px)",
-                &mut crosshair.thickness_px,
-                0.1..=20.0,
-                0.1,
-            );
-            ui.label("Colour");
-            ui.color_edit_button_srgba_unmultiplied(&mut crosshair.color);
-            ui.end_row();
-        });
-    });
-    ui.add_space(MENU_SECTION_GAP_PX);
-    ui.label(egui::RichText::new("Compass").strong());
-    edit_copy(&mut resources.compass, |compass| {
-        settings_grid(ui, "menu_compass", |ui| {
-            number_row(
-                ui,
-                "Axis length (px)",
-                &mut compass.radius_px,
-                1.0..=400.0,
-                0.5,
-            );
-            number_row(
-                ui,
-                "Corner margin (px)",
-                &mut compass.margin_px,
-                0.0..=400.0,
-                0.5,
-            );
-            number_row(
-                ui,
-                "Thickness (px)",
-                &mut compass.thickness_px,
-                0.1..=20.0,
-                0.1,
-            );
-            number_row(
-                ui,
-                "Label size (px)",
-                &mut compass.label_size_px,
-                1.0..=72.0,
-                0.2,
-            );
-        });
-    });
-    ui.add_space(MENU_SECTION_GAP_PX);
-    ui.label(egui::RichText::new("Arrival pop-up").strong());
-    edit_copy(&mut resources.arrival, |arrival| {
-        settings_grid(ui, "menu_arrival", |ui| {
-            number_row(ui, "Width (px)", &mut arrival.width_px, 100.0..=2000.0, 1.0);
-            number_row(
-                ui,
-                "Label column (px)",
-                &mut arrival.label_column_px,
-                20.0..=1000.0,
-                1.0,
-            );
-        });
-    });
-    let (reset, save) = reset_and_save(ui);
-    if reset {
-        edit_copy(&mut resources.crosshair, |c| {
-            *c = CrosshairConfig::default()
-        });
-        edit_copy(&mut resources.compass, |c| *c = CompassConfig::default());
-        edit_copy(&mut resources.arrival, |c| {
-            *c = ArrivalPopupConfig::default()
-        });
-    }
-    if save {
-        resources.requests.request_save(SaveTarget::Interface);
-    }
-}
-
-/// Configuration > Trails: `trails.toml`.
-fn trails_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
-    edit_copy(&mut resources.trails, |trails| {
-        settings_grid(ui, "menu_trails", |ui| {
-            ui.label("Shown");
-            ui.checkbox(&mut trails.visible, "Draw motion trails");
-            ui.end_row();
-            number_row(
-                ui,
-                "Length (units)",
-                &mut trails.length_units,
-                0.001..=1.0e5,
-                0.1,
-            );
-            number_row(
-                ui,
-                "Point spacing (units)",
-                &mut trails.min_spacing_units,
-                0.0001..=1.0e3,
-                0.001,
-            );
-            number_row(ui, "Most points", &mut trails.max_samples, 2..=100_000, 1.0);
-            ui.label("Opacity at the body");
-            ui.add(egui::Slider::new(&mut trails.head_alpha, 0.0..=1.0));
-            ui.end_row();
-            ui.label("Opacity at the end");
-            ui.add(egui::Slider::new(&mut trails.tail_alpha, 0.0..=1.0));
-            ui.end_row();
-        });
-    });
-    ui.label(
-        egui::RichText::new("An experiment that sets its own trail length overrides it at launch.")
-            .weak(),
-    );
-    let (reset, save) = reset_and_save(ui);
-    if reset {
-        edit_copy(&mut resources.trails, |t| *t = TrailConfig::default());
-    }
-    if save {
-        resources.requests.request_save(SaveTarget::Trails);
-    }
-}
-
-/// Configuration > Collisions: `collision.toml`.
-fn collisions_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
-    edit_copy(&mut resources.collision, |collision| {
-        settings_grid(ui, "menu_collisions", |ui| {
-            number_row(
-                ui,
-                "Particles per planet",
-                &mut collision.particles_per_body,
-                MIN_PARTICLES_PER_BODY..=MAX_PARTICLES_PER_BODY,
-                1.0,
-            );
-            number_row(
-                ui,
-                "Debris fragments per instant merge",
-                &mut collision.debris_fragments,
-                0..=MAX_DEBRIS_FRAGMENTS,
-                1.0,
-            );
-            ui.label("Planet material");
-            egui::ComboBox::from_id_source("menu_planet_model")
-                .selected_text(collision.planet_model.label())
-                .show_ui(ui, |ui| {
-                    for choice in PlanetModel::ALL {
-                        ui.selectable_value(&mut collision.planet_model, choice, choice.label());
-                    }
-                });
-            ui.end_row();
-        });
-    });
-    ui.add_space(MENU_SECTION_GAP_PX);
-    ui.label(egui::RichText::new("GPU algorithms").strong());
-    edit_copy(&mut resources.solver, |solver| {
-        settings_grid(ui, "menu_gpu_solver", |ui| {
-            ui.label("Gravity");
-            egui::ComboBox::from_id_source("menu_gpu_gravity")
-                .selected_text(solver.gravity.label())
-                .show_ui(ui, |ui| {
-                    for choice in GravitySolver::ALL {
-                        ui.selectable_value(&mut solver.gravity, choice, choice.label());
-                    }
-                });
-            ui.end_row();
-            ui.label("Neighbours");
-            egui::ComboBox::from_id_source("menu_gpu_neighbours")
-                .selected_text(solver.neighbours.label())
-                .show_ui(ui, |ui| {
-                    for choice in NeighbourSearch::ALL {
-                        ui.selectable_value(&mut solver.neighbours, choice, choice.label());
-                    }
-                });
-            ui.end_row();
-            ui.label("Opening angle θ");
-            ui.add_enabled(
-                solver.gravity == GravitySolver::BarnesHut,
-                egui::Slider::new(
-                    &mut solver.opening_angle,
-                    MIN_OPENING_ANGLE..=MAX_OPENING_ANGLE,
-                ),
-            );
-            ui.end_row();
-            ui.label("Gravity every");
-            ui.add_enabled_ui(solver.gravity == GravitySolver::BarnesHut, |ui| {
-                egui::ComboBox::from_id_source("menu_gpu_gravity_interval")
-                    .selected_text(gravity_interval_label(solver.gravity_interval))
-                    .show_ui(ui, |ui| {
-                        let mut interval = 1;
-                        while interval <= MAX_GRAVITY_INTERVAL {
-                            ui.selectable_value(
-                                &mut solver.gravity_interval,
-                                interval,
-                                gravity_interval_label(interval),
-                            );
-                            interval *= 2;
-                        }
-                    })
-                    .response
-                    .on_hover_text(
-                        "With Barnes–Hut: how often gravity is evaluated. Between evaluations each \
-                         particle's gravity is predicted from how it was changing. 8 ticks makes a \
-                         big run about 1.7 times faster with no measurable loss of energy or \
-                         angular momentum.",
-                    );
-            });
-            ui.end_row();
-        });
-    });
-    ui.label(
-        egui::RichText::new(
-            "For large runs: Barnes–Hut at θ 0.9, gravity every 8 ticks, and the Tree neighbours. \
-             The cell list slows about sevenfold once the planets collide, because the debris sets \
-             its cells' size, and at 200,000 particles a planet it has lost the GPU.",
-        )
-        .weak(),
-    );
-    ui.label(
-        egui::RichText::new(
-            "Particles per planet: how many particles the larger planet of the giant impact is \
-             made of; the contact between the planets is simulated particle by particle, so this \
-             is how finely the deformation, the merge and the debris are followed. It costs as \
-             the square of the count on the CPU, which manages about 200; with a GPU (see Physics \
-             on the first page) the algorithms above set the cost. Restart to apply (Esc > \
-             Restart): the scene is built at launch.",
-        )
-        .weak(),
-    );
-    ui.label(
-        egui::RichText::new(
-            "Planet material: Fluid planets have an iron core under a basalt mantle and flow as a \
-             planet does, by smoothed-particle hydrodynamics: they resist compression with their \
-             pressure but not a change of shape, so a tide stretches them. Rubble planets are \
-             uniform piles of basalt held by springs and friction, stiff against tides, kept to \
-             compare against. Restart to apply (Esc > Restart): the scene is built at launch.",
-        )
-        .weak(),
-    );
-    ui.label(
-        egui::RichText::new(
-            "Debris fragments: for planets that are single spheres, which merge in one instant, \
-             how many bodies the debris the scaling law gives is split into. 0 merges with no \
-             debris. Applies to the next impact.",
-        )
-        .weak(),
-    );
-    ui.label(
-        egui::RichText::new(
-            "GPU algorithms, applied at once: Direct and All pairs are exact and fastest up to \
-             tens of thousands of particles; the trees cost N log N rather than N² and win beyond \
-             (measured on an RTX 4070 SUPER: 4x faster at 114,000). A smaller opening angle is \
-             more exact and slower. The CPU sums gravity over every pair.",
-        )
-        .weak(),
-    );
-    let (reset, save) = reset_and_save(ui);
-    if reset {
-        edit_copy(&mut resources.collision, |c| {
-            *c = CollisionSettings::default()
-        });
-        edit_copy(&mut resources.solver, |s| *s = GpuSolver::DEFAULT);
-    }
-    if save {
-        resources.requests.request_save(SaveTarget::Collisions);
-    }
-}
-
-/// Configuration > Wormhole: `wormhole.toml`.
-fn wormhole_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
-    edit_copy(&mut resources.wormhole, |wormhole| {
-        settings_grid(ui, "menu_wormhole", |ui| {
-            ui.label("Shape");
-            egui::ComboBox::from_id_source("menu_wormhole_form")
-                .selected_text(wormhole.form.label())
-                .show_ui(ui, |ui| {
-                    for choice in WormholeForm::ALL {
-                        ui.selectable_value(&mut wormhole.form, choice, choice.label());
-                    }
-                });
-            ui.end_row();
-            // The two lengths are the Dneg shape's; the Ellis shape has the throat alone.
-            let dneg = wormhole.form == WormholeForm::Dneg;
-            for (label, value, (low, high), enabled) in [
-                (
-                    "Throat radius (units)",
-                    &mut wormhole.throat_units,
-                    WORMHOLE_THROAT_RANGE_UNITS,
-                    true,
-                ),
-                (
-                    "Half length (throat radii)",
-                    &mut wormhole.half_length,
-                    WORMHOLE_HALF_LENGTH_RANGE,
-                    dneg,
-                ),
-                (
-                    "Lensing width (throat radii)",
-                    &mut wormhole.lensing_width,
-                    WORMHOLE_LENSING_WIDTH_RANGE,
-                    dneg,
-                ),
-            ] {
-                ui.label(label);
-                ui.add_enabled(
-                    enabled,
-                    egui::Slider::new(value, low..=high).logarithmic(true),
-                );
-                ui.end_row();
-            }
-        });
-    });
-    ui.label(
-        egui::RichText::new(
-            "The wormhole of experiment 9, applied at once. The length is the tunnel between the \
-             mouths; the lensing width is how gradually each mouth flares, and so how much of the \
-             sky round it is bent. The Ellis shape has no tunnel, and its mouths flare over a \
-             throat radius.",
-        )
-        .weak(),
-    );
-    let (reset, save) = reset_and_save(ui);
-    if reset {
-        edit_copy(&mut resources.wormhole, |w| {
-            *w = WormholeSettings::default()
-        });
-    }
-    if save {
-        resources.requests.request_save(SaveTarget::Wormhole);
-    }
-}
-
-/// Configuration > Spacecraft: `spacecraft.toml`.
-fn spacecraft_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
-    let Some(mission) = resources.mission.as_mut() else {
-        ui.label("This app flies no spacecraft.");
-        return;
-    };
+/// Settings > Spacecraft: `spacecraft.toml`.
+fn spacecraft_tab(ui: &mut egui::Ui, mission: &mut ResMut<Mission>) {
     let g = STANDARD_GRAVITY_M_S2;
     let mut fleet = mission.fleet.clone();
     let selected = fleet.selected_index();
@@ -1243,7 +977,8 @@ fn spacecraft_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
     ui.label(
         egui::RichText::new(
             "A trip that returns swings round the destination without landing and lands back \
-             where it started. Only a craft that flies the least-energy transfer can.",
+             where it started. Only a craft that flies the least-energy transfer can. Applies to \
+             the next spacecraft launched.",
         )
         .weak(),
     );
@@ -1396,13 +1131,6 @@ fn spacecraft_tab(ui: &mut egui::Ui, resources: &mut MenuResources) {
     {
         mission.fleet = fleet;
     }
-    let (reset, save) = reset_and_save(ui);
-    if reset && mission.fleet != Fleet::default() {
-        mission.fleet = Fleet::default();
-    }
-    if save {
-        resources.requests.request_save(SaveTarget::Spacecraft);
-    }
 }
 
 /// Draws the menu when `Esc` has opened it.
@@ -1443,6 +1171,8 @@ impl Plugin for MenuPanelPlugin {
             .init_resource::<CrosshairConfig>()
             .init_resource::<CompassConfig>()
             .init_resource::<ArrivalPopupConfig>()
+            .init_resource::<StreamSettings>()
+            .init_resource::<CreekSettings>()
             .init_resource::<DebugPanel>()
             .add_event::<AppExit>()
             .add_systems(Update, menu_system);

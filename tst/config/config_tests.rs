@@ -576,6 +576,42 @@ fn the_save_system_writes_the_requested_page_and_reports_where() {
     assert!(!Config::load(&dir).unwrap().trails.visible);
 }
 
+/// The fluid experiments' pages, new to the menu, save as the others do: edited in the menu,
+/// written to their files, read back the same.
+#[test]
+fn the_stream_and_creek_pages_save_to_their_files_and_read_back() {
+    use crate::ui::menu::{MenuRequests, SaveTarget};
+    use bevy::MinimalPlugins;
+
+    let dir = scratch("save_fluids");
+    let stream = StreamSettings {
+        discharge_m3_s: 3.25,
+        tracers: 17,
+        ..StreamSettings::default()
+    };
+    let creek = CreekSettings {
+        waterfall_drop_m: 2.5,
+        start_dry: true,
+        ..CreekSettings::default()
+    };
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    app.add_plugins(ConfigPlugin::new(dir.clone()));
+    app.insert_resource(stream.clone());
+    app.insert_resource(creek.clone());
+    for target in [SaveTarget::Stream, SaveTarget::Creek] {
+        app.world_mut()
+            .resource_mut::<MenuRequests>()
+            .request_save(target);
+        app.update();
+        let status = app.world().resource::<MenuRequests>().status().unwrap();
+        assert!(status.starts_with("Saved"), "{target:?}: {status}");
+    }
+    let loaded = Config::load(&dir).unwrap();
+    assert_eq!(loaded.stream, stream);
+    assert_eq!(loaded.creek, creek);
+}
+
 // ---------------------------------------------------------------------------------------------
 // spacecraft.toml: which craft is selected, and the kind of trip
 // ---------------------------------------------------------------------------------------------

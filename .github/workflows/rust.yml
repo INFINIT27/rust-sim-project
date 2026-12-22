@@ -59,13 +59,15 @@ jobs:
 
     # Without the `gpu-tests` feature. A test that opens a GPU without being marked as a GPU test
     # does not compile here, so it cannot slip in or be skipped unnoticed (see tst/README.md).
+    # Without `heavy-tests` too: the tests that take minutes are run locally before a merge.
     - name: Tests
       run: cargo test --locked --no-default-features
 
   # The GPU tests on lavapipe, a Vulkan driver that runs on the CPU (`mesa-vulkan-drivers`). Not
   # required: the suite has died here with a SIGSEGV whose cause is not known, and the driver runs
   # inside the test process. One test at a time, each name printed before it runs, so a crash names
-  # its test. A failure shows in this job but does not fail the workflow.
+  # its test. A failure shows in this job but does not fail the workflow. Without `heavy-tests`:
+  # the whole-impact comparisons took most of half an hour on lavapipe and are run locally instead.
   gpu:
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -88,4 +90,4 @@ jobs:
 
     - name: GPU tests
       run: |
-        cargo test --locked --lib gpu_tests:: -- --test-threads=1 --nocapture
+        cargo test --locked --no-default-features --features gpu-tests --lib gpu_tests:: -- --test-threads=1 --nocapture
