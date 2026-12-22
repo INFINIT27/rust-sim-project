@@ -3,6 +3,7 @@
 //! Each experiment builds its own grid and bed ([`super::stream`], [`super::creek`]); the view in
 //! `render::stream` steps and draws any of them the same way, from this.
 
+use crate::fluid::jet::Brink;
 use crate::fluid::shallow_water::ShallowWater;
 
 /// A fluid experiment ready to run and draw.
@@ -10,6 +11,9 @@ use crate::fluid::shallow_water::ShallowWater;
 pub struct FluidSetup {
     /// The water and its bed.
     pub water: ShallowWater,
+    /// The cliff its water falls from through the air, if it has one. The GPU flies the fall; on the
+    /// CPU the water runs down the face.
+    pub brink: Option<Brink>,
     /// The bed's colour at each cell, linear RGBA, row by row as the cells are.
     pub bed_colours: Vec<[f32; 4]>,
     /// Whether to draw banks beyond the south and north walls: a channel whose banks are its walls,

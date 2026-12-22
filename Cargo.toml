@@ -46,6 +46,9 @@ serde = { version = "1.0.229", features = ["derive"] }
 # on; Vulkan needs none.
 wgpu = { version = "0.20.1", default-features = false, features = ["wgsl", "dx12", "metal"] }
 toml = "1.2.1"
+# The window's icon (`src/icon.rs`): `winit::window::Icon`, which Bevy 0.14 does not re-export. The
+# same winit Bevy runs its windows with (it is already in the lock file); its features are Bevy's.
+winit = { version = "0.30.13", default-features = false }
 
 [dev-dependencies]
 proptest = "1"

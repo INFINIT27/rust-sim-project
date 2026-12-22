@@ -24,6 +24,7 @@ use bevy::prelude::Resource;
 
 use crate::compute::device::{gpu_physics_enabled, GpuDevice};
 use crate::compute::shallow_water::GpuShallowWater;
+use crate::fluid::jet::JetParams;
 use crate::fluid::twin::cells_of;
 use crate::render::constants::{STREAM_GPU_MAX_STEPS, STREAM_GPU_STEP_MARGIN};
 use crate::render::stream::{Stream, StreamReadout};
@@ -57,6 +58,8 @@ pub struct StreamDevice(pub Option<GpuDevice>);
 pub struct StreamGpu {
     /// The stepper.
     pub stepper: GpuShallowWater,
+    /// The falling sheet's brink on its grid, if it has one.
+    pub jet: JetParams,
     /// Simulated seconds the frames have asked for and no advance has covered yet.
     pub owed: f64,
     /// The last step's length, `s`, to size the next budget.
@@ -64,16 +67,23 @@ pub struct StreamGpu {
 }
 
 impl StreamGpu {
-    /// `stream`'s water and tracers put on `device`.
+    /// `stream`'s water and tracers put on `device`, falling through the air from its brink if it has
+    /// one ([`crate::fluid::jet`]).
     pub fn new(device: GpuDevice, stream: &Stream) -> Self {
+        let jet = match &stream.brink {
+            Some(brink) => JetParams::of(brink, &stream.params),
+            None => JetParams::NONE,
+        };
         Self {
-            stepper: GpuShallowWater::new(
+            stepper: GpuShallowWater::with_jet(
                 device,
                 stream.params,
                 &cells_of(&stream.water),
                 stream.water.time(),
                 &stream.tracers,
+                jet,
             ),
+            jet,
             owed: 0.0,
             last_dt: stream.water.stable_step() as f32,
         }

@@ -26,6 +26,8 @@ fn creek() -> CreekSettings {
         bar_height_m: 0.3,
         pebble_relief_m: 0.01,
         pebble_size_m: 0.4,
+        waterfall_x_m: 4.0,
+        waterfall_drop_m: 0.5,
         steps: vec![Step {
             x_m: 18.0,
             drop_m: 0.2,
@@ -98,10 +100,64 @@ fn the_floor_falls_down_the_valley_and_drops_at_the_step() {
     let above = creek.floor(18.0 - lip);
     let below = creek.floor(18.0 + lip);
     assert!((above - below - (0.2 + 0.01 * 2.0 * lip)).abs() < 1e-12);
-    assert!((creek.floor(0.0) - (0.01 * 30.0 + 0.2)).abs() < 1e-12);
+    // The top: the slope's rise, the step's drop and the waterfall's.
+    assert!((creek.floor(0.0) - (0.01 * 30.0 + 0.2 + 0.5)).abs() < 1e-12);
     // A pool scoured below it, half its drop deep at the middle, none upstream of the lip.
     assert!((creek.step_pools(18.0 + 0.6) - 0.1).abs() < 1e-12);
     assert_eq!(creek.step_pools(17.5), 0.0);
+}
+
+#[test]
+fn the_valley_falls_over_a_waterfall_into_a_pool_scoured_at_its_foot() {
+    let creek = creek();
+    // The face: `0.5` of the drop long, from `4 m` to `4.25 m`, the floor falling all of it.
+    assert_eq!(creek.waterfall_foot(), 4.25);
+    assert_eq!(
+        (creek.fallen(3.9), creek.fallen(4.125), creek.fallen(4.3)),
+        (0.0, 0.5, 1.0)
+    );
+    let (brink, foot) = (creek.floor(4.0), creek.floor(4.25));
+    assert!(
+        (brink - foot - (0.5 + 0.01 * 0.25)).abs() < 1e-12,
+        "{brink} {foot}"
+    );
+    // At its middle, the smoothstep's steepest, `1.5` times its mean slope of `2`, and the valley's:
+    // to the central difference's error, `h²·|f‴|/6 = 0.01²·(12·0.5/0.25³)/6 ≈ 0.0064` on a face
+    // this short.
+    assert!((creek.floor_steepness(4.125) - (1.5 * 0.5 / 0.25 + 0.01)).abs() < 0.01);
+    assert!((creek.floor_steepness(10.0) - 0.01).abs() < 1e-6);
+    // The pool: `0.4` of the drop deep, centred `0.375 m` below the foot, `0.75 m` either way.
+    assert!((creek.plunge_pool(4.25 + 0.375) - 0.2).abs() < 1e-12);
+    assert_eq!(creek.plunge_pool(4.25 - 0.4), 0.0);
+    assert_eq!(creek.plunge_pool(4.25 + 0.375 + 0.75), 0.0);
+    // Scoured in the channel, all of it on the centre line, none out on the meadow: against the
+    // same creek without the fall, whose valley is otherwise the same shape.
+    let level = CreekSettings {
+        waterfall_drop_m: 0.0,
+        ..creek.clone()
+    };
+    let shape = |c: &CreekSettings, x: f64, y: f64| c.terrain(x, y) - c.floor(x);
+    let (x, y) = (4.625, creek.centre_line(4.625));
+    assert!((shape(&creek, x, y) - shape(&level, x, y) + 0.2).abs() < 1e-12);
+    assert!((shape(&creek, x, 0.0) - shape(&level, x, 0.0)).abs() < 1e-12);
+    // Bare, dark rock down its face; gravel on the level above it.
+    let face = bed_colour(&creek, 4.125, creek.centre_line(4.125), 0.0);
+    let above = bed_colour(&creek, 2.0, creek.centre_line(2.0), 0.0);
+    assert!(face[0] < 0.2 && above[0] > 0.3, "{face:?} {above:?}");
+    // The water leaves the bed at its top and lands beyond its foot.
+    assert_eq!(
+        creek.brink(),
+        Some(Brink {
+            x_m: 4.0,
+            foot_m: 4.25,
+            drop_m: 0.5
+        })
+    );
+    assert_eq!(creek_setup(&creek).brink, creek.brink());
+    assert_eq!(level.brink(), None);
+    // No drop, no waterfall.
+    assert_eq!((level.fallen(10.0), level.plunge_pool(4.6)), (0.0, 0.0));
+    assert!((creek.floor(0.0) - level.floor(0.0) - 0.5).abs() < 1e-12);
 }
 
 #[test]
@@ -220,6 +276,10 @@ fn the_boulders_are_the_same_every_run_and_lie_in_the_channel_clear_of_the_step(
     for rock in &rocks {
         assert!((2.4..=28.2).contains(&rock.x_m), "{rock:?}");
         assert!((rock.x_m - 18.0).abs() >= 1.05, "on the step: {rock:?}");
+        assert!(
+            !(3.0..5.375).contains(&rock.x_m),
+            "on the waterfall or in its pool: {rock:?}"
+        );
         let half = 0.5 * creek.channel_width(rock.x_m);
         assert!(
             (rock.y_m - creek.centre_line(rock.x_m)).abs() <= BOULDER_REACH * half + 1e-9,
@@ -364,9 +424,10 @@ fn the_creek_is_set_up_to_draw() {
         (setup.tracers, setup.time_scale, setup.camera_speed_m_s),
         (10, 1.0, 4.0)
     );
-    // The camera above the creek, looking down it.
+    // The camera below the waterfall and above it, looking back up at it.
     assert!(setup.eye[2] > setup.target[2]);
-    assert!(setup.target[0] > setup.eye[0]);
+    assert!(setup.eye[0] > creek.waterfall_foot() && setup.target[0] < creek.waterfall_foot());
+    assert!(setup.target[0] > creek.waterfall_x_m);
     // Brown gravel in the channel (redder than green), green grass on the meadow.
     let (i, j) = (50, (creek.centre_line(7.575) / 0.15) as usize);
     let gravel = setup.bed_colours[j * nx + i];

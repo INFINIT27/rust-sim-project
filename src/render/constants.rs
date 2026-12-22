@@ -1569,15 +1569,81 @@ pub const STREAM_BANK_WIDTH_M: f64 = 3.0;
 /// up in eddies.
 pub const STREAM_TRACER_LIFETIME_S: f32 = 90.0;
 
-/// How long a tracer's streak is, as the distance it covers in this many simulated seconds.
+/// How long a tracer's trail is, as the distance it covers in this many simulated seconds at its
+/// present speed.
 ///
-/// **Why this value.** About `0.3 m` at the stream's normal speed and `1.3 m` down the sill's
-/// face. The streak shows the speed without hiding the water.
+/// **Why this value.** About a metre at the stream's and the creek's normal speed (`0.9 m/s`), and
+/// three down the sill's face or the creek's step: long enough to show the path bend round a rock
+/// or a bend, so a trail reads as a curve rather than a stick, and still shows the speed by its
+/// length. Longer, and two and a half thousand of them hide the water.
 ///
-/// **Used by.** [`crate::render::stream::draw_tracers_system`].
+/// **Used by.** [`crate::render::stream::TracerTrails::record`].
 ///
-/// **If you change it.** Only the look changes.
-pub const STREAM_TRACER_STREAK_S: f32 = 0.3;
+/// **If you change it.** Only the look changes, and the drawing's cost with the trails' points.
+pub const STREAM_TRACER_TRAIL_S: f32 = 1.2;
+
+/// How far a tracer travels along its path before its trail takes another point, in metres.
+///
+/// **Why this value.** Three centimetres: under the creek's `5 cm` cells, so a trail follows every
+/// turn the flow can make, and `30` or so points to a metre of trail. A turn of
+/// [`TRAIL_MAX_TURN_RADIANS`] takes a point sooner, as the bodies' trails do. At `1×` the water
+/// moves about `1.5 cm` a frame, so a point every other frame.
+///
+/// **Used by.** [`crate::render::stream::TracerTrails::record`].
+///
+/// **If you change it.** Smaller, and more points to draw; larger, and sharp turns are cut.
+pub const STREAM_TRACER_TRAIL_SPACING_M: f32 = 0.03;
+
+/// The most points a tracer's trail keeps.
+///
+/// **Why this value.** A trail of [`STREAM_TRACER_TRAIL_S`] at the fastest water the scenes have,
+/// about `2.5 m/s`, is `3 m`: `100` points at [`STREAM_TRACER_TRAIL_SPACING_M`]. A cap, so a
+/// tracer that turns in place cannot grow its trail without bound.
+///
+/// **Used by.** [`crate::render::stream::TracerTrails::record`].
+///
+/// **If you change it.** Below about `100`, the fastest trails are cut short.
+pub const STREAM_TRACER_TRAIL_SAMPLES: usize = 128;
+
+/// Where the sun stands over the fluid experiments: the direction towards it, in the view's world
+/// (`+X` down the valley, `+Y` up, `+Z` across towards the solver's `y = 0`), any length.
+///
+/// **Why this value.** High (`60°` above the horizon) and off to the side, a little downstream, so
+/// every surface the scenes hold faces it in part: level water and ground take `86%` of its light,
+/// the creek's waterfall face (`63°`, looking downstream) `62%`, and even a face looking upstream
+/// `16%`. The sun stood upstream before, and the waterfall's face, which looks downstream, got
+/// none of it.
+///
+/// **Used by.** [`crate::render::stream`]'s light.
+///
+/// **If you change it.** A sun upstream leaves the waterfall in shadow; a low one casts long
+/// shadows of the banks over the water.
+pub const STREAM_SUN_TOWARDS: [f32; 3] = [0.3, 1.0, 0.5];
+
+/// The sun's illuminance over the fluid experiments, in lux.
+///
+/// **Why this value.** Daylight, not direct sun: between Bevy's `AMBIENT_DAYLIGHT` (`10 000`) and
+/// `FULL_DAYLIGHT` (`20 000`) in `bevy_pbr` 0.14's `light_consts::lux` (direct sun there is
+/// `100 000`). The value the fluid view has always had; the scenes' colours were judged by eye
+/// under it.
+///
+/// **Used by.** [`crate::render::stream`]'s light.
+///
+/// **If you change it.** The scenes get lighter or darker overall; look at the white water.
+pub const STREAM_SUN_ILLUMINANCE_LUX: f32 = 12_000.0;
+
+/// The ambient light over the fluid experiments, Bevy's `AmbientLight::brightness`.
+///
+/// **Why this value.** Bevy has no light bouncing off the ground, so the ambient light stands in
+/// for it: the shadowed side of a rock or a bank is lit by the bright valley around it, not black.
+/// At `150` the waterfall's shadowed face was dark grey; at `450`, judged by eye, the shadows read as
+/// lit by daylight bounced off gravel and grass, and still show the shapes.
+///
+/// **Used by.** [`crate::render::stream::StreamViewPlugin`].
+///
+/// **If you change it.** Higher, and the shading that shows the shapes fades; lower, and the
+/// shadows darken.
+pub const STREAM_AMBIENT_BRIGHTNESS: f32 = 450.0;
 
 /// The most shallow-water steps the GPU is given in one frame.
 ///
@@ -1631,8 +1697,9 @@ pub const WATER_SURFACE_SINK_M: f32 = 0.05;
 ///
 /// **Why this value.** The solver leaves films a millimetre deep where water ran up a bank and
 /// fell back (measured: some `300` on the CPU's run of a `240 m` river, the creek's forerunner,
-/// after `13 s`; `115` of them on its gorge's walls). Drawn, a film lies on its bed exactly, and the two fight for each pixel: a row of
-/// spikes up the walls at a distance. A centimetre is too thin to see as water anyway.
+/// after `13 s`; `115` of them on its gorge's walls). Drawn, a film lies on its bed exactly, and
+/// the two fight for each pixel: a row of spikes up the walls at a distance. A centimetre is too
+/// thin to see as water anyway.
 ///
 /// **Used by.** [`crate::render::water_surface::surface_point`], and the shader's `FILM`, which must
 /// equal it.
@@ -1640,3 +1707,38 @@ pub const WATER_SURFACE_SINK_M: f32 = 0.05;
 /// **If you change it.** Lower, and the spikes come back; higher, and the shallows at the water's
 /// edge vanish into the bed.
 pub const WATER_SURFACE_FILM_M: f32 = 0.01;
+
+/// How steep the water's surface must be to be drawn as white, aerated water: from where it starts
+/// to whiten to where it is all white, as `1 − cos θ` of the surface's tilt `θ`.
+///
+/// **Why this value.** `0.15` is a tilt of `32°`, `0.4` of `53°`. Water falling down a steep face
+/// draws in air and turns white and opaque; the shallow-water solver knows nothing of air, and the
+/// thin sheet it runs down the waterfall's face (`63°` on average) is too slow, held back by the
+/// bed's friction, for its Froude number alone to whiten it. The water elsewhere, in the pools, on
+/// the riffles and at the jumps, tilts far less than `32°`, so it keeps its Froude colours.
+///
+/// **Used by.** [`crate::render::water_surface::water_colour`], and the shader's `AERATE_FROM` and
+/// `AERATE_TO`, which must equal it.
+///
+/// **If you change it.** Only the look changes.
+pub const WATER_SURFACE_AERATED: (f32, f32) = (0.15, 0.4);
+
+/// How opaque all-white, aerated water is drawn.
+///
+/// **Why this value.** Nearly opaque: a sheet of white water hides the rock it runs down. Slow
+/// water is drawn at `0.88`, so the bed shows through.
+///
+/// **Used by.** [`crate::render::water_surface::water_colour`], and the shader's `AERATED_ALPHA`,
+/// which must equal it.
+///
+/// **If you change it.** Only the look changes.
+pub const WATER_SURFACE_AERATED_ALPHA: f32 = 0.97;
+
+/// The falling sheet's shader, relative to `assets/`: places and lights each parcel of a waterfall.
+///
+/// **Why this value.** Beside the other render shaders.
+///
+/// **Used by.** [`crate::render::water_jet::WaterJet`].
+///
+/// **If you change it.** Move the file with it.
+pub const WATER_JET_SHADER_PATH: &str = "shaders/water_jet.wgsl";

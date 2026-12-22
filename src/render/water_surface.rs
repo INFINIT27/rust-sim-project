@@ -32,7 +32,8 @@ use bevy::render::render_resource::{AsBindGroup, Buffer, ShaderRef};
 use crate::fluid::constants::TWIN_DRY_DEPTH_M;
 use crate::fluid::twin::{Cell4, Params};
 use crate::render::constants::{
-    WATER_SURFACE_FILM_M, WATER_SURFACE_SHADER_PATH, WATER_SURFACE_SINK_M,
+    WATER_SURFACE_AERATED, WATER_SURFACE_AERATED_ALPHA, WATER_SURFACE_FILM_M,
+    WATER_SURFACE_SHADER_PATH, WATER_SURFACE_SINK_M,
 };
 
 pub use grid::SurfaceGrid;
@@ -75,10 +76,14 @@ impl SurfaceGrid {
     }
 }
 
-/// The water's colour at Froude number `froude`: deep blue still, lighter as it quickens, white
-/// foam from critical (`1`) to twice it. Linear RGBA, mostly opaque, so the bed shows faintly
-/// through.
-pub fn water_colour(froude: f32) -> [f32; 4] {
+/// The water's colour at Froude number `froude`, where its surface's normal has the upward part
+/// `upright` (`1` level, `0` vertical): deep blue still, lighter as it quickens, white foam from
+/// critical (`1`) to twice it. Linear RGBA, mostly opaque, so the bed shows faintly through.
+///
+/// Where the surface tilts steeply (from [`WATER_SURFACE_AERATED`]'s first `1 − upright` to its
+/// second) the water is falling, full of air: it whitens, and turns nearly opaque
+/// ([`WATER_SURFACE_AERATED_ALPHA`]), whatever its Froude number.
+pub fn water_colour(froude: f32, upright: f32) -> [f32; 4] {
     let deep = [0.02, 0.12, 0.30];
     let quick = [0.10, 0.38, 0.62];
     let foam = [0.90, 0.95, 1.0];
@@ -88,11 +93,19 @@ pub fn water_colour(froude: f32) -> [f32; 4] {
     } else {
         (quick, foam, (f - 1.0).min(1.0))
     };
-    [
+    let rgb = [
         a[0] + (b[0] - a[0]) * t,
         a[1] + (b[1] - a[1]) * t,
         a[2] + (b[2] - a[2]) * t,
-        0.88,
+    ];
+    let (from, to) = WATER_SURFACE_AERATED;
+    let s = ((1.0 - upright - from) / (to - from)).clamp(0.0, 1.0);
+    let aerated = s * s * (3.0 - 2.0 * s);
+    [
+        rgb[0] + (foam[0] - rgb[0]) * aerated,
+        rgb[1] + (foam[1] - rgb[1]) * aerated,
+        rgb[2] + (foam[2] - rgb[2]) * aerated,
+        0.88 + (WATER_SURFACE_AERATED_ALPHA - 0.88) * aerated,
     ]
 }
 
@@ -202,8 +215,15 @@ pub fn surface_normal(cells: &[Cell4], grid: &SurfaceGrid, i: i32, j: i32) -> [f
     n
 }
 
-/// The surface's colour at cell `(i, j)`: [`water_colour`] of its Froude number, `0` where dry.
-pub fn surface_colour(cells: &[Cell4], grid: &SurfaceGrid, i: i32, j: i32) -> [f32; 4] {
+/// The surface's colour at cell `(i, j)`, whose normal is `normal` ([`surface_normal`]):
+/// [`water_colour`] of its Froude number (`0` where dry) and of the normal's upward part.
+pub fn surface_colour(
+    cells: &[Cell4],
+    grid: &SurfaceGrid,
+    i: i32,
+    j: i32,
+    normal: [f32; 3],
+) -> [f32; 4] {
     let c = cells[(j * grid.nx as i32 + i) as usize];
     let mut froude = 0.0;
     if c[0] > TWIN_DRY_DEPTH_M {
@@ -211,7 +231,7 @@ pub fn surface_colour(cells: &[Cell4], grid: &SurfaceGrid, i: i32, j: i32) -> [f
         let v = c[2] / c[0];
         froude = (u * u + v * v).sqrt() / (grid.gravity * c[0]).sqrt();
     }
-    water_colour(froude)
+    water_colour(froude, normal[1])
 }
 
 /// The water's material: Bevy's [`StandardMaterial`] for the light, with the surface shader

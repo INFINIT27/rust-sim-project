@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="physics-sandbox logo">
+  <title>physics-sandbox</title>
+  <defs>
+    <clipPath id="disc">
+      <circle cx="64" cy="64" r="62"/>
+    </clipPath>
+  </defs>
+  <!-- The ground: a black disc, so the logo reads on light and dark backgrounds alike. -->
+  <circle cx="64" cy="64" r="62" fill="#000"/>
+  <g clip-path="url(#disc)" fill="none" stroke="#fff" stroke-linecap="round">
+    <!-- Gravity: a tilted orbit round a body, with a moon on it. -->
+    <ellipse cx="64" cy="56" rx="44" ry="15" transform="rotate(-20 64 56)" stroke-width="4"/>
+    <circle cx="64" cy="56" r="13" fill="#fff" stroke="#000" stroke-width="5"/>
+    <circle cx="104.7" cy="47.1" r="6" fill="#fff" stroke="#000" stroke-width="3"/>
+    <!-- Water: a wave across the lower part. -->
+    <path d="M 6 98 Q 22 88 38 98 T 70 98 T 102 98 T 134 98" stroke-width="4"/>
+  </g>
+</svg>

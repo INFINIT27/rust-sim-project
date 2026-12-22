@@ -8,13 +8,18 @@
 > [`src/render/`](../src/render/README.md). The floor-eclipse switch is in
 > [`src/performance/`](../src/performance/README.md).
 
-Bevy resolves `ShaderRef::Path` against this directory, and it holds two files:
+Bevy resolves `ShaderRef::Path` against this directory. It holds the shaders below, and
+`logo.svg`, the project's logo (a body with a moon on its orbit, above a wave: gravity and water),
+which the root `README.md` shows. The app does not load it: `src/icon.rs` draws the same shapes
+in pixels for the window's icon, and `tst/icon_tests.rs` holds that drawing to this file's numbers.
 
 | File | Job |
 | --- | --- |
 | `shaders/eclipse.wgsl` | The fragment shader that draws eclipse shadows. Mirrors `star_visible_fraction` in [`src/render/eclipse.rs`](../src/render/eclipse.rs). |
 | `shaders/wormhole.wgsl` | The fragment shader that ray-marches the wormhole: each pixel's light followed back to the near or the far sky. Mirrors [`src/render/wormhole_ray.rs`](../src/render/wormhole_ray.rs); its stars are the same text as `black_hole.wgsl`'s (both checked by tests). |
 | `shaders/black_hole.wgsl` | The fragment shader that ray-marches the black hole: each pixel's light followed backwards along its exact Kerr path to the disc, the shadow, or the sky. A transcription of [`src/render/kerr_ray.rs`](../src/render/kerr_ray.rs), where the physics is tested; `black_hole_view_tests::the_shader_mirrors_its_twin` checks this file's text for the twin's functions and thresholds. Drawn on a sphere by [`src/render/black_hole_view.rs`](../src/render/black_hole_view.rs). While the outline is on (`O`) it also outlines the event horizon, where its mirror of `horizon_measure` is zero. |
+| `shaders/water_jet.wgsl` | The shaders that draw a waterfall's falling sheet: the surface through the solver's parcels, read from their buffer, whitening in streaks as it falls. Used by [`src/render/water_jet.rs`](../src/render/water_jet.rs); `water_jet_tests` holds its buffers to the solver's. |
+| `shaders/water_surface.wgsl` | The vertex shader that places the fluid experiments' water: each vertex moved to its cell's water surface, read from the solver's cells buffer, and coloured by its Froude number, white past critical and white and nearly opaque where the surface tilts past `32°` to `53°`, as water falling down the creek's waterfall is. Mirrors its twin in [`src/render/water_surface.rs`](../src/render/water_surface.rs); `water_surface_tests::the_shader_mirrors_its_twin` checks its text. |
 | `shaders/binary_black_hole.wgsl` | The fragment shader that ray-marches two black holes: each pixel's light followed backwards through their superposed Kerr–Schild metric into either hole or out to the sky through the circumbinary disc's gas texture (stars, or a test pattern on the sky and disc with `V`). A transcription of [`src/render/binary_ray.rs`](../src/render/binary_ray.rs); `binary_view_tests::the_shader_mirrors_its_twin` checks its text. Drawn on a sphere by [`src/render/binary_view.rs`](../src/render/binary_view.rs). |
 
 ## Why there is a shader at all

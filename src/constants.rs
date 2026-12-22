@@ -180,6 +180,18 @@ pub const TWO_BODY_TIME_SCALE: f32 = 5.0e6;
 /// **If you change it.** Cosmetic. No test asserts it.
 pub const WINDOW_TITLE: &str = "physics-sandbox";
 
+/// The window icon's side, in pixels: the logo drawn at this size for the taskbar and title bar.
+///
+/// **Why this value.** Windows draws a taskbar button's icon a few dozen pixels across, more on a
+/// high-DPI display, scaling the one it is given down to it. `128` leaves room for the largest,
+/// and drawing it (`16` samples a pixel) takes `3.6 ms` once, at the first frame (measured, release
+/// build, Ryzen 7 7800X3D).
+///
+/// **Used by.** [`crate::icon::set_window_icon_system`].
+///
+/// **If you change it.** Smaller, and a large taskbar blurs it; larger costs only memory.
+pub const WINDOW_ICON_PX: u32 = 128;
+
 /// How the primary window is displayed: **full-screen, borderless**.
 ///
 /// **Why this value.** The app is something you look *through* rather than at — a free-fly

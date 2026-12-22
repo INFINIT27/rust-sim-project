@@ -7,6 +7,7 @@
 //! the `gpu-tests` feature (the default); see `tst/README.md`. The app itself falls back to the CPU.
 
 use super::*;
+use crate::fluid::jet::{fall_time, launch_speed, Brink, ParcelState};
 use crate::fluid::shallow_water::{Boundaries, Boundary, Physics, ShallowWater};
 use crate::fluid::twin::{ShallowWaterTwin, Tracer};
 use crate::projects::fluids::constants::STREAM_ROCKS;
@@ -295,4 +296,228 @@ fn the_gpus_tracers_and_figures_are_the_twins() {
         (gpu.outflow - twin.outflow).abs() < 1e-6,
         "{gpu:?} {twin:?}"
     );
+}
+
+/// Gravity in the falling sheet's tests, `m/s²`.
+const JET_G: f64 = 9.81;
+
+/// A straight, frictionless flume `16 × 0.8 m` at `0.1 m`: a level shelf `1 m` up, running `q` per
+/// unit width into the grid over its west side, to a brink at `8 m`; below it a level floor with
+/// `pool` metres of water, its east side `east`.
+fn flume(q: f64, pool: f64, east: Boundary) -> (ShallowWater, Brink) {
+    let west = if q > 0.0 {
+        Boundary::Inflow {
+            discharge: q,
+            depth: None,
+            span: None,
+        }
+    } else {
+        Boundary::Wall
+    };
+    let mut water = ShallowWater::new(
+        160,
+        8,
+        0.1,
+        0.1,
+        Physics {
+            gravity: JET_G,
+            manning: 0.0,
+        },
+        Boundaries {
+            west,
+            east,
+            ..Boundaries::CLOSED
+        },
+    );
+    for j in 0..8 {
+        for i in 0..160 {
+            if i < 80 {
+                water.set_bed(i, j, 1.0);
+                water.set_water(i, j, 0.25, (q, 0.0));
+            } else {
+                water.set_water(i, j, pool, (0.0, 0.0));
+            }
+        }
+    }
+    let brink = Brink {
+        x_m: 8.0,
+        foot_m: 8.0,
+        drop_m: 1.0,
+    };
+    (water, brink)
+}
+
+fn with_brink(water: &ShallowWater, brink: &Brink, tracers: &[Tracer]) -> GpuShallowWater {
+    let twin = ShallowWaterTwin::of(water);
+    let jet = JetParams::of(brink, &twin.params);
+    GpuShallowWater::with_jet(device(), twin.params, &twin.cells, twin.time, tracers, jet)
+}
+
+/// Run `gpu` for `seconds`, in advances of `0.5 s`.
+fn run(gpu: &mut GpuShallowWater, seconds: f64) {
+    let until = gpu.time() + seconds;
+    while gpu.time() < until - 1e-4 {
+        gpu.advance((until - gpu.time()).min(0.5) as f32, 1000);
+    }
+}
+
+/// The water on the grid and that in the air or gathering at the brink, `m³`.
+fn volumes(gpu: &mut GpuShallowWater) -> (f64, f64) {
+    let area = f64::from(gpu.params().dx) * f64::from(gpu.params().dy);
+    let cells: f64 = gpu.read_cells().iter().map(|c| f64::from(c[0])).sum();
+    let air: f64 = gpu
+        .read_parcels()
+        .iter()
+        .filter(|p| p.state != ParcelState::Empty)
+        .map(|p| f64::from(p.volume))
+        .sum();
+    (cells * area, air)
+}
+
+#[test]
+fn the_falling_sheet_neither_makes_nor_loses_water() {
+    // A closed flume: the shelf empties over the brink into the pool, which cannot fill to it.
+    let (water, brink) = flume(0.0, 0.2, Boundary::Wall);
+    let mut gpu = with_brink(&water, &brink, &[]);
+    let start = water.volume();
+    let mut most_in_the_air: f64 = 0.0;
+    for _ in 0..40 {
+        run(&mut gpu, 0.5);
+        let (grid, air) = volumes(&mut gpu);
+        most_in_the_air = most_in_the_air.max(air);
+        assert!(
+            ((grid + air) / start - 1.0).abs() < 1e-5,
+            "{grid} + {air} of {start}"
+        );
+    }
+    assert!(most_in_the_air > 0.01, "nothing fell: {most_in_the_air}");
+    // Most of the shelf's water is in the pool by then.
+    let cells = gpu.read_cells();
+    let shelf: f32 = (0..80).map(|i| cells[i][0]).sum::<f32>() / 80.0;
+    assert!(shelf < 0.1, "{shelf} m still on the shelf");
+}
+
+#[test]
+fn the_sheet_leaves_at_three_halves_of_critical_speed_and_falls_a_parabola() {
+    // Steady, subcritical flow to a free overfall turns critical at the brink, so the sheet's speed
+    // is known, `launch_speed`, and so is everywhere it goes.
+    let q = 0.3;
+    let (water, brink) = flume(q, 0.2, Boundary::Depth { depth: 0.35 });
+    let mut gpu = with_brink(&water, &brink, &[]);
+    run(&mut gpu, 90.0);
+    let expected = launch_speed(q, JET_G);
+    let flying: Vec<Parcel> = gpu
+        .read_parcels()
+        .into_iter()
+        .filter(|p| p.state == ParcelState::Flying)
+        .collect();
+    assert!(flying.len() > 100, "only {} parcels", flying.len());
+    let thickness = q / expected;
+    for p in &flying {
+        let [u, v, w] = p.velocity.map(f64::from);
+        let [x, _, z] = p.at.map(f64::from);
+        assert!((u / expected - 1.0).abs() < 0.03, "{u} against {expected}");
+        assert!(v.abs() < 1e-3);
+        // Its time in the air, from the speed it has gained: along at `u`, down `g t²/2` from the
+        // middle of the sheet over the brink.
+        let t = -w / JET_G;
+        assert!((x - (8.0 + u * t)).abs() < 2e-3, "{p:?}");
+        let launched = z + 0.5 * JET_G * t * t - 1.0;
+        assert!(
+            (launched - 0.5 * thickness).abs() < 3e-3,
+            "launched {launched} m over the brink: {p:?}"
+        );
+    }
+    // What is in the air is the flow times the time it takes to fall, from the middle of the sheet
+    // to the pool's surface; and as much goes over as comes in.
+    let cells = gpu.read_cells();
+    let landing = (8.0 + expected * fall_time(0.8, JET_G)) / 0.1;
+    let pool = f64::from(cells[4 * 160 + landing as usize][0]);
+    let air = volumes(&mut gpu).1;
+    let fall = fall_time(1.0 + 0.5 * thickness - pool, JET_G);
+    let in_the_air = q * 0.8 * fall;
+    assert!((air / in_the_air - 1.0).abs() < 0.06, "{air} {in_the_air}");
+    assert!((f64::from(gpu.stats().outflow) / (q * 0.8) - 1.0).abs() < 0.03);
+}
+
+#[test]
+fn a_parcel_gives_the_water_it_lands_in_its_volume_and_momentum() {
+    // One parcel put over a still pool, landing far from the walls: before the ripple reaches them,
+    // the pool has gained its water and its horizontal momentum, and nothing else has moved it.
+    let (mut water, brink) = flume(0.0, 0.5, Boundary::Wall);
+    for j in 0..8 {
+        for i in 0..80 {
+            water.set_water(i, j, 0.0, (0.0, 0.0));
+        }
+    }
+    let mut gpu = with_brink(&water, &brink, &[]);
+    let before = volumes(&mut gpu).0;
+    let mut parcels = gpu.read_parcels();
+    parcels[JET_PARCEL] = Parcel {
+        at: [11.0, 0.42, 0.7],
+        volume: 0.002,
+        velocity: [2.0, 0.5, 0.0],
+        state: ParcelState::Flying,
+    };
+    gpu.write_parcels(&parcels);
+    // It falls `0.2 m` in `0.202 s`, `0.4 m` downstream.
+    run(&mut gpu, 0.25);
+    assert!(gpu
+        .read_parcels()
+        .iter()
+        .all(|p| p.state != ParcelState::Flying));
+    let cells = gpu.read_cells();
+    let gained = volumes(&mut gpu).0 - before;
+    assert!((gained / 0.002 - 1.0).abs() < 1e-2, "{gained} m³");
+    let along: f64 = cells.iter().map(|c| f64::from(c[1])).sum::<f64>() * 0.01;
+    assert!((along / (0.002 * 2.0) - 1.0).abs() < 1e-2, "{along} m⁴/s");
+    let moved = (80..160).max_by(|&a, &b| {
+        let q = |i: usize| cells[4 * 160 + i][1].abs();
+        q(a).total_cmp(&q(b))
+    });
+    assert!((112..=116).contains(&moved.unwrap()), "landed at {moved:?}");
+}
+
+/// A parcel in the fifth row, its turn at the brink half a round away.
+const JET_PARCEL: usize = 4 * 128 + 64;
+
+#[test]
+fn a_fall_drowned_to_its_brink_is_the_grids_again() {
+    // The pool over the brink: nothing falls through the air, and the GPU with a brink is the twin
+    // without one.
+    let (mut water, brink) = flume(0.0, 1.3, Boundary::Wall);
+    for j in 0..8 {
+        for i in 0..80 {
+            water.set_water(i, j, 0.4, (0.05, 0.0));
+        }
+    }
+    let mut gpu = with_brink(&water, &brink, &[]);
+    let mut twin = ShallowWaterTwin::of(&water);
+    gpu.advance(10.0, 30);
+    twin.advance(10.0, 30);
+    assert!(gpu.read_parcels().iter().all(|p| p.volume == 0.0));
+    let (depth, discharge) = difference(&gpu.read_cells(), &twin.cells);
+    assert!(depth < 2e-6 && discharge < 4e-6, "{depth} {discharge}");
+}
+
+#[test]
+fn a_tracer_rides_the_sheet_down_to_the_pool() {
+    let q = 0.3;
+    let (water, brink) = flume(q, 0.35, Boundary::Depth { depth: 0.35 });
+    let mut gpu = with_brink(&water, &brink, &[Tracer::new([7.5, 0.4], 0.0)]);
+    let (mut fell, mut landed_at) = (0, None);
+    for _ in 0..200 {
+        gpu.advance(0.01, 100);
+        let tracer = gpu.tracers()[0];
+        assert!(tracer.alive, "{tracer:?}");
+        if tracer.falling < 0.0 {
+            fell += 1;
+            assert!(tracer.at[0] >= 8.0 && tracer.surface > 0.3, "{tracer:?}");
+        } else if fell > 0 && landed_at.is_none() {
+            landed_at = Some(tracer.at[0]);
+        }
+    }
+    // About `0.4 s` in the air, and down a good way beyond the brink.
+    assert!((30..60).contains(&fell), "{fell} hundredths in the air");
+    assert!(landed_at.unwrap() > 8.4, "{landed_at:?}");
 }

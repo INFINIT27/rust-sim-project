@@ -64,14 +64,20 @@ fn the_shader_mirrors_its_twin() {
     assert_eq!(constant(&source, "SINK"), WATER_SURFACE_SINK_M);
     assert_eq!(constant(&source, "FILM"), WATER_SURFACE_FILM_M);
     assert_eq!(constant(&source, "NO_LEVEL"), 1e30);
-    assert_eq!(constant(&source, "ALPHA"), water_colour(0.0)[3]);
+    assert_eq!(constant(&source, "ALPHA"), water_colour(0.0, 1.0)[3]);
+    assert_eq!(constant(&source, "AERATE_FROM"), WATER_SURFACE_AERATED.0);
+    assert_eq!(constant(&source, "AERATE_TO"), WATER_SURFACE_AERATED.1);
+    assert_eq!(
+        constant(&source, "AERATED_ALPHA"),
+        WATER_SURFACE_AERATED_ALPHA
+    );
     // The colours, by the ends of their ramp.
     assert!(source.contains("const DEEP: vec3<f32> = vec3<f32>(0.02, 0.12, 0.30);"));
     assert!(source.contains("const QUICK: vec3<f32> = vec3<f32>(0.10, 0.38, 0.62);"));
     assert!(source.contains("const FOAM: vec3<f32> = vec3<f32>(0.90, 0.95, 1.0);"));
-    assert_eq!(water_colour(0.0)[..3], [0.02, 0.12, 0.30]);
-    assert_eq!(water_colour(1.0)[..3], [0.10, 0.38, 0.62]);
-    assert_eq!(water_colour(2.0)[..3], [0.90, 0.95, 1.0]);
+    assert_eq!(water_colour(0.0, 1.0)[..3], [0.02, 0.12, 0.30]);
+    assert_eq!(water_colour(1.0, 1.0)[..3], [0.10, 0.38, 0.62]);
+    assert_eq!(water_colour(2.0, 1.0)[..3], [0.90, 0.95, 1.0]);
     // The uniform, field for field, and the bindings the material gives it.
     let start = source.find("struct SurfaceGrid {").unwrap();
     let fields: Vec<&str> = source[start..]
@@ -94,6 +100,10 @@ fn the_shader_mirrors_its_twin() {
     assert!(function(&source, "world").contains("vec3<f32>(x - 0.5 * length, z, 0.5 * width - y)"));
     let normal = function(&source, "surface_normal");
     assert!(normal.contains("var n = cross(along, across);"));
+    assert!(function(&source, "water_colour")
+        .contains("let aerated = smoothstep(AERATE_FROM, AERATE_TO, 1.0 - upright);"));
+    assert!(function(&source, "surface_colour").contains("return water_colour(froude, normal.y);"));
+    assert!(function(&source, "vertex").contains("out.color = surface_colour(i, j, normal);"));
 }
 
 #[test]
@@ -164,22 +174,32 @@ fn the_colour_is_by_the_froude_number_and_dry_cells_are_still() {
     // `0.4 m` deep at `u = 0.5 / 0.4` m/s; and a dry cell with stray momentum.
     let cells = [[0.4, 0.5, 0.0, 0.0], [0.0, 3.0, 0.0, 0.0]];
     let froude = 1.25 / (9.81f32 * 0.4).sqrt();
-    assert_eq!(surface_colour(&cells, &grid, 0, 0), water_colour(froude));
-    assert_eq!(surface_colour(&cells, &grid, 1, 0), water_colour(0.0));
+    assert_eq!(
+        surface_colour(&cells, &grid, 0, 0, [0.0, 1.0, 0.0]),
+        water_colour(froude, 1.0)
+    );
+    assert_eq!(
+        surface_colour(&cells, &grid, 1, 0, [0.0, 1.0, 0.0]),
+        water_colour(0.0, 1.0)
+    );
 }
 
 #[test]
 fn the_waters_colour_turns_to_foam_past_critical() {
-    let slow = water_colour(0.2);
-    let critical = water_colour(1.0);
-    let fast = water_colour(2.5);
+    let slow = water_colour(0.2, 1.0);
+    let critical = water_colour(1.0, 1.0);
+    let fast = water_colour(2.5, 1.0);
     assert!(slow[2] > slow[0], "slow water is blue");
     assert!(
         critical[0] > slow[0] && fast[0] > critical[0],
         "lighter as it quickens"
     );
     assert!(fast[0] > 0.85 && fast[1] > 0.9, "white foam");
-    assert_eq!(water_colour(2.0), water_colour(5.0), "it saturates");
+    assert_eq!(
+        water_colour(2.0, 1.0),
+        water_colour(5.0, 1.0),
+        "it saturates"
+    );
     assert!(
         [slow, critical, fast].iter().all(|c| c[3] < 1.0),
         "see-through"
@@ -216,4 +236,26 @@ fn a_dry_bank_beside_deep_water_takes_the_waters_level() {
         surface_point(&low, &narrow, 1, 0)[1],
         0.2 - WATER_SURFACE_SINK_M
     );
+}
+
+#[test]
+fn steep_water_is_drawn_white_and_nearly_opaque_as_falling_water_is() {
+    let tilt = |degrees: f32| degrees.to_radians().cos();
+    for froude in [0.0, 0.5, 1.5] {
+        // Level or gently tilted water keeps its Froude colour.
+        assert_eq!(water_colour(froude, tilt(0.0)), water_colour(froude, 1.0));
+        assert_eq!(water_colour(froude, tilt(30.0)), water_colour(froude, 1.0));
+        // Past `53°`, `1 − cos θ = 0.4`, it is all white foam and nearly opaque.
+        let falling = water_colour(froude, tilt(60.0));
+        assert_eq!(falling[..3], [0.90, 0.95, 1.0], "at Froude {froude}");
+        assert_eq!(falling[3], WATER_SURFACE_AERATED_ALPHA);
+    }
+    // Between, it whitens smoothly with the tilt.
+    let blue = water_colour(0.0, 1.0);
+    let half = water_colour(
+        0.0,
+        1.0 - 0.5 * (WATER_SURFACE_AERATED.0 + WATER_SURFACE_AERATED.1),
+    );
+    assert!(half[0] > blue[0] && half[0] < 0.9, "{half:?}");
+    assert!(half[3] > blue[3] && half[3] < WATER_SURFACE_AERATED_ALPHA);
 }

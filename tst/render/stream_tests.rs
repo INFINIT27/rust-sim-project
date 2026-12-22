@@ -48,6 +48,8 @@ fn creek() -> CreekSettings {
         bar_height_m: 0.2,
         pebble_relief_m: 0.01,
         pebble_size_m: 1.0,
+        waterfall_x_m: 10.0,
+        waterfall_drop_m: 0.4,
         steps: vec![Step {
             x_m: 20.0,
             drop_m: 0.3,
@@ -91,6 +93,7 @@ fn setup_of(water: ShallowWater, tracers: usize) -> FluidSetup {
     let width = ny as f64 * water.cell().1;
     FluidSetup {
         water,
+        brink: None,
         bed_colours: vec![[0.5, 0.5, 0.5, 1.0]; nx * ny],
         banks: true,
         inlet: (0.0, width),
@@ -371,4 +374,90 @@ fn the_plugin_builds_the_creek_and_runs_it() {
         .query::<&crate::input::camera::FreeFlyController>()
         .single(app.world());
     assert_eq!(camera.move_speed, 8.0, "the creek's camera speed");
+}
+
+/// A tracer at `at` moving at `velocity`, `age` seconds old, on water whose surface is at `0`.
+fn moving(at: [f32; 2], velocity: [f32; 2], age: f32) -> Tracer {
+    Tracer {
+        velocity,
+        ..Tracer::new(at, age)
+    }
+}
+
+#[test]
+fn a_tracers_trail_bends_with_its_path_and_fades_behind_it() {
+    // A tracer going round a circle of `2 m` at `1 m/s`, recorded every `0.01 s` for a second
+    // and a half, on a `20 × 10 m` grid.
+    let (radius, speed) = (2.0_f32, 1.0_f32);
+    let mut trails = TracerTrails::default();
+    for frame in 0..=150 {
+        let time = 0.01 * frame as f32;
+        let angle = speed * time / radius;
+        let tracer = moving(
+            [10.0 + radius * angle.cos(), 5.0 + radius * angle.sin()],
+            [-speed * angle.sin(), speed * angle.cos()],
+            time,
+        );
+        trails.record(&[tracer], (20.0, 10.0));
+    }
+    assert_eq!(trails.len(), 1);
+    let path = trails.path(0).expect("a trail");
+    // Its length is what the tracer covers in the trail's time at its speed.
+    let expected = STREAM_TRACER_TRAIL_S * speed;
+    assert!(
+        (path.length_units() - expected).abs() < 1e-3,
+        "{}",
+        path.length_units()
+    );
+    // It is a curve: every point on the circle, `3 cm` above the surface, and it turns.
+    let segments = path.segments(TRACER_HEAD_ALPHA, 0.0);
+    assert!(segments.len() >= 30, "{} segments", segments.len());
+    let centre = world_point(10.0, 5.0, 0.0, 20.0, 10.0);
+    for s in &segments {
+        let off = s.from - centre;
+        assert!((off.y - TRACER_LIFT_M as f32).abs() < 1e-5);
+        assert!((off.x.hypot(off.z) - radius).abs() < 1e-3, "{off:?}");
+    }
+    let (first, last) = (segments[0], segments[segments.len() - 1]);
+    let turned = (first.from - first.to).angle_between(last.from - last.to);
+    assert!((turned - expected / radius).abs() < 0.1, "turned {turned}");
+    // Bright at the tracer, gone at the far end.
+    assert_eq!(first.from_alpha, TRACER_HEAD_ALPHA);
+    assert!(last.to_alpha.abs() < 1e-5);
+}
+
+#[test]
+fn a_renewed_or_stranded_tracer_starts_a_new_trail() {
+    let mut trails = TracerTrails::default();
+    let extent = (20.0, 10.0);
+    for frame in 0..50 {
+        let time = 0.02 * frame as f32;
+        trails.record(&[moving([2.0 + time, 5.0], [1.0, 0.0], time)], extent);
+    }
+    assert!(trails.path(0).unwrap().length_units() > 0.9);
+    // Renewed at the inlet: younger than it was, somewhere else. No line back to where it was.
+    trails.record(&[moving([0.1, 5.0], [1.0, 0.0], 0.0)], extent);
+    assert!(trails.path(0).unwrap().is_empty());
+    trails.record(&[moving([0.12, 5.0], [1.0, 0.0], 0.02)], extent);
+    assert!(trails.path(0).unwrap().length_units() < 0.03);
+    // Aground: no trail at all until it is renewed.
+    let aground = Tracer {
+        alive: false,
+        ..moving([0.14, 5.0], [0.0, 0.0], 0.04)
+    };
+    trails.record(&[aground], extent);
+    assert!(trails.path(0).unwrap().is_empty());
+    // Fewer tracers, fewer trails.
+    trails.record(&[], extent);
+    assert!(trails.is_empty());
+}
+
+#[test]
+fn the_plugin_keeps_a_trail_for_each_tracer() {
+    let mut app = app(FluidExperimentId::Stream);
+    for _ in 0..5 {
+        app.update();
+    }
+    let trails = app.world().resource::<TracerTrails>();
+    assert_eq!(trails.len(), 50);
 }

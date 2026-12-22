@@ -35,6 +35,11 @@ narrows_to_m = 84.0
 narrows_width_m = 3.0
 narrows_bank_height_m = 1.0
 
+# The waterfall: where its brink stands down the valley, and how far it drops (0 for none). Its
+# face is a cliff across the valley, with a plunge pool scoured below.
+waterfall_x_m = 45.0
+waterfall_drop_m = 1.5
+
 # The boulders: how many lie in the channel, and the seed that places them and the pebbles (the
 # same seed, the same creek).
 boulders = 80

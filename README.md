@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" alt="physics-sandbox logo: a body with a moon on its orbit, above a wave" width="128"></p>
+
 # physics-sandbox
 
 A desktop 3D physics sandbox in Rust and [Bevy](https://bevyengine.org/). It runs a set of

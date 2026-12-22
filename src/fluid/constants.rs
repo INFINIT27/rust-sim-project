@@ -56,3 +56,26 @@ pub const TWIN_DRY_DEPTH_M: f32 = 1.0e-6;
 /// **If you change it.** Change the shader with it. Lower, and the edges' films show in the panel;
 /// higher, and real shallow water over a riffle goes uncounted.
 pub const TWIN_FIGURE_DEPTH_M: f32 = 0.01;
+
+/// How many parcels a row of a waterfall's falling sheet has, launched from its brink in turn.
+///
+/// **Why this value.** They are launched over `1.5` times the fall, one every `6.5 ms` for the
+/// creek's `1.5 m`: about its solver's step, so the sheet is launched as finely as it is stepped.
+/// `46,080` parcels on the creek's `360` rows, `1.5 MB`.
+///
+/// **Used by.** [`crate::fluid::jet::JetParams::of`].
+///
+/// **If you change it.** Fewer, larger parcels land harder in their cells and draw a coarser sheet;
+/// with many more, the launches are limited by the step and the rest wait unused.
+pub const JET_SLOTS: u32 = 128;
+
+/// The fixed-point scale of what lands in a cell: `1` metre (or `m²/s`) is this many units of an
+/// `i32`.
+///
+/// **Why this value.** `2²⁴`: a landing is rounded to `3e-8 m`, about `f32`'s own round-off on a
+/// metre of water, and up to `128 m` can land in one cell in one step.
+///
+/// **Used by.** The shader's `LANDED_SCALE`, which must equal it: WGSL's atomics are integers only.
+///
+/// **If you change it.** Higher risks overflow, lower loses water.
+pub const JET_LANDED_SCALE: f32 = 16_777_216.0;

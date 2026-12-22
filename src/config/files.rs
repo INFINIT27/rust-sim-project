@@ -758,6 +758,10 @@ pub struct CreekFile {
     pub tracers: usize,
     /// The camera's speed, in metres per second.
     pub camera_speed_m_s: f32,
+    /// Where the waterfall's brink stands, in metres down the valley.
+    pub waterfall_x_m: f64,
+    /// How far the waterfall drops, in metres, `0` (none) to `10`.
+    pub waterfall_drop_m: f64,
     /// The steps in the bed.
     pub steps: Vec<StepFile>,
 }
@@ -796,6 +800,8 @@ impl CreekFile {
             time_scale: settings.time_scale,
             tracers: settings.tracers,
             camera_speed_m_s: settings.camera_speed_m_s,
+            waterfall_x_m: settings.waterfall_x_m,
+            waterfall_drop_m: settings.waterfall_drop_m,
             steps: settings
                 .steps
                 .iter()
@@ -856,6 +862,8 @@ impl CreekFile {
                 self.narrows_to_m,
                 (self.narrows_from_m, self.length_m),
             ),
+            ("waterfall_x_m", self.waterfall_x_m, (0.0, self.length_m)),
+            ("waterfall_drop_m", self.waterfall_drop_m, (0.0, 10.0)),
         ] {
             if !(low..=high).contains(&value) {
                 return Err(format!("`{key}` must be from {low} to {high}, got {value}"));
@@ -928,6 +936,8 @@ impl CreekFile {
             bar_height_m: self.bar_height_m,
             pebble_relief_m: self.pebble_relief_m,
             pebble_size_m: self.pebble_size_m,
+            waterfall_x_m: self.waterfall_x_m,
+            waterfall_drop_m: self.waterfall_drop_m,
             steps,
             narrows_from_m: self.narrows_from_m,
             narrows_to_m: self.narrows_to_m,

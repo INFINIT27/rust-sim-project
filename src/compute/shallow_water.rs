@@ -20,6 +20,13 @@
 //! ends each advance in the buffer it started in, the one the renderer binds.
 //! [`GpuShallowWater::read_cells`] copies the cells back, waiting, for tests and tools.
 //!
+//! # A waterfall's falling sheet
+//!
+//! A grid with a brink ([`GpuShallowWater::with_jet`]) has a third dispatch a step, for the parcels
+//! the water falls as ([`crate::fluid::jet`]). They stay on the GPU too, where the renderer draws
+//! them ([`GpuShallowWater::parcel_buffer`]). The panel's figures count the water on the grid, not
+//! that in the air.
+//!
 //! # Agreement with the twin
 //!
 //! The kernels are the twin's functions, in the same order of operations, and
@@ -32,22 +39,30 @@ use bevy::render::render_resource::Buffer;
 use crate::compute::constants::SHALLOW_WATER_WORKGROUP;
 use crate::compute::device::GpuDevice;
 use crate::compute::particles::{map_async, MapState, Mapping};
+use crate::fluid::jet::{JetParams, Parcel};
 use crate::fluid::twin::{combine, Advanced, Cell4, Params, Stats, Tracer};
 
 /// The kernels' source.
 pub const SHALLOW_WATER_SHADER: &str = include_str!("shallow_water.wgsl");
 
 /// The uniform's size: `Params` in the shader.
-const PARAMS_BYTES: u64 = 112;
+const PARAMS_BYTES: u64 = 128;
 /// The control block's size: `Control` in the shader.
 const CONTROL_BYTES: u64 = 32;
+/// The part of the control block an advance starts afresh: the rest is the falling sheet's clock,
+/// which runs on from one advance to the next.
+const CONTROL_FRESH_BYTES: usize = 20;
 /// A tracer's size: `Tracer` in the shader.
 const TRACER_BYTES: u64 = 32;
+/// A parcel's size: `Parcel` in the shader.
+const PARCEL_BYTES: u64 = 32;
+/// What has landed in a cell: three `i32`s.
+const LANDED_BYTES: u64 = 12;
 /// A workgroup's share of the figures: a `vec4<f32>`.
 const STATS_BYTES: u64 = 16;
 
 /// The shader's `Params`, as bytes.
-fn params_bytes(params: &Params, groups: u32, tracers: u32) -> Vec<u8> {
+fn params_bytes(params: &Params, jet: &JetParams, groups: u32, tracers: u32) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(PARAMS_BYTES as usize);
     for word in [params.nx, params.ny] {
         bytes.extend_from_slice(&word.to_le_bytes());
@@ -70,6 +85,10 @@ fn params_bytes(params: &Params, groups: u32, tracers: u32) -> Vec<u8> {
     for value in vectors {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
+    for word in [jet.brink, jet.foot, jet.slots] {
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    bytes.extend_from_slice(&jet.interval.to_le_bytes());
     debug_assert_eq!(bytes.len() as u64, PARAMS_BYTES);
     bytes
 }
@@ -131,6 +150,11 @@ pub struct GpuShallowWater {
     plan: wgpu::ComputePipeline,
     update: wgpu::ComputePipeline,
     stats_pass: wgpu::ComputePipeline,
+    fly: wgpu::ComputePipeline,
+    /// The falling sheet's parcels: how many (`0` without a brink), and the workgroups they take.
+    parcel_count: u32,
+    parcel_groups: u32,
+    parcels: Buffer,
     /// The two cell buffers, each the other's input in turn. The water is in the first between
     /// advances.
     cells: [Buffer; 2],
@@ -152,6 +176,7 @@ pub struct GpuShallowWater {
     time: f64,
     _params: wgpu::Buffer,
     _partial: wgpu::Buffer,
+    _landed: wgpu::Buffer,
 }
 
 impl GpuShallowWater {
@@ -168,6 +193,23 @@ impl GpuShallowWater {
         cells: &[Cell4],
         time: f64,
         tracers: &[Tracer],
+    ) -> Self {
+        Self::with_jet(gpu, params, cells, time, tracers, JetParams::NONE)
+    }
+
+    /// [`new`](Self::new) on a grid whose water falls from a brink through the air
+    /// ([`crate::fluid::jet`]).
+    ///
+    /// # Panics
+    ///
+    /// As `new`.
+    pub fn with_jet(
+        gpu: GpuDevice,
+        params: Params,
+        cells: &[Cell4],
+        time: f64,
+        tracers: &[Tracer],
+        jet: JetParams,
     ) -> Self {
         assert_eq!(cells.len(), params.count());
         assert!(
@@ -205,6 +247,8 @@ impl GpuShallowWater {
                 entry(4, storage),
                 entry(5, storage),
                 entry(6, storage),
+                entry(7, storage),
+                entry(8, storage),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -212,13 +256,21 @@ impl GpuShallowWater {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
+        // The shader's `JET`: the sheet is compiled in only where there is a brink.
+        let constants = std::collections::HashMap::from([(
+            "JET".to_string(),
+            f64::from(u8::from(jet.brink > 0)),
+        )]);
         let pipeline = |entry_point: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry_point),
                 layout: Some(&pipeline_layout),
                 module: &module,
                 entry_point,
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &constants,
+                    ..Default::default()
+                },
             })
         };
         let descriptor =
@@ -247,6 +299,12 @@ impl GpuShallowWater {
                 storage_usage,
             )),
         ];
+        let parcel_count = jet.parcels(params.ny);
+        let parcels = gpu.device.create_buffer(&descriptor(
+            "falling water parcels",
+            u64::from(parcel_count.max(1)) * PARCEL_BYTES,
+            storage_usage,
+        ));
         let buffer = |label, size, usage| device.create_buffer(&descriptor(label, size, usage));
         let params_buffer = buffer(
             "shallow water params",
@@ -260,6 +318,13 @@ impl GpuShallowWater {
         );
         let control = buffer("shallow water control", CONTROL_BYTES, storage_usage);
         let tracer_buffer = buffer("shallow water tracers", tracer_bytes, storage_usage);
+        // A buffer may not be empty, so a grid without a brink has one cell's worth.
+        let landed_cells = if parcel_count > 0 { count } else { 1 };
+        let landed = buffer(
+            "falling water landed",
+            landed_cells * LANDED_BYTES,
+            storage_usage,
+        );
         let stats = buffer("shallow water stats", stats_bytes, storage_usage);
         let readback = buffer(
             "shallow water readback",
@@ -275,6 +340,8 @@ impl GpuShallowWater {
                 control.as_entire_binding(),
                 tracer_buffer.as_entire_binding(),
                 stats.as_entire_binding(),
+                parcels.as_entire_binding(),
+                landed.as_entire_binding(),
             ];
             let entries: Vec<wgpu::BindGroupEntry> = resources
                 .into_iter()
@@ -295,7 +362,7 @@ impl GpuShallowWater {
         queue.write_buffer(
             &params_buffer,
             0,
-            &params_bytes(&params, groups, tracer_count),
+            &params_bytes(&params, &jet, groups, tracer_count),
         );
         queue.write_buffer(&cell_buffers[0], 0, &cells_bytes(cells));
         queue.write_buffer(&tracer_buffer, 0, &tracers_bytes(tracers));
@@ -304,6 +371,10 @@ impl GpuShallowWater {
             plan: pipeline("plan_step"),
             update: pipeline("update_cells"),
             stats_pass: pipeline("stats_partial"),
+            fly: pipeline("fly_parcels"),
+            parcel_count,
+            parcel_groups: parcel_count.div_ceil(SHALLOW_WATER_WORKGROUP),
+            parcels,
             cells: cell_buffers,
             bind_groups,
             control,
@@ -320,6 +391,7 @@ impl GpuShallowWater {
             tracer_count,
             _params: params_buffer,
             _partial: partial,
+            _landed: landed,
             gpu,
         }
     }
@@ -343,6 +415,12 @@ impl GpuShallowWater {
     /// `vec4<f32>`s, row by row: for the renderer to draw from.
     pub fn surface_buffer(&self) -> Buffer {
         self.cells[0].clone()
+    }
+
+    /// The buffer that holds the falling sheet's parcels, [`Parcel::to_floats`] each, for the
+    /// renderer to draw from: each row's slots in turn, row by row. `None` without a brink.
+    pub fn parcel_buffer(&self) -> Option<Buffer> {
+        (self.parcel_count > 0).then(|| self.parcels.clone())
     }
 
     /// The tracers as last read back.
@@ -385,7 +463,11 @@ impl GpuShallowWater {
             return;
         }
         let queue = &self.gpu.queue;
-        queue.write_buffer(&self.control, 0, &control_bytes(duration));
+        queue.write_buffer(
+            &self.control,
+            0,
+            &control_bytes(duration)[..CONTROL_FRESH_BYTES],
+        );
         let device = self.gpu.wgpu();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("shallow water"),
@@ -403,6 +485,10 @@ impl GpuShallowWater {
                 pass.set_bind_group(0, &self.bind_groups[current], &[]);
                 pass.set_pipeline(&self.plan);
                 pass.dispatch_workgroups(1, 1, 1);
+                if self.parcel_groups > 0 {
+                    pass.set_pipeline(&self.fly);
+                    pass.dispatch_workgroups(self.parcel_groups, 1, 1);
+                }
                 pass.set_pipeline(&self.update);
                 pass.dispatch_workgroups(self.groups, 1, 1);
                 current = 1 - current;
@@ -493,22 +579,57 @@ impl GpuShallowWater {
     /// The cells as they are now, copied back, waiting for any advance in flight. For tests and
     /// tools: `16` bytes a cell.
     pub fn read_cells(&mut self) -> Vec<Cell4> {
+        self.wait();
+        self.read_floats(&self.cells[0], self.params.count() as u64 * 16)
+            .chunks_exact(4)
+            .map(|v| [v[0], v[1], v[2], v[3]])
+            .collect()
+    }
+
+    /// The falling sheet's parcels as they are now, as [`read_cells`](Self::read_cells) reads the
+    /// cells. None without a brink.
+    pub fn read_parcels(&mut self) -> Vec<Parcel> {
+        self.wait();
+        let count = self.parcel_count as usize;
+        self.read_floats(&self.parcels, count.max(1) as u64 * PARCEL_BYTES)
+            .chunks_exact(8)
+            .take(count)
+            .map(Parcel::from_floats)
+            .collect()
+    }
+
+    /// Replace the first of the falling sheet's parcels. For tests and tools.
+    pub fn write_parcels(&mut self, parcels: &[Parcel]) {
+        assert!(parcels.len() <= self.parcel_count as usize);
+        self.wait();
+        let bytes: Vec<u8> = parcels
+            .iter()
+            .flat_map(|p| p.to_floats().into_iter().flat_map(f32::to_le_bytes))
+            .collect();
+        self.gpu.queue.write_buffer(&self.parcels, 0, &bytes);
+    }
+
+    /// Wait for any advance in flight, and collect it.
+    fn wait(&mut self) {
         while self.pending {
             self.gpu.wgpu().poll(wgpu::Maintain::Wait);
             self.collect();
         }
+    }
+
+    /// The first `length` bytes of `buffer`, copied back, waiting.
+    fn read_floats(&self, buffer: &wgpu::Buffer, length: u64) -> Vec<f32> {
         let device = self.gpu.wgpu();
-        let length = self.params.count() as u64 * 16;
         let staging = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("shallow water cells readback"),
+            label: Some("shallow water copy back"),
             size: length,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("shallow water cells readback"),
+            label: Some("shallow water copy back"),
         });
-        encoder.copy_buffer_to_buffer(&self.cells[0], 0, &staging, 0, length);
+        encoder.copy_buffer_to_buffer(buffer, 0, &staging, 0, length);
         self.gpu.queue.submit([encoder.finish()]);
         let state = MapState::new();
         map_async(&staging, length, &state);
@@ -516,7 +637,7 @@ impl GpuShallowWater {
             device.poll(wgpu::Maintain::Wait);
             match state.get() {
                 Mapping::Ready => break,
-                Mapping::Idle => panic!("the cells could not be read back"),
+                Mapping::Idle => panic!("the water could not be read back"),
                 Mapping::Pending => {}
             }
         }
@@ -526,9 +647,6 @@ impl GpuShallowWater {
         };
         staging.unmap();
         values
-            .chunks_exact(4)
-            .map(|v| [v[0], v[1], v[2], v[3]])
-            .collect()
     }
 }
 

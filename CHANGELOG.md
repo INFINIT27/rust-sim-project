@@ -7,7 +7,70 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-19
+
+### Added
+
+- **The creek's waterfall falls through the air** (`fluid::jet`, on the GPU). The shallow-water
+  equations have no falling sheet, so until now the water ran down the cliff's face as a thin layer,
+  held by friction to `3.0 m/s`. Now it leaves the grid at the brink and falls as parcels, a row of
+  them across the creek every `6.5 ms` or so, and gives the pool its volume and its momentum where
+  it lands, after Chentanez & Müller (2010). Each parcel carries exactly the solver's own flux over
+  the brink, so no water is made or lost. Critical flow leaves at `3/2` of its speed by that flux,
+  which is the momentum balance's answer, and lands at `5.7 m/s`. Where the pool fills to the brink,
+  the face is the grid's again.
+  - Measured on an RTX 4070 SUPER: the creek still settles to carry `0.7996` of its `0.8 m³/s` by
+    `300 s`, with `0.43 m³` in the air. A step takes `61 µs` against `46 µs`, and is `10 %` longer,
+    as the fast layer on the face had limited it.
+  - The GPU tests hold it to a steady critical overfall's speed and parabola, to keeping its water
+    to `1e-5`, and to a single parcel's volume and momentum in a still pool.
+  - Left out: the air's drag, break-up and spray, and foam in the pool. On the CPU the water still
+    runs down the face.
+- **The sheet is drawn** from the parcels where they lie on the GPU (`render::water_jet`,
+  `assets/shaders/water_jet.wgsl`): one surface through them, whitening in streaks as it falls.
+  The tracers ride it over the brink, their trails following the fall.
+
 ## 2026-12-14
+
+### Added
+
+- **A logo**, `assets/logo.svg`: a body with a moon on its orbit, above a wave, white on a black
+  disc so it reads on light and dark backgrounds. The root `README.md` shows it.
+- **The logo is the window's icon**, on its title bar and its taskbar button (`src/icon.rs`,
+  `WindowIconPlugin`, in both apps). Before, Windows showed its default icon. `logo_rgba` draws the
+  logo from the SVG's own shapes, `4 × 4` samples a pixel, at `128` pixels (`WINDOW_ICON_PX`;
+  `3.6 ms`, once); `tst/icon_tests.rs` holds it to the SVG's numbers. On Windows the taskbar takes
+  the window's big icon, which winit sets apart (`set_taskbar_icon`). `winit` is now a direct
+  dependency, the version Bevy already runs, for its `Icon`, which Bevy does not re-export. The
+  `.exe` file's own icon, in Explorer, is unchanged.
+- **A waterfall in the creek** (`experiment_12`): a `1.5 m` cliff across the valley at `45 m`
+  (`CREEK_WATERFALL`; `waterfall_x_m` and `waterfall_drop_m` in `creek.toml`), its face of bare,
+  dark rock, a plunge pool scoured at its foot, boulders kept off it. The water turns critical at
+  the brink, runs down the face supercritical and jumps in the pool. The shallow-water equations
+  have no free-falling sheet, so the water on the face is a thin layer held by friction to
+  `3.0 m/s`, where falling free it would reach `5.4 m/s`. Measured on the GPU, the creek still
+  settles to carry `0.7996` of its `0.8 m³/s` by `300 s`, and the fall shortens the solver's step
+  by `8 %`. The camera now starts below the fall, looking up at it.
+- **Steep water is drawn white**, as aerated falling water is (`water_surface.wgsl` and its twin,
+  `WATER_SURFACE_AERATED`): where the surface tilts past `32°` it whitens and turns opaque,
+  wholly past `53°`. Without it the thin layer down the waterfall's face was all but invisible.
+
+### Changed
+
+- **The water's tracers draw curved trails**, as the planets do (`render::stream::TracerTrails`,
+  a `render::trail::TrailPath` a tracer). Each was a straight streak along its present velocity,
+  which swung round as a stick where the flow turned. Now each trail is the last `1.2 s` of the
+  tracer's actual path, at the water's surface, bright at the tracer and fading behind it: it
+  bends round rocks and bends, and its length still shows the speed. A point is taken every
+  `3 cm` of path, or sooner where it turns; a tracer renewed at the inlet starts a new trail.
+  `STREAM_TRACER_STREAK_S` gives way to `STREAM_TRACER_TRAIL_S`, `STREAM_TRACER_TRAIL_SPACING_M`
+  and `STREAM_TRACER_TRAIL_SAMPLES`.
+- **The fluid experiments' light**: the sun stands high (`60°`) off to the side and a little
+  downstream (`STREAM_SUN_TOWARDS`), so every surface faces it in part. It stood upstream, and the
+  waterfall's face, which looks downstream, was in shadow. The ambient light, standing in for
+  light bounced off the valley, which Bevy does not trace, is three times as bright
+  (`STREAM_AMBIENT_BRIGHTNESS`, `450`), so shadows show their shapes rather than going near black.
+  The sun's illuminance is unchanged and named (`STREAM_SUN_ILLUMINANCE_LUX`).
 
 ### Docs
 
@@ -20,6 +83,7 @@ one exists. The convention is specified in
   what those directories hold now.
 - `tst/projects/fluids/README.md` has its `stream_tests.rs` row back; the creek's rewrite had
   dropped it.
+- `assets/README.md` lists `water_surface.wgsl`, which it had left out.
 
 ## 2026-12-12
 

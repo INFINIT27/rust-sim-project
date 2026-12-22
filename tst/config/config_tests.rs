@@ -396,6 +396,8 @@ fn a_creek_file_loads_back_as_written_and_refuses_a_bad_value_by_name() {
         bar_height_m: 0.25,
         pebble_relief_m: 0.03,
         pebble_size_m: 0.5,
+        waterfall_x_m: 60.0,
+        waterfall_drop_m: 2.0,
         steps: vec![
             Step {
                 x_m: 40.0,
@@ -435,6 +437,8 @@ fn a_creek_file_loads_back_as_written_and_refuses_a_bad_value_by_name() {
         ("riffle_height_m = 5.0", "`riffle_height_m`"),
         ("bar_height_m = -0.1", "`bar_height_m`"),
         ("pebble_size_m = 0.0", "`pebble_size_m`"),
+        ("waterfall_x_m = 500.0", "`waterfall_x_m`"),
+        ("waterfall_drop_m = 20.0", "`waterfall_drop_m`"),
     ] {
         let error = parse(bad, CreekFile::into_runtime).unwrap_err();
         assert!(error.contains(key), "{bad}: {error}");

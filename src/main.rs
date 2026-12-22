@@ -24,6 +24,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use physics_sandbox::constants::{WINDOW_HEIGHT_PX, WINDOW_MODE, WINDOW_TITLE, WINDOW_WIDTH_PX};
+use physics_sandbox::icon::WindowIconPlugin;
 use physics_sandbox::{
     all_catalog_lines, config_dir, discard_relaunch_dir, launch_help_text, parse_launch, saved_dir,
     take_relaunch_dir, AccretionDiscPlugin, ArrivalPopupPlugin, BinaryDiscPlugin, BinaryViewPlugin,
@@ -135,6 +136,8 @@ fn run_fluid(
         }),
         ..default()
     }))
+    // The logo on the window and its taskbar button.
+    .add_plugins(WindowIconPlugin)
     .add_plugins(StreamViewPlugin)
     // Steps the water on the GPU when there is one; on the CPU otherwise.
     .add_plugins(StreamGpuPlugin)
@@ -206,6 +209,8 @@ fn run(selection: Selection, dir: PathBuf, config: Config, performance: Performa
         }),
         ..default()
     }))
+    // The logo on the window and its taskbar button.
+    .add_plugins(WindowIconPlugin)
     // Before the scene is stepped: finds a GPU for scenes made of particles, or settles on the CPU.
     .add_plugins(GpuPhysicsPlugin)
     .add_plugins(ScenePlugin::new(selection))

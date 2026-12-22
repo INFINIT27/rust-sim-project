@@ -253,6 +253,7 @@ pub fn stream_setup(settings: &StreamSettings) -> FluidSetup {
     let (length, width) = (settings.length_m, settings.width_m);
     FluidSetup {
         water,
+        brink: None,
         bed_colours,
         banks: true,
         inlet: (0.0, width),
