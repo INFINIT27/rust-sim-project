@@ -39,13 +39,15 @@ this order, and push only if all six pass:
 cargo fmt --check                                    # formatting (fix with `cargo fmt`)
 cargo clippy --all-targets --locked -- -D warnings   # lints: any warning fails
 cargo build --locked                                 # the build
-cargo test --locked --all-targets                    # unit and integration tests, GPU ones too
+cargo test --locked --all-targets                    # every test, the GPU and heavy ones too
 cargo test --locked --lib --no-default-features      # no unmarked GPU test (what CI requires)
 cargo test --locked --doc -- --test-threads=4        # doc tests
 ```
 
 CI requires the suite without the GPU tests and runs those in a second job that cannot fail the
-workflow, so your machine is what checks them. CI runs the doc tests inside a single `cargo test`.
+workflow, so your machine is what checks them. Neither job runs the heavy tests (the
+`heavy-tests` feature, on by default, off in CI; see [`tst/README.md`](tst/README.md#heavy-tests)):
+`cargo test --locked --all-targets` here is the only place they run. CI runs the doc tests inside a single `cargo test`.
 Here they run on their own with four threads,
 because compiling all of them at once fails spuriously on Windows. `--locked` fails if
 `Cargo.lock` would change, as it does in CI.

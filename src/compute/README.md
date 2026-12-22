@@ -73,7 +73,7 @@ coarsened to `100,000` cells, `4.3 ms` for the creek. What keeps the frame free 
 
 ## The algorithms
 
-Chosen in `Esc` > Configuration > Collisions or `collision.toml`, applied from the next frame,
+Chosen in `Esc` > Settings > Collisions or `collision.toml`, applied from the next frame,
 separately for the two jobs:
 
 | | Exact, O(N²) | Tree, O(N log N) | Grid, O(N) |
@@ -193,7 +193,7 @@ at zero; not proven).
 Gravity changes on the planets' dynamical time, the fluid on its sound-crossing time, which is much
 shorter, so evaluating gravity at every fluid step wastes most of the evaluations (Grudić, M. Y.
 2021, *MNRAS* 507, 1324, doi:10.1093/mnras/stab2208, arXiv:2010.13792; read from the abstract).
-With `gravity_interval` above `1` (`collision.toml`, or `Esc` > Configuration > Collisions),
+With `gravity_interval` above `1` (`collision.toml`, or `Esc` > Settings > Collisions),
 Barnes–Hut's cooperative walk evaluates a particle's gravity only once its last evaluation is that
 many ticks old (`gravity_due`). On the ticks between, `close_kick` kicks it with its gravity
 predicted from the last two evaluations: the last value plus their difference over their time

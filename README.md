@@ -24,7 +24,7 @@ known result.
 ## Run
 
 ```bash
-cargo run --release                     # the first experiment
+cargo run --release                     # a picker of every experiment
 cargo run --release -- <experiment>     # one by number or name, e.g. `solar-system` or `12`
 cargo run --release -- --list           # every experiment
 cargo run --release -- --help           # the arguments and every in-window key

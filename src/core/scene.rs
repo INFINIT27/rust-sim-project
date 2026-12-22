@@ -537,7 +537,7 @@ impl Default for Material {
 ///   merge in one instant, how many bodies the debris the scaling law gives is split into. Read at
 ///   every impact.
 ///
-/// Set from `config/collision.toml` and the menu (Configuration > Collisions). The scene carries
+/// Set from `config/collision.toml` and the menu (Settings > Collisions). The scene carries
 /// it, rather than the collision layer reading the configuration, because the collision layer
 /// sees nothing but the scene.
 ///
@@ -1162,7 +1162,7 @@ pub struct Scene {
     pub gravity_model: GravityModel,
     /// How much detail collisions are simulated in: how many debris bodies an impact breaks off.
     /// See [`CollisionSettings`]. The app copies it from `config/collision.toml` (and the menu's
-    /// Configuration > Collisions page) every frame, so a change applies to the next impact.
+    /// Settings > Collisions page) every frame, so a change applies to the next impact.
     pub collision: CollisionSettings,
     /// The wormhole this scene is in, if it is in one: then its bodies coast through curved space and
     /// nothing pulls on anything. See [`crate::core::wormhole`].

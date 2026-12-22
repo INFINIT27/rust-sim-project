@@ -414,7 +414,7 @@ The rubble planets above are elastic solids: springs of `1e13 Pa` and Byerlee's 
 change of shape as hard as a change of volume, so the Earth's tide, `78%` of the impactor's own
 surface gravity at contact in `experiment_8`, strains them by about `0.25%`. A planet resists
 compression but at its own scale hardly resists a change of shape at all: it flows. Fluid planets
-(the default; `PlanetModel::Fluid`, switchable under Configuration > Collisions) are built that way.
+(the default; `PlanetModel::Fluid`, switchable under Settings > Collisions) are built that way.
 
 - **The material.** `Material::fluid(eos)`: no modulus, no friction, no spring. Its particles
   push on each other only through their pressure, the whole Tillotson equation of state
@@ -504,7 +504,7 @@ planet-sized constants of Stewart & Leinhardt (2012). The largest remnant is
 what stops debris falling back from making more debris.
 
 The debris is split into **`Scene::collision.debris_fragments` equal bodies**, the detail dial:
-`8` by default, up to `512`, set in `config/collision.toml` or under `Esc` > Configuration >
+`8` by default, up to `512`, set in `config/collision.toml` or under `Esc` > Settings >
 Collisions, and copied into the scene every frame so a change applies to the next impact. The
 debris mass does not depend on it. Fragments start on a shell just clear of the merged body and
 of each other, leave radially at `0.7` to `1.3` times the escape speed, and never carry more
@@ -518,7 +518,7 @@ from the impact site instead of evenly in every direction, and the impact angle 
 
 | Scenario | Status |
 | --- | --- |
-| `experiment_1` | **Done.** The giant impact: the Earth and a Mars-mass body at true size, each a pile of particles of `PLANETARY_PARTICLE_MATERIAL` (`200` for the Earth by default, set under Configuration > Collisions), fall together from rest, meet at about `9 km/s`, and merge through the simulated contact. The old two-body scene survives as `Scene::two_body_gravity`, a fixture the `core` tests are written against. |
+| `experiment_1` | **Done.** The giant impact: the Earth and a Mars-mass body at true size, each a pile of particles of `PLANETARY_PARTICLE_MATERIAL` (`200` for the Earth by default, set under Settings > Collisions), fall together from rest, meet at about `9 km/s`, and merge through the simulated contact. The old two-body scene survives as `Scene::two_body_gravity`, a fixture the `core` tests are written against. |
 | The spacecraft | **Landing target done.** Powered craft now aim to touch down at `2 m/s`, under the `3 m/s` the structure takes (the Apollo LM gear's design limit). Every landing in the tests, all 90 pairs included, comes in under it, and a faster touchdown is reported as a crash. Simulating the structure itself, and the craft resting on the surface by contact rather than by the voyage's bookkeeping, is phase 3. |
 | `experiment_3` and `experiment_4` (Jovian) | To do: give planets and moons `PLANETARY_MATERIAL` so they merge on contact. Nothing touches in the shipped scenes, so this changes only what happens when the user throws something. |
 | Objects placed with `B` (`objects.rs`), `experiment_6` | To do: stars and neutron stars merge. The black hole keeps absorbing. |

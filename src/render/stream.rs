@@ -2,9 +2,17 @@
 //! beds, their water and the tracers on it.
 //!
 //! [`StreamViewPlugin`] is the fluid app's counterpart of `ScenePlugin`. It builds the experiment
-//! [`FluidChoice`] names from its settings (a [`FluidSetup`]), steps it every frame
+//! the app's [`Showing`] state names from its settings (a [`FluidSetup`]), steps it every frame
 //! ([`step_stream_system`]) on the GPU when there is one ([`crate::render::stream_gpu`]) and on
 //! the CPU otherwise, and draws it. There is no [`Scene`](crate::core::scene::Scene) in this app.
+//!
+//! # Switching in place
+//!
+//! The experiment is built on a transition into [`Showing::Fluid`] ([`spawn_stream_system`]),
+//! from the settings as they are then, so an edit made in the menu applies when the experiment is
+//! next started. Everything it spawns is scoped to that state, and [`leave_stream_system`] removes
+//! the resources it inserted when the state is left, so the creek, the stream, the picker, or the
+//! same experiment again (Restart) follow in the same window. See [`crate::render::showing`].
 //!
 //! # Coordinates
 //!
@@ -37,15 +45,16 @@ use bevy::pbr::{
     NotShadowCaster, PbrBundle, StandardMaterial,
 };
 use bevy::prelude::{
-    default, AlphaMode, App, Assets, ButtonInput, ClearColor, Color, Commands, Entity, Gizmos,
-    IntoSystemConfigs, KeyCode, Mesh, PerspectiveProjection, Plugin, Query, Res, ResMut, Resource,
-    Startup, Time, Transform, Update, With,
+    default, AlphaMode, App, Assets, ButtonInput, ClearColor, Color, Commands, Entity, EventReader,
+    Gizmos, IntoSystemConfigs, KeyCode, Mesh, PerspectiveProjection, Plugin, Query, Res, ResMut,
+    Resource, StateScoped, Time, Transform, Update, With,
 };
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_asset::RenderAssetUsages;
 use bevy::render::render_resource::{Buffer, BufferDescriptor, BufferUsages};
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::view::NoFrustumCulling;
+use bevy::state::state::StateTransitionEvent;
 
 use crate::bindings::{keymap_or_default, Action, KeyMap};
 use crate::compute::shallow_water::cells_bytes;
@@ -54,7 +63,7 @@ use crate::fluid::shallow_water::ShallowWater;
 use crate::fluid::twin::{
     advect_tracer, cells_of, stats, velocity_at, Cell4, Params, Stats, Tracer,
 };
-use crate::input::camera::CameraSettings;
+use crate::input::camera::{CameraSettings, OwnSpeed};
 use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::constants::{STREAM_CPU_MAX_CELLS, STREAM_MAX_FRAME_S};
 use crate::projects::fluids::creek::{creek_setup, CreekSettings};
@@ -66,6 +75,7 @@ use crate::render::constants::{
     STREAM_SUN_ILLUMINANCE_LUX, STREAM_SUN_TOWARDS, STREAM_TRACER_LIFETIME_S,
     STREAM_TRACER_TRAIL_S, STREAM_TRACER_TRAIL_SAMPLES, STREAM_TRACER_TRAIL_SPACING_M,
 };
+use crate::render::showing::{transition, Showing, Switching};
 use crate::render::stream_gpu::{step_on_gpu, StreamBackend, StreamDevice, StreamGpu};
 use crate::render::trail::TrailPath;
 use crate::render::water_jet::{jet_material, jet_mesh, FallingSheet, JetView, WaterJetMaterial};
@@ -74,16 +84,6 @@ use crate::time::observer::ObserverClock;
 
 impl Resource for StreamSettings {}
 impl Resource for CreekSettings {}
-
-/// Which fluid experiment the app runs. `main.rs` inserts it; the stream otherwise.
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FluidChoice(pub FluidExperimentId);
-
-impl Default for FluidChoice {
-    fn default() -> Self {
-        Self(FluidExperimentId::Stream)
-    }
-}
 
 /// What the panel shows of the water.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -373,9 +373,10 @@ pub fn water_mesh(water: &ShallowWater) -> Mesh {
 #[derive(Resource)]
 pub struct WaterBuffer(pub Buffer);
 
-/// The fluid experiments and their view: see the module docs. Expects [`StreamSettings`],
-/// [`CreekSettings`] and [`FluidChoice`] inserted first (from the config and the command line);
-/// uses the defaults otherwise.
+/// The fluid experiments and their view: see the module docs. Expects [`StreamSettings`] and
+/// [`CreekSettings`] inserted first (from the config), and uses the defaults otherwise; and
+/// [`ShowingPlugin`](crate::render::showing::ShowingPlugin), whose state says which experiment
+/// to build.
 pub struct StreamViewPlugin;
 
 impl Plugin for StreamViewPlugin {
@@ -388,7 +389,6 @@ impl Plugin for StreamViewPlugin {
         }
         app.init_resource::<StreamSettings>()
             .init_resource::<CreekSettings>()
-            .init_resource::<FluidChoice>()
             .init_resource::<TracerTrails>()
             .insert_resource(ObserverClock::new())
             .insert_resource(ClearColor(Color::srgb(0.62, 0.76, 0.90)))
@@ -396,7 +396,8 @@ impl Plugin for StreamViewPlugin {
                 color: Color::WHITE,
                 brightness: STREAM_AMBIENT_BRIGHTNESS,
             })
-            .add_systems(Startup, spawn_stream_system)
+            .add_systems(Update, leave_stream_system.in_set(Switching::Leave))
+            .add_systems(Update, spawn_stream_system.in_set(Switching::Enter))
             .add_systems(
                 Update,
                 (
@@ -405,8 +406,29 @@ impl Plugin for StreamViewPlugin {
                     record_tracer_trails_system,
                     draw_tracers_system,
                 )
-                    .chain(),
+                    .chain()
+                    .after(Switching::Enter),
             );
+    }
+}
+
+/// Remove what a fluid experiment inserted, when the app leaves it: its water, its GPU stepper
+/// and buffer, and its tracers' trails. Its entities are despawned by
+/// [`leave_system`](crate::render::showing::leave_system).
+pub fn leave_stream_system(
+    mut commands: Commands,
+    mut events: EventReader<StateTransitionEvent<Showing>>,
+    mut trails: ResMut<TracerTrails>,
+) {
+    if let Some(StateTransitionEvent {
+        exited: Some(Showing::Fluid(_)),
+        ..
+    }) = transition(&mut events)
+    {
+        commands.remove_resource::<Stream>();
+        commands.remove_resource::<StreamGpu>();
+        commands.remove_resource::<WaterBuffer>();
+        *trails = TracerTrails::default();
     }
 }
 
@@ -438,39 +460,54 @@ pub fn fluid_setup(
     }
 }
 
-/// Build the experiment, its meshes, the light and the camera; and put its water on the GPU if
-/// there is one, or on the CPU at no more than [`STREAM_CPU_MAX_CELLS`] cells.
+/// Build the experiment the app has just switched to, if it has switched to one: its meshes, the
+/// light and the camera, each scoped to its state; and put its water on the GPU if there is one,
+/// or on the CPU at no more than [`STREAM_CPU_MAX_CELLS`] cells.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_stream_system(
     mut commands: Commands,
-    choice: Res<FluidChoice>,
+    mut events: EventReader<StateTransitionEvent<Showing>>,
     stream_settings: Res<StreamSettings>,
     creek_settings: Res<CreekSettings>,
     camera: Option<Res<CameraSettings>>,
-    device: Option<ResMut<StreamDevice>>,
+    device: Option<Res<StreamDevice>>,
     render: Option<Res<RenderDevice>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     water_materials: Option<ResMut<Assets<WaterMaterial>>>,
     jet_materials: Option<ResMut<Assets<WaterJetMaterial>>>,
 ) {
-    let gpu_device = device.and_then(|mut device| device.0.take());
+    let Some(StateTransitionEvent {
+        entered: Some(showing @ Showing::Fluid(choice)),
+        ..
+    }) = transition(&mut events)
+    else {
+        return;
+    };
+    let scope = StateScoped(showing);
+    // A device that has failed is not used again: the water steps on the CPU.
+    let gpu_device = device
+        .and_then(|device| device.0.clone())
+        .filter(|device| !device.has_failed());
     let max_cells = if gpu_device.is_some() {
         usize::MAX
     } else {
         STREAM_CPU_MAX_CELLS
     };
-    let (setup, inflow) = fluid_setup(choice.0, &stream_settings, &creek_settings, max_cells);
-    let stream = Stream::new(&setup, choice.0.name(), inflow);
+    let (setup, inflow) = fluid_setup(choice, &stream_settings, &creek_settings, max_cells);
+    let stream = Stream::new(&setup, choice.name(), inflow);
 
-    commands.spawn(PbrBundle {
-        mesh: meshes.add(bed_mesh(&setup)),
-        material: materials.add(StandardMaterial {
-            perceptual_roughness: 0.95,
+    commands.spawn((
+        PbrBundle {
+            mesh: meshes.add(bed_mesh(&setup)),
+            material: materials.add(StandardMaterial {
+                perceptual_roughness: 0.95,
+                ..default()
+            }),
             ..default()
-        }),
-        ..default()
-    });
+        },
+        scope.clone(),
+    ));
 
     // The water: from the GPU's own buffer, or from one the CPU writes.
     let gpu = gpu_device.map(|device| StreamGpu::new(device, &stream));
@@ -510,6 +547,7 @@ pub fn spawn_stream_system(
             // water casts no shadow.
             NoFrustumCulling,
             NotShadowCaster,
+            scope.clone(),
         ));
     }
     if let Some(gpu) = gpu {
@@ -534,21 +572,25 @@ pub fn spawn_stream_system(
                 // As the water: placed by its shader, and casting no shadow.
                 NoFrustumCulling,
                 NotShadowCaster,
+                scope.clone(),
             ));
         }
         commands.insert_resource(gpu);
     }
 
-    commands.spawn(DirectionalLightBundle {
-        directional_light: DirectionalLight {
-            illuminance: STREAM_SUN_ILLUMINANCE_LUX,
-            shadows_enabled: true,
+    commands.spawn((
+        DirectionalLightBundle {
+            directional_light: DirectionalLight {
+                illuminance: STREAM_SUN_ILLUMINANCE_LUX,
+                shadows_enabled: true,
+                ..default()
+            },
+            transform: Transform::from_translation(Vec3::from_array(STREAM_SUN_TOWARDS))
+                .looking_at(Vec3::ZERO, Vec3::Y),
             ..default()
         },
-        transform: Transform::from_translation(Vec3::from_array(STREAM_SUN_TOWARDS))
-            .looking_at(Vec3::ZERO, Vec3::Y),
-        ..default()
-    });
+        scope.clone(),
+    ));
 
     let (length, width) = stream.params.extent();
     let (length, width) = (f64::from(length), f64::from(width));
@@ -580,6 +622,9 @@ pub fn spawn_stream_system(
             ..default()
         },
         controller,
+        // Flies at the experiment's speed, in metres per second, not `camera.toml`'s.
+        OwnSpeed,
+        scope,
     ));
 
     commands.insert_resource(stream);

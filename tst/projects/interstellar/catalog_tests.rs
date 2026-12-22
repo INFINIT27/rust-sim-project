@@ -513,6 +513,10 @@ fn only_the_experiments_that_need_one_ask_for_a_trail_length() {
 /// that explodes, tunnels, or NaNs within a few seconds of simulated watching, it fails
 /// here rather than in the window.
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: runs locally, see tst/README.md"
+)]
 fn every_experiment_runs_without_going_invalid() {
     use crate::time::constants::MAX_REAL_STEP_SECONDS;
     use crate::time::simulation::SimulationClock;

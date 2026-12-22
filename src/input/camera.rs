@@ -29,7 +29,7 @@ use bevy::core_pipeline::core_3d::Camera3d;
 use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::component::Component;
 use bevy::ecs::event::EventReader;
-use bevy::ecs::query::With;
+use bevy::ecs::query::{Has, With};
 use bevy::ecs::system::{Query, Res, Resource};
 use bevy::input::mouse::MouseMotion;
 use bevy::input::{keyboard::KeyCode, mouse::MouseButton, ButtonInput};
@@ -581,18 +581,28 @@ pub fn cycle_camera_speed_system(
     }
 }
 
+/// Marks a camera whose base speed its experiment sets, in its own units, rather than
+/// [`CameraSettings::move_speed`]: the fluid experiments' cameras fly in metres per second, set
+/// from `camera_speed_m_s` in their files. [`apply_camera_settings_system`] leaves such a camera's
+/// speed alone and carries over the rest.
+#[derive(Component, Debug, Default, Copy, Clone, PartialEq, Eq)]
+pub struct OwnSpeed;
+
 /// Bevy system that carries a change of [`CameraSettings`] (from the menu, say) onto the cameras
 /// already flying: their speeds and look sensitivity, leaving their yaw, pitch, speed mode, and
-/// capture as they are. Does nothing in a frame where the settings did not change.
+/// capture as they are. Does nothing in a frame where the settings did not change. A camera
+/// marked [`OwnSpeed`] keeps its base speed.
 pub fn apply_camera_settings_system(
     settings: Option<Res<CameraSettings>>,
-    mut controllers: Query<&mut FreeFlyController>,
+    mut controllers: Query<(&mut FreeFlyController, Has<OwnSpeed>)>,
 ) {
     let Some(settings) = settings.filter(|settings| settings.is_changed()) else {
         return;
     };
-    for mut controller in &mut controllers {
-        controller.move_speed = settings.move_speed;
+    for (mut controller, own_speed) in &mut controllers {
+        if !own_speed {
+            controller.move_speed = settings.move_speed;
+        }
         controller.boost_mult = settings.boost_mult;
         controller.precision_mult = settings.precision_mult;
         controller.look_sensitivity = settings.look_sensitivity;

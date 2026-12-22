@@ -24,6 +24,7 @@ pub mod light_streams;
 pub mod mission;
 pub mod placement;
 pub mod plugin;
+pub mod showing;
 pub mod stream;
 pub mod stream_gpu;
 pub mod trail;

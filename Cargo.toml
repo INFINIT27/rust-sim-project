@@ -29,8 +29,13 @@ path = "tst/headless_app.rs"
 # fail on a machine without one. CI's required job turns it off (`--no-default-features`). Without
 # it a unit-test build has no `GpuDevice::request`, so a GPU test left unmarked does not compile.
 # It changes nothing in the app. See `tst/README.md`.
-default = ["gpu-tests"]
+#
+# `heavy-tests` runs the few tests that take minutes rather than seconds (whole impacts run several
+# ways, every experiment run for hundreds of frames). On by default, so `cargo test` runs them
+# locally; without it they are marked ignored, still compiled and linted. Both CI jobs leave it off.
+default = ["gpu-tests", "heavy-tests"]
 gpu-tests = []
+heavy-tests = []
 
 [dependencies]
 # The code is written against Bevy 0.14's API (`PbrBundle`, `Camera3dBundle`, `SmaaSettings`).

@@ -153,6 +153,7 @@ pub use crate::projects::interstellar::solar_system::{
     MoonSystem, Planet,
 };
 // The fluids project, and the launch that picks an experiment of either project.
+pub use crate::projects::catalog::{CatalogEntry, Project};
 pub use crate::projects::fluids::catalog::FluidExperimentId;
 pub use crate::projects::fluids::creek::{build_creek, creek_setup, CreekSettings, Step};
 pub use crate::projects::fluids::setup::{cell_within, FluidSetup};
@@ -365,8 +366,10 @@ pub use crate::render::wormhole_view::{
 // The fluid experiments (`experiment_11`, `experiment_12`), run and drawn in metres.
 pub use crate::render::stream::{
     bed_mesh, fluid_setup, grid_indices, grid_normals, readout, water_mesh, world_point, yaw_pitch,
-    FluidChoice, Stream, StreamReadout, StreamViewPlugin, TracerTrails, WaterBuffer,
+    Stream, StreamReadout, StreamViewPlugin, TracerTrails, WaterBuffer,
 };
+// What the in-place app shows (the picker or a fluid experiment), switched without a restart.
+pub use crate::render::showing::{Showing, ShowingPlugin, Switching};
 pub use crate::render::stream_gpu::{
     gpu_step_budget, step_on_gpu, StreamBackend, StreamDevice, StreamGpu, StreamGpuPlugin,
 };
@@ -403,7 +406,7 @@ pub use crate::render::constants::{
 pub use crate::input::camera::{
     apply_camera_settings_system, cycle_camera_speed_system, orbit_camera_system,
     toggle_camera_lock_system, CameraLock, CameraSettings, CameraSpeed, CameraTarget,
-    FreeFlyCameraPlugin, FreeFlyController, Orbit,
+    FreeFlyCameraPlugin, FreeFlyController, Orbit, OwnSpeed,
 };
 
 // Keyboard control of the simulation clock: pause, single-step, speed.
@@ -411,7 +414,7 @@ pub use crate::input::controls::{simulation_controls_system, SimulationControlsP
 
 // The menu's two halves: the input mode and the `Esc` binding here, the panel in `ui`.
 pub use crate::input::menu::{
-    menu_toggle_system, ConfigTab, MenuInputPlugin, MenuPage, MenuState, SettingsTab,
+    menu_toggle_system, MenuInputPlugin, MenuPage, MenuState, SettingsTab,
 };
 pub use crate::input::popup::PopupState;
 
@@ -462,9 +465,12 @@ pub use crate::ui::constants::{
 // Re-export the compass surface. `compass_axes` is public so the projection is
 // property-testable independently of egui.
 pub use crate::ui::menu::{
-    anti_aliasing_label, menu_system, settings_rows, MenuPanelPlugin, MenuRequests, SaveTarget,
-    SettingsRow,
+    anti_aliasing_label, experiment_list, menu_system, restart_launch, running_entry,
+    settings_rows, start, MenuPanelPlugin, MenuRequests, SaveTarget, SettingsRow,
 };
+// The experiment picker the program opens on, and the settings described as data.
+pub use crate::ui::picker::{picker_system, PickerPlugin};
+pub use crate::ui::settings::{draw_group, Applies, Field, Group, Kind, Uses};
 
 pub use crate::ui::compass::{
     compass_axes, compass_system, CompassAxis, CompassConfig, CompassPlugin,
@@ -482,7 +488,7 @@ pub use crate::ui::crosshair::{
 pub use crate::ui::hud::{
     debug_panel_shown, hud_shown, toggle_hud_system, DebugPanel, HudPlugin, HudVisibility,
 };
-pub use crate::ui::stream_hud::{key_hint, StreamHudPlugin};
+pub use crate::ui::stream_hud::{key_hint, stream_rows, StreamHudPlugin};
 
 // Re-export the physics surface so consumers can write
 // `physics_sandbox::gravitational_constant_calculator(..)` and

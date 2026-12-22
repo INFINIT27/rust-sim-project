@@ -18,8 +18,8 @@ use crate::fluid::shallow_water::{Boundaries, Boundary, Physics, ShallowWater};
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::projects::fluids::constants::{
     STREAM_CAMERA_SPEED_M_S, STREAM_CELL_M, STREAM_DISCHARGE_M3_S, STREAM_LENGTH_M, STREAM_MANNING,
-    STREAM_ROCKS, STREAM_SILL_HEIGHT_M, STREAM_SILL_LENGTH_M, STREAM_SILL_X_M, STREAM_SLOPE,
-    STREAM_TIME_SCALE, STREAM_TRACERS, STREAM_WIDTH_M,
+    STREAM_MAX_CELLS, STREAM_ROCKS, STREAM_SILL_HEIGHT_M, STREAM_SILL_LENGTH_M, STREAM_SILL_X_M,
+    STREAM_SLOPE, STREAM_TIME_SCALE, STREAM_TRACERS, STREAM_WIDTH_M,
 };
 use crate::projects::fluids::setup::{mix_colour, FluidSetup};
 
@@ -110,6 +110,82 @@ impl Default for StreamSettings {
 }
 
 impl StreamSettings {
+    /// Whether these settings build a stream, or a message naming the first bad key as
+    /// `stream.toml` spells it. `config` reads the file through this, and the menu checks an edit
+    /// with it before applying it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use physics_sandbox::StreamSettings;
+    ///
+    /// assert_eq!(StreamSettings::default().check(), Ok(()));
+    /// let steep = StreamSettings { slope: 0.5, ..StreamSettings::default() };
+    /// assert!(steep.check().unwrap_err().contains("slope"));
+    /// ```
+    pub fn check(&self) -> Result<(), String> {
+        let positive = [
+            ("length_m", self.length_m),
+            ("width_m", self.width_m),
+            ("cell_m", self.cell_m),
+            ("slope", self.slope),
+            ("discharge_m3_s", self.discharge_m3_s),
+            ("sill_length_m", self.sill_length_m),
+            ("time_scale", self.time_scale),
+            ("camera_speed_m_s", f64::from(self.camera_speed_m_s)),
+        ];
+        for (key, value) in positive {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(format!("`{key}` must be above 0, got {value}"));
+            }
+        }
+        for (key, value, (low, high)) in [
+            ("slope", self.slope, (0.0, 0.1)),
+            ("manning", self.manning, (0.0, 0.2)),
+            ("time_scale", self.time_scale, (0.01, 16.0)),
+            ("sill_x_m", self.sill_x_m, (0.0, self.length_m)),
+            ("sill_height_m", self.sill_height_m, (0.0, 10.0)),
+        ] {
+            if !(low..=high).contains(&value) {
+                return Err(format!("`{key}` must be from {low} to {high}, got {value}"));
+            }
+        }
+        if self.tracers > 10_000 {
+            return Err(format!(
+                "`tracers` must be at most 10000, got {}",
+                self.tracers
+            ));
+        }
+        let cells = (self.length_m / self.cell_m).round() * (self.width_m / self.cell_m).round();
+        if cells > STREAM_MAX_CELLS as f64 {
+            return Err(format!(
+                "`cell_m` of {} makes {cells} cells, more than {STREAM_MAX_CELLS}",
+                self.cell_m
+            ));
+        }
+        if (self.width_m / self.cell_m).round() < 1.0 || (self.length_m / self.cell_m).round() < 3.0
+        {
+            return Err(format!(
+                "`cell_m` of {} is too coarse for the channel",
+                self.cell_m
+            ));
+        }
+        for (index, rock) in self.rocks.iter().enumerate() {
+            let inside = (0.0..=self.length_m).contains(&rock.x_m)
+                && (0.0..=self.width_m).contains(&rock.y_m)
+                && rock.radius_m > 0.0
+                && (0.0..=10.0).contains(&rock.height_m);
+            if !inside {
+                return Err(format!(
+                    "rock {} must stand in the channel, with a radius above 0 and a height of 0 \
+                     to 10 m, got {rock:?}",
+                    index + 1
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// The grid's size in cells, `(along, across)`: the length and width over the cell, rounded.
     pub fn cells(&self) -> (usize, usize) {
         let count = |metres: f64| ((metres / self.cell_m).round() as usize).max(1);

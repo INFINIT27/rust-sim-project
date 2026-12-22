@@ -24,7 +24,6 @@ use crate::core::scene::{CollisionSettings, Color, PlanetModel};
 use crate::input::camera::CameraSettings;
 use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings};
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
-use crate::projects::fluids::constants::STREAM_MAX_CELLS;
 use crate::projects::fluids::creek::{CreekSettings, Step};
 use crate::projects::fluids::stream::{Rock, StreamSettings};
 use crate::projects::interstellar::constants::{
@@ -606,75 +605,10 @@ impl StreamFile {
         }
     }
 
-    /// The [`StreamSettings`] this file describes, or a message naming the bad key.
+    /// The [`StreamSettings`] this file describes, or a message naming the bad key: the checks
+    /// are [`StreamSettings::check`]'s, which the menu applies to an edit too.
     pub fn into_runtime(self) -> Result<StreamSettings, String> {
-        let positive = [
-            ("length_m", self.length_m),
-            ("width_m", self.width_m),
-            ("cell_m", self.cell_m),
-            ("slope", self.slope),
-            ("discharge_m3_s", self.discharge_m3_s),
-            ("sill_length_m", self.sill_length_m),
-            ("time_scale", self.time_scale),
-            ("camera_speed_m_s", f64::from(self.camera_speed_m_s)),
-        ];
-        for (key, value) in positive {
-            if !(value.is_finite() && value > 0.0) {
-                return Err(format!("`{key}` must be above 0, got {value}"));
-            }
-        }
-        for (key, value, (low, high)) in [
-            ("slope", self.slope, (0.0, 0.1)),
-            ("manning", self.manning, (0.0, 0.2)),
-            ("time_scale", self.time_scale, (0.01, 16.0)),
-            ("sill_x_m", self.sill_x_m, (0.0, self.length_m)),
-            ("sill_height_m", self.sill_height_m, (0.0, 10.0)),
-        ] {
-            if !(low..=high).contains(&value) {
-                return Err(format!("`{key}` must be from {low} to {high}, got {value}"));
-            }
-        }
-        if self.tracers > 10_000 {
-            return Err(format!(
-                "`tracers` must be at most 10000, got {}",
-                self.tracers
-            ));
-        }
-        let cells = (self.length_m / self.cell_m).round() * (self.width_m / self.cell_m).round();
-        if cells > STREAM_MAX_CELLS as f64 {
-            return Err(format!(
-                "`cell_m` of {} makes {cells} cells, more than {STREAM_MAX_CELLS}",
-                self.cell_m
-            ));
-        }
-        if (self.width_m / self.cell_m).round() < 1.0 || (self.length_m / self.cell_m).round() < 3.0
-        {
-            return Err(format!(
-                "`cell_m` of {} is too coarse for the channel",
-                self.cell_m
-            ));
-        }
-        let mut rocks = Vec::with_capacity(self.rocks.len());
-        for (index, rock) in self.rocks.into_iter().enumerate() {
-            let inside = (0.0..=self.length_m).contains(&rock.x_m)
-                && (0.0..=self.width_m).contains(&rock.y_m)
-                && rock.radius_m > 0.0
-                && (0.0..=10.0).contains(&rock.height_m);
-            if !inside {
-                return Err(format!(
-                    "rock {} must stand in the channel, with a radius above 0 and a height of 0 \
-                     to 10 m, got {rock:?}",
-                    index + 1
-                ));
-            }
-            rocks.push(Rock {
-                x_m: rock.x_m,
-                y_m: rock.y_m,
-                radius_m: rock.radius_m,
-                height_m: rock.height_m,
-            });
-        }
-        Ok(StreamSettings {
+        let settings = StreamSettings {
             length_m: self.length_m,
             width_m: self.width_m,
             cell_m: self.cell_m,
@@ -684,11 +618,22 @@ impl StreamFile {
             sill_x_m: self.sill_x_m,
             sill_height_m: self.sill_height_m,
             sill_length_m: self.sill_length_m,
-            rocks,
+            rocks: self
+                .rocks
+                .into_iter()
+                .map(|rock| Rock {
+                    x_m: rock.x_m,
+                    y_m: rock.y_m,
+                    radius_m: rock.radius_m,
+                    height_m: rock.height_m,
+                })
+                .collect(),
             time_scale: self.time_scale,
             tracers: self.tracers,
             camera_speed_m_s: self.camera_speed_m_s,
-        })
+        };
+        settings.check()?;
+        Ok(settings)
     }
 }
 
@@ -813,115 +758,10 @@ impl CreekFile {
         }
     }
 
-    /// The [`CreekSettings`] this file describes, or a message naming the bad key.
+    /// The [`CreekSettings`] this file describes, or a message naming the bad key: the checks
+    /// are [`CreekSettings::check`]'s, which the menu applies to an edit too.
     pub fn into_runtime(self) -> Result<CreekSettings, String> {
-        let positive = [
-            ("length_m", self.length_m),
-            ("width_m", self.width_m),
-            ("cell_m", self.cell_m),
-            ("discharge_m3_s", self.discharge_m3_s),
-            ("manning", self.manning),
-            ("slope", self.slope),
-            ("channel_width_m", self.channel_width_m),
-            ("bank_height_m", self.bank_height_m),
-            ("meander_wavelength_m", self.meander_wavelength_m),
-            ("pebble_size_m", self.pebble_size_m),
-            ("narrows_width_m", self.narrows_width_m),
-            ("narrows_bank_height_m", self.narrows_bank_height_m),
-            ("time_scale", self.time_scale),
-            ("camera_speed_m_s", f64::from(self.camera_speed_m_s)),
-        ];
-        for (key, value) in positive {
-            if !(value.is_finite() && value > 0.0) {
-                return Err(format!("`{key}` must be above 0, got {value}"));
-            }
-        }
-        for (key, value, (low, high)) in [
-            ("slope", self.slope, (0.0, 0.1)),
-            ("manning", self.manning, (0.0, 0.2)),
-            ("time_scale", self.time_scale, (0.01, 16.0)),
-            (
-                "meander_amplitude_m",
-                self.meander_amplitude_m,
-                (0.0, self.width_m),
-            ),
-            (
-                "riffle_height_m",
-                self.riffle_height_m,
-                (0.0, self.bank_height_m),
-            ),
-            ("bar_height_m", self.bar_height_m, (0.0, self.bank_height_m)),
-            (
-                "pebble_relief_m",
-                self.pebble_relief_m,
-                (0.0, self.bank_height_m),
-            ),
-            ("narrows_from_m", self.narrows_from_m, (0.0, self.length_m)),
-            (
-                "narrows_to_m",
-                self.narrows_to_m,
-                (self.narrows_from_m, self.length_m),
-            ),
-            ("waterfall_x_m", self.waterfall_x_m, (0.0, self.length_m)),
-            ("waterfall_drop_m", self.waterfall_drop_m, (0.0, 10.0)),
-        ] {
-            if !(low..=high).contains(&value) {
-                return Err(format!("`{key}` must be from {low} to {high}, got {value}"));
-            }
-        }
-        // The channel and its banks must stay inside the valley at the bends' furthest swing.
-        let widest = self.channel_width_m.max(self.narrows_width_m);
-        if self.meander_amplitude_m + widest > 0.5 * self.width_m {
-            return Err(format!(
-                "`meander_amplitude_m` ({}) and the widest channel ({widest}) leave the creek \
-                 no room in a valley {} wide: keep their sum under half the valley",
-                self.meander_amplitude_m, self.width_m
-            ));
-        }
-        if self.tracers > 10_000 {
-            return Err(format!(
-                "`tracers` must be at most 10000, got {}",
-                self.tracers
-            ));
-        }
-        if self.boulders > 1000 {
-            return Err(format!(
-                "`boulders` must be at most 1000, got {}",
-                self.boulders
-            ));
-        }
-        let cells = (self.length_m / self.cell_m).round() * (self.width_m / self.cell_m).round();
-        if cells > STREAM_MAX_CELLS as f64 {
-            return Err(format!(
-                "`cell_m` of {} makes {cells} cells, more than {STREAM_MAX_CELLS}",
-                self.cell_m
-            ));
-        }
-        if self.cell_m > 0.25 * self.channel_width_m.min(self.narrows_width_m) {
-            return Err(format!(
-                "`cell_m` of {} is too coarse for the channel: keep it under a quarter of its \
-                 narrowest width",
-                self.cell_m
-            ));
-        }
-        let mut steps = Vec::with_capacity(self.steps.len());
-        for (index, step) in self.steps.into_iter().enumerate() {
-            let inside = step.x_m > 0.0
-                && step.x_m < self.length_m
-                && step.drop_m.is_finite()
-                && (0.0..=10.0).contains(&step.drop_m);
-            if !inside {
-                return Err(format!(
-                    "step {} must stand in the valley with a drop of 0 to 10 m, got {step:?}",
-                    index + 1
-                ));
-            }
-            steps.push(Step {
-                x_m: step.x_m,
-                drop_m: step.drop_m,
-            });
-        }
-        Ok(CreekSettings {
+        let settings = CreekSettings {
             length_m: self.length_m,
             width_m: self.width_m,
             cell_m: self.cell_m,
@@ -938,7 +778,14 @@ impl CreekFile {
             pebble_size_m: self.pebble_size_m,
             waterfall_x_m: self.waterfall_x_m,
             waterfall_drop_m: self.waterfall_drop_m,
-            steps,
+            steps: self
+                .steps
+                .into_iter()
+                .map(|step| Step {
+                    x_m: step.x_m,
+                    drop_m: step.drop_m,
+                })
+                .collect(),
             narrows_from_m: self.narrows_from_m,
             narrows_to_m: self.narrows_to_m,
             narrows_width_m: self.narrows_width_m,
@@ -949,7 +796,9 @@ impl CreekFile {
             time_scale: self.time_scale,
             tracers: self.tracers,
             camera_speed_m_s: self.camera_speed_m_s,
-        })
+        };
+        settings.check()?;
+        Ok(settings)
     }
 }
 

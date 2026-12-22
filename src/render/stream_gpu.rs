@@ -48,8 +48,8 @@ impl StreamBackend {
     }
 }
 
-/// The GPU the water will step on, found when the app starts, until
-/// `render::stream::spawn_stream_system` takes it.
+/// The GPU the water steps on, found when the app starts. `render::stream::spawn_stream_system`
+/// hands a handle on it to each fluid experiment it builds.
 #[derive(Resource)]
 pub struct StreamDevice(pub Option<GpuDevice>);
 

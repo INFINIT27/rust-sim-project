@@ -28,9 +28,37 @@ fn every_name_of_the_stream_launches_it() {
 }
 
 #[test]
+fn an_empty_command_line_opens_the_picker() {
+    assert_eq!(run(&[]), Ok(LaunchCommand::Pick));
+    assert_eq!(
+        run(&["", "  "]),
+        Ok(LaunchCommand::Pick),
+        "blank arguments name nothing"
+    );
+}
+
+#[test]
+fn flags_with_no_experiment_still_run_the_first_one() {
+    let expected = match parse_args(["--seed", "7"]) {
+        Ok(Command::Run(selection)) => Ok(LaunchCommand::Run(Launch::Interstellar(selection))),
+        other => panic!("`--seed 7` should run, got {other:?}"),
+    };
+    assert_eq!(run(&["--seed", "7"]), expected);
+}
+
+#[test]
+fn the_help_says_what_an_empty_command_line_opens() {
+    let help = launch_help_text();
+    assert!(
+        help.contains("a picker of every experiment opens"),
+        "{help}"
+    );
+    assert!(!help.contains("With no experiment given"), "{help}");
+}
+
+#[test]
 fn an_interstellar_command_line_parses_as_it_always_did() {
     for args in [
-        &[][..],
         &["2", "--seed", "42"][..],
         &["--seed=7", "wormhole"][..],
         &["experiment_10"][..],

@@ -15,7 +15,8 @@
 | `mod.rs` | Declares each project, and the import restrictions they share. |
 | [`interstellar/`](interstellar/README.md) | Gravity at astronomical scale: the two-body and three-body runs, the solar system, Jupiter's moons, the size ruler, Sgr A*, and the Earth and Moon. Also the experiment catalog and the command-line parsing that picks one. |
 | [`fluids/`](fluids/README.md) | Water at the scale you could stand in, in metres: `experiment_11`, a stream with rocks and a sill. Its worlds are grids of [`fluid/`](../fluid/README.md), not scenes, and `main.rs` runs them in an app of their own. |
-| `launch.rs` | Above both projects: `parse_launch` reads an experiment of either from the command line, `Launch` is what `main.rs` runs and the menu relaunches, and `all_catalog_lines` and `launch_help_text` list both catalogs. |
+| `launch.rs` | Above both projects: `parse_launch` reads an experiment of either from the command line (an empty command line is `LaunchCommand::Pick`, the experiment picker), `Launch` is what `main.rs` runs and the menu starts, and `all_catalog_lines` and `launch_help_text` list both catalogs. |
+| `catalog.rs` | Above both projects: every experiment in one list, grouped by `Project` (`Project::ALL`, `Project::experiments`), each a `CatalogEntry` with its slug, name, description and the `Launch` that starts it, and what its settings depend on (`flies_spacecraft`, `has_particle_planets`, `has_ray_marched_view`). The picker, the menu and `--list` read it. |
 
 This directory has no constants of its own. Each project keeps its constants in its own
 `constants.rs`.

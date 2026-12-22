@@ -15,6 +15,7 @@
 //! panel fits its width. `cargo run --release` is the only thing that answers those.
 
 use super::*;
+use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::interstellar::catalog::ExperimentId;
 use crate::render::trail::TrailConfig;
 use crate::time::simulation::SimulationClock;
@@ -192,14 +193,6 @@ fn the_panel_is_wide_enough_for_its_longest_line() {
 }
 
 #[test]
-fn every_anti_aliasing_mode_has_a_label() {
-    for mode in ANTI_ALIASING_MODES {
-        assert!(!anti_aliasing_label(mode).trim().is_empty());
-    }
-    assert_eq!(ANTI_ALIASING_MODES.len(), 5, "every mode is offered");
-}
-
-#[test]
 fn a_save_request_is_taken_once_and_its_outcome_reported() {
     let mut requests = MenuRequests::default();
     requests.set_status("old".into());
@@ -308,7 +301,9 @@ fn every_page_with_a_file_is_in_save_target_all() {
             | SaveTarget::Trails
             | SaveTarget::Collisions
             | SaveTarget::Wormhole
-            | SaveTarget::Spacecraft => {}
+            | SaveTarget::Spacecraft
+            | SaveTarget::Stream
+            | SaveTarget::Creek => {}
         }
     }
     for (i, a) in SaveTarget::ALL.iter().enumerate() {
@@ -316,6 +311,86 @@ fn every_page_with_a_file_is_in_save_target_all() {
             assert_ne!(a, b, "listed twice");
         }
     }
+}
+
+#[test]
+fn every_settings_tab_saves_its_own_page() {
+    for (i, a) in SettingsTab::ALL.iter().enumerate() {
+        assert!(SaveTarget::ALL.contains(&SaveTarget::of(*a)), "{a:?}");
+        for b in &SettingsTab::ALL[i + 1..] {
+            assert_ne!(SaveTarget::of(*a), SaveTarget::of(*b), "{a:?} and {b:?}");
+        }
+    }
+}
+
+#[test]
+fn the_running_experiment_is_the_spec_or_else_the_in_place_apps_state() {
+    let spec = ExperimentId::Wormhole.build_default().spec;
+    let creek = Showing::Fluid(FluidExperimentId::Creek);
+    assert_eq!(
+        running_entry(Some(&spec), None),
+        Some(CatalogEntry::Interstellar(ExperimentId::Wormhole))
+    );
+    assert_eq!(
+        running_entry(None, Some(&creek)),
+        Some(CatalogEntry::Fluids(FluidExperimentId::Creek))
+    );
+    assert_eq!(
+        running_entry(None, Some(&Showing::Picker)),
+        None,
+        "the picker"
+    );
+    assert_eq!(running_entry(None, None), None);
+}
+
+#[test]
+fn restart_starts_the_running_experiment_and_nothing_while_the_picker_shows() {
+    let spec = ExperimentId::ThreeBodyRing.build(42).spec;
+    assert_eq!(
+        restart_launch(Some(&spec), None, false),
+        Some(Launch::Interstellar(Selection {
+            id: ExperimentId::ThreeBodyRing,
+            seed: Some(42)
+        }))
+    );
+    let stream = Showing::Fluid(FluidExperimentId::Stream);
+    assert_eq!(
+        restart_launch(None, Some(&stream), false),
+        Some(Launch::Fluids(FluidExperimentId::Stream))
+    );
+    assert_eq!(restart_launch(None, Some(&Showing::Picker), false), None);
+}
+
+#[test]
+fn a_run_the_app_can_show_starts_in_place_and_any_other_relaunches() {
+    let creek = Launch::Fluids(FluidExperimentId::Creek);
+    let wormhole = Launch::Interstellar(Selection {
+        id: ExperimentId::Wormhole,
+        seed: None,
+    });
+
+    // In the in-place app: the creek by its state, the wormhole by a relaunch.
+    let mut requests = MenuRequests::default();
+    let mut next = NextState::<Showing>::default();
+    assert!(start(creek, &mut requests, Some(&mut next)));
+    assert!(matches!(
+        next,
+        NextState::Pending(Showing::Fluid(FluidExperimentId::Creek))
+    ));
+    assert_eq!(requests.take_relaunch(), None);
+    assert!(!start(wormhole, &mut requests, Some(&mut next)));
+    assert_eq!(requests.take_relaunch(), Some(wormhole));
+
+    // In the interstellar app, which has no state: everything relaunches.
+    assert!(!start(creek, &mut requests, None));
+    assert_eq!(requests.take_relaunch(), Some(creek));
+}
+
+#[test]
+fn a_starting_runs_hover_says_whether_the_app_restarts() {
+    assert!(start_note(false).contains("restarts"));
+    assert!(!start_note(true).contains("restarts"));
+    assert!(start_note(true).contains("carry over"));
 }
 
 #[test]

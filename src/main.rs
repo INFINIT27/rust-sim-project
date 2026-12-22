@@ -1,11 +1,12 @@
 //! `physics-sandbox` binary entry point.
 //!
 //! Parses the command line into a [`LaunchCommand`](physics_sandbox::LaunchCommand) — run an
-//! experiment, list every project's catalog, or print usage. A run of an interstellar experiment
-//! hands its [`Selection`](physics_sandbox::Selection) to `ScenePlugin`; a run of a fluid one
-//! builds the fluid app instead ([`run_fluid`]). The parse itself lives in `projects::launch`
-//! so it is testable without launching a window; this file only decides what to do with the
-//! result.
+//! experiment, open the picker, list every project's catalog, or print usage. A run of an
+//! interstellar experiment hands its [`Selection`](physics_sandbox::Selection) to `ScenePlugin`
+//! ([`run`]). The picker and the fluid experiments run in the in-place app instead
+//! ([`run_in_place`]), which switches between them without a restart. The parse itself lives in
+//! `projects::launch` so it is testable without launching a window; this file only decides what
+//! to do with the result.
 //!
 //! Wires a Bevy [`App`] with `DefaultPlugins` (configured with a **borderless
 //! full-screen** primary window titled `"physics-sandbox"` — see
@@ -29,12 +30,11 @@ use physics_sandbox::{
     all_catalog_lines, config_dir, discard_relaunch_dir, launch_help_text, parse_launch, saved_dir,
     take_relaunch_dir, AccretionDiscPlugin, ArrivalPopupPlugin, BinaryDiscPlugin, BinaryViewPlugin,
     BlackHoleViewPlugin, CompassPlugin, Config, ConfigPlugin, CrosshairPlugin, DebugUiPlugin,
-    FloorGridPlugin, FluidChoice, FluidExperimentId, FreeFlyCameraPlugin, GpuPhysicsPlugin,
-    HudPlugin, Launch, LaunchCommand, LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin,
-    MissionPlugin, PerformancePlugin, PerformanceSettings, PlacementInputPlugin,
-    PlacementPanelPlugin, PlacementPlugin, ScenePlugin, Selection, SimulationControlsPlugin,
-    StreamGpuPlugin, StreamHudPlugin, StreamViewPlugin, TrailPlugin, WormholeMapPlugin,
-    WormholeViewPlugin,
+    FloorGridPlugin, FreeFlyCameraPlugin, GpuPhysicsPlugin, HudPlugin, Launch, LaunchCommand,
+    LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin, MissionPlugin, PerformancePlugin,
+    PerformanceSettings, PickerPlugin, PlacementInputPlugin, PlacementPanelPlugin, PlacementPlugin,
+    ScenePlugin, Selection, Showing, ShowingPlugin, SimulationControlsPlugin, StreamGpuPlugin,
+    StreamHudPlugin, StreamViewPlugin, TrailPlugin, WormholeMapPlugin, WormholeViewPlugin,
 };
 
 fn main() {
@@ -42,7 +42,9 @@ fn main() {
     // print it and the usage text to stderr and exit non-zero, which is what a shell
     // expects.
     let launch = match parse_launch(std::env::args().skip(1)) {
-        Ok(LaunchCommand::Run(launch)) => launch,
+        Ok(LaunchCommand::Run(launch)) => Some(launch),
+        // Nothing named: the picker.
+        Ok(LaunchCommand::Pick) => None,
         Ok(LaunchCommand::List) => {
             for line in all_catalog_lines() {
                 println!("{line}");
@@ -99,33 +101,26 @@ fn main() {
 
     point_bevy_at_the_assets_directory();
     match launch {
-        Launch::Interstellar(selection) => run(selection, dir, config, performance),
-        Launch::Fluids(choice) => run_fluid(choice, dir, config, performance),
+        Some(Launch::Interstellar(selection)) => run(selection, dir, config, performance),
+        Some(Launch::Fluids(choice)) => {
+            run_in_place(Showing::Fluid(choice), dir, config, performance)
+        }
+        None => run_in_place(Showing::Picker, dir, config, performance),
     }
 }
 
-/// Build and run the fluid app for `choice` (`experiment_11`, the stream, or `experiment_12`, the
-/// creek): a window, the free-fly camera in metres, the water and its panel. None of the space
-/// experiments' plugins: there is no `Scene`.
+/// Build and run the in-place app, opening on `start`: the experiment picker, or a fluid
+/// experiment (`experiment_11`, the stream, or `experiment_12`, the creek). It switches between
+/// them without a restart (`render::showing`): a window, the free-fly camera in metres, the water
+/// and its panel, the picker, and the menu every experiment shares. None of the space experiments'
+/// plugins: there is no `Scene`, and picking a space experiment starts the program again.
 ///
-/// The camera keeps `config/camera.toml`'s look sensitivity and speed multipliers, but flies at
-/// the experiment's own speed (`camera_speed_m_s` in its file), since the space camera's would
-/// cross the channel in three seconds.
-fn run_fluid(
-    choice: FluidExperimentId,
-    dir: PathBuf,
-    config: Config,
-    performance: PerformanceSettings,
-) {
-    let mut camera = config.camera;
-    camera.move_speed = match choice {
-        FluidExperimentId::Stream => config.stream.camera_speed_m_s,
-        FluidExperimentId::Creek => config.creek.camera_speed_m_s,
-    };
+/// The camera keeps `config/camera.toml`'s look sensitivity and speed multipliers, but each fluid
+/// experiment flies it at its own speed (`camera_speed_m_s` in its file), since the space
+/// camera's would cross the channel in three seconds.
+fn run_in_place(start: Showing, dir: PathBuf, config: Config, performance: PerformanceSettings) {
     let mut app = App::new();
     config.insert_into(&mut app);
-    app.insert_resource(camera)
-        .insert_resource(FluidChoice(choice));
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: WINDOW_TITLE.into(),
@@ -138,15 +133,21 @@ fn run_fluid(
     }))
     // The logo on the window and its taskbar button.
     .add_plugins(WindowIconPlugin)
+    // What the window shows, and the switch between the picker and the experiments.
+    .add_plugins(ShowingPlugin { start })
     .add_plugins(StreamViewPlugin)
     // Steps the water on the GPU when there is one; on the CPU otherwise.
     .add_plugins(StreamGpuPlugin)
     .add_plugins(FreeFlyCameraPlugin)
-    // `Esc` opens the stream's experiments list, and stands the camera down while it is open.
+    // `Esc` opens the menu, and stands the camera down while it is open.
     .add_plugins(MenuInputPlugin)
+    .add_plugins(MenuPanelPlugin)
     .add_plugins(StreamHudPlugin)
-    // Carries out the relaunch the experiments list asks for.
+    .add_plugins(PickerPlugin)
+    // Saves a page of the menu, and carries out a relaunch for a space experiment.
     .add_plugins(ConfigPlugin::new(dir))
+    // Anti-aliasing and vsync, as in the space app.
+    .add_plugins(PerformancePlugin::new(performance))
     .run();
 }
 

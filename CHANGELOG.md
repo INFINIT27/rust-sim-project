@@ -7,6 +7,54 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-21
+
+### Added
+
+- **One menu for every experiment** (`ui::menu`). The space experiments had the full `Esc` menu and
+  the fluid ones only a list of experiments; every app now draws the same menu, and what differs
+  between experiments is data. Its first page has Restart, Experiments, Settings and Exit, with a
+  summary of the run, for either kind. The Configuration page is folded into Settings: one tab a
+  file in `config/`, in rows by project (General: controls, video, camera; Interstellar: interface,
+  trails, collisions, wormhole, spacecraft; Fluids: stream, creek). **Every setting is always shown
+  and editable**; one the running experiment does not use is drawn faint in its place, and its
+  hover text says so and when a change would apply. The stream and the creek have pages for the
+  first time, saved to `stream.toml` and `creek.toml`.
+- **Settings described as data** (`ui::settings`): a setting is a row in a table (label, hint,
+  control and range, when it applies, which experiments use it), and one renderer draws every
+  page from them. The controls and the spacecraft fleet, which are lists, are still drawn by hand.
+- **An experiment picker** (`ui::picker`): `cargo run` with nothing after it opens on every
+  experiment, grouped by project. An experiment named on the command line still starts at once;
+  `--seed 7` alone still runs `experiment_1`.
+- **Switching in place** (`render::showing`): the picker and the fluid experiments run in one app,
+  switched by a Bevy state (`Showing`) in the same window, on the same GPU. Picking the creek from
+  the stream, or Restart, rebuilds it in a moment instead of starting the program again. An
+  interstellar experiment still starts the program again (`config::relaunch`), as it did; projects
+  move over one at a time.
+- **One catalog** (`projects::catalog`): every project's experiments in one list, grouped by
+  `Project`, which the picker, the menu and `--list` read.
+- **`heavy-tests`**, a cargo feature on by default: the four tests that take minutes (the giant
+  impact on the GPU with every algorithm, the Moon-forming impact's angular momentum, gravity every
+  few ticks, every experiment run for hundreds of frames) are marked ignored without it. Both CI
+  jobs leave it off, so they are compiled and linted there but run locally before a merge. The
+  GPU job's tests took `228 s` here and now take `21 s`; on lavapipe they had taken most of half
+  an hour.
+
+### Changed
+
+- **The fluid camera keeps its own speed** (`input::camera::OwnSpeed`). The fluid app used to
+  overwrite `CameraSettings::move_speed` with the experiment's speed in metres, which a Save from
+  the Camera page then wrote into `camera.toml`.
+- **The stream's and the creek's checks belong to their settings** (`StreamSettings::check`,
+  `CreekSettings::check`), with the same rules and messages; `config` reads the files through
+  them, and the menu checks an edit with them before applying it.
+- `GpuDevice` is `Clone`: each fluid experiment built in place takes a handle on the same device.
+
+### Removed
+
+- `FluidChoice`, replaced by the `Showing` state; `ConfigTab` and `MenuPage::Configuration`, folded
+  into `SettingsTab`.
+
 ## 2026-12-19
 
 ### Added

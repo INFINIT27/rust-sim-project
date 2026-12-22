@@ -10,14 +10,17 @@
 //! | [`fluids`] | Water at the scale you could stand in, in metres: `experiment_11`, a stream. Its worlds are grids of [`crate::fluid`], not scenes. |
 //!
 //! [`launch`] sits above both: it picks an experiment of either project from the command line,
-//! and is what the menu relaunches.
+//! and is what the menu relaunches. [`catalog`] lists every project's experiments together,
+//! grouped by project, for the picker, the menu and `--list`.
 //!
 //! # Import restrictions
 //!
 //! The same for every project: **`bevy::math` only**. A project describes a world. It may read
 //! `core`, `collision`, `fluid`, `physics_utils`, `time`, and `crate::constants`, but not
-//! `render`, `input`, or `ui`. Projects do not import each other; only [`launch`] reads both.
+//! `render`, `input`, or `ui`. Projects do not import each other; only [`launch`] and
+//! [`catalog`] read both.
 
+pub mod catalog;
 pub mod fluids;
 pub mod interstellar;
 pub mod launch;

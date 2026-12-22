@@ -5,7 +5,12 @@
 //! above both projects and adds the fluid ones beside them, rather than reworking that:
 //! [`parse_launch`] reads a fluid experiment's name itself and hands every other command line to
 //! [`parse_args`] unchanged. [`Launch`] is what `main.rs` runs and what the menu relaunches.
+//!
+//! A command line with nothing on it opens the experiment picker ([`LaunchCommand::Pick`]), from
+//! which any experiment of any project starts. Anything else parses as it always has: `--seed 7`
+//! alone still runs `experiment_1`.
 
+use crate::projects::catalog::CatalogEntry;
 use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::interstellar::catalog::catalog_lines;
 use crate::projects::interstellar::selection::{
@@ -66,6 +71,8 @@ impl Launch {
 pub enum LaunchCommand {
     /// Open the window and run this.
     Run(Launch),
+    /// Open the window on the experiment picker: the command line named nothing.
+    Pick,
     /// Print every project's catalog and exit.
     List,
     /// Print usage and exit.
@@ -74,6 +81,8 @@ pub enum LaunchCommand {
 
 /// Parse the arguments after the program name, as [`parse_args`] does, but knowing every
 /// project's experiments.
+///
+/// No arguments at all (or only blank ones) is [`LaunchCommand::Pick`]: the picker opens.
 ///
 /// A fluid experiment's name is taken out first. What remains is parsed by [`parse_args`], so
 /// `--help`, `--list`, a bad flag or a bad seed behave exactly as they do for any experiment. A
@@ -105,6 +114,9 @@ where
         .into_iter()
         .map(|arg| arg.as_ref().to_string())
         .collect();
+    if args.iter().all(|arg| arg.trim().is_empty()) {
+        return Ok(LaunchCommand::Pick);
+    }
 
     // The positional arguments, as `parse_args` reads them: not a flag, not the value after
     // `--seed`, and not the bare words `help` and `list`.
@@ -162,19 +174,27 @@ where
 
 /// Every project's experiments, one line each, in catalog order: what `--list` prints.
 pub fn all_catalog_lines() -> Vec<String> {
-    let mut lines = catalog_lines();
-    lines.extend(
-        FluidExperimentId::ALL
-            .iter()
-            .map(|id| format!("{:<14} {} — {}", id.slug(), id.name(), id.description())),
-    );
-    lines
+    CatalogEntry::all()
+        .iter()
+        .map(|entry| {
+            format!(
+                "{:<14} {} — {}",
+                entry.slug(),
+                entry.name(),
+                entry.description()
+            )
+        })
+        .collect()
 }
 
 /// The usage text `--help` prints: [`help_text`], with the fluid experiments listed after the
-/// interstellar ones.
+/// interstellar ones, and the picker named as what an empty command line opens.
 pub fn launch_help_text() -> String {
-    let text = help_text();
+    let text = help_text().replace(
+        "With no experiment given, `experiment_1` runs.",
+        "With no arguments at all, a picker of every experiment opens;\nwith only flags, \
+         `experiment_1` runs.",
+    );
     let interstellar = catalog_lines();
     let Some(last) = interstellar.last() else {
         return text;
