@@ -20,7 +20,9 @@ in pixels for the window's icon, and `tst/icon_tests.rs` holds that drawing to t
 | `shaders/black_hole.wgsl` | The fragment shader that ray-marches the black hole: each pixel's light followed backwards along its exact Kerr path to the disc, the shadow, or the sky. A transcription of [`src/render/kerr_ray.rs`](../src/render/kerr_ray.rs), where the physics is tested; `black_hole_view_tests::the_shader_mirrors_its_twin` checks this file's text for the twin's functions and thresholds. Drawn on a sphere by [`src/render/black_hole_view.rs`](../src/render/black_hole_view.rs). While the outline is on (`O`) it also outlines the event horizon, where its mirror of `horizon_measure` is zero. |
 | `shaders/water_jet.wgsl` | The shaders that draw a waterfall's falling sheet: the surface through the solver's parcels, read from their buffer, whitening in streaks as it falls. Used by [`src/render/water_jet.rs`](../src/render/water_jet.rs); `water_jet_tests` holds its buffers to the solver's. |
 | `shaders/water_surface.wgsl` | The vertex shader that places the fluid experiments' water: each vertex moved to its cell's water surface, read from the solver's cells buffer, and coloured by its Froude number, white past critical and white and nearly opaque where the surface tilts past `32°` to `53°`, as water falling down the creek's waterfall is. Mirrors its twin in [`src/render/water_surface.rs`](../src/render/water_surface.rs); `water_surface_tests::the_shader_mirrors_its_twin` checks its text. |
-| `shaders/binary_black_hole.wgsl` | The fragment shader that ray-marches two black holes: each pixel's light followed backwards through their superposed Kerr–Schild metric into either hole or out to the sky through the circumbinary disc's gas texture (stars, or a test pattern on the sky and disc with `V`). A transcription of [`src/render/binary_ray.rs`](../src/render/binary_ray.rs); `binary_view_tests::the_shader_mirrors_its_twin` checks its text. Drawn on a sphere by [`src/render/binary_view.rs`](../src/render/binary_view.rs). |
+| `shaders/sky.wgsl` | `physics_sandbox::sky`, imported by the three ray-marching shaders: the real sky seen over each pixel's footprint, the Milky Way map sampled over it and the stars as DNGR's point sources, handing over to their glow as the lens shrinks the sky. Mirrors [`src/render/sky.rs`](../src/render/sky.rs); `sky_tests::the_shader_mirrors_its_twin` checks its text. Loaded by `SkyPlugin`, which keeps it loaded so the imports resolve. |
+| `sky/` | **Not in git** (`.gitignore`): the real sky's files, made by `cargo run --release --bin fetch-sky` (see [`src/sky/`](../src/sky/README.md)). `milkyway_{4k,8k,16k}.cube`, `starglow.cube`, `stars.bin`, `stars_elsewhere.bin`, and `download/` with what was downloaded. Without them the black holes and the wormhole show the generated stars. |
+| `shaders/binary_black_hole.wgsl` | The fragment shader that ray-marches two black holes: each pixel's light followed backwards through their superposed Kerr–Schild metric into either hole or out to the sky through the circumbinary disc's gas texture (the sky, or a test pattern on the sky and disc with `V`). A transcription of [`src/render/binary_ray.rs`](../src/render/binary_ray.rs); `binary_view_tests::the_shader_mirrors_its_twin` checks its text. Drawn on a sphere by [`src/render/binary_view.rs`](../src/render/binary_view.rs). |
 
 ## Why there is a shader at all
 
@@ -73,3 +75,15 @@ app is built. Two things follow for anyone adding an asset:
 - **A binary copied out of this tree falls back to exe-relative lookup**, which is correct: the
   override only applies when the compile-time source directory still exists and still has an `assets/`
   in it. Ship the directory next to the executable.
+
+## Credits for the real sky
+
+The files in `sky/` are made from public-domain data; none of these bodies endorses this project.
+
+- **The Milky Way:** NASA's Scientific Visualization Studio, *Deep Star Maps 2020*
+  (<https://svs.gsfc.nasa.gov/4851>), by Ernie Wright (USRA), from ESA's Gaia data. NASA's media
+  are not copyrighted; acknowledge NASA as the source and imply no endorsement (the SVS's usage
+  guidelines).
+- **The stars:** ESA's *Hipparcos and Tycho Catalogues* (ESA SP-1200, 1997) and the *Tycho-2
+  Catalogue* (Høg et al. 2000, A&A 355, L27), as HEASARC serves them
+  (<https://heasarc.gsfc.nasa.gov/>).

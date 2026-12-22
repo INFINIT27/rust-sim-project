@@ -4,6 +4,10 @@
 # Benchmark logs written by src/performance/scripts/bench.sh (default $RGA_BENCH_LOG).
 bench.tsv
 
+# The real sky (NASA's Milky Way map, Hipparcos and Tycho-2), downloaded and preprocessed by
+# `cargo run --release --bin fetch-sky`. Hundreds of MB; see assets/README.md.
+/assets/sky/
+
 # Settings saved from the menu (SAVED_DIR_NAME), read over the shipped config files.
 /config/user/
 

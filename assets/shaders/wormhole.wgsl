@@ -13,6 +13,7 @@
     forward_io::VertexOutput,
     mesh_view_bindings::view,
 }
+#import physics_sandbox::sky::{footprint, real_sky, sky_mode}
 
 struct Wormhole {
     // xyz = the camera's label (unit), w = its place l, in throat radii.
@@ -315,11 +316,15 @@ struct FragmentOutput {
 fn fragment(in: VertexOutput) -> FragmentOutput {
     let n = wormhole.camera.xyz;
     let l = wormhole.camera.w;
-    var direction = normalize(in.world_position.xyz - view.world_position);
+    let camera_direction = normalize(in.world_position.xyz - view.world_position);
+    var direction = camera_direction;
     if l < 0.0 {
         direction = from_far_frame(n, direction);
     }
     let seen = march_past(l, n, direction);
+    // The sky's footprint from pixel to pixel. Every pixel reaches the derivatives here.
+    let sky_footprint = footprint(seen.direction, seen.kind, camera_direction);
+    let real = sky_mode() == 2u;
     var light = vec3<f32>(0.0);
     if seen.kind == 2.0 {
         let colour = wormhole.colours[seen.body];
@@ -331,7 +336,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             light = pattern(seen.direction, seen.kind < 0.0);
         }
     } else {
-        if seen.kind > 0.0 {
+        if seen.kind != 0.0 && real {
+            let far = seen.kind < 0.0;
+            light = real_sky(seen.direction, sky_footprint.dx, sky_footprint.dy, sky_footprint.camera_area, 1.0, far);
+        } else if seen.kind > 0.0 {
             light = near_sky(seen.direction);
         } else if seen.kind < 0.0 {
             light = far_sky(seen.direction);

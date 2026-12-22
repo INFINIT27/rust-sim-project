@@ -1742,3 +1742,144 @@ pub const WATER_SURFACE_AERATED_ALPHA: f32 = 0.97;
 ///
 /// **If you change it.** Move the file with it.
 pub const WATER_JET_SHADER_PATH: &str = "shaders/water_jet.wgsl";
+
+// ---------------------------------------------------------------------------------------------
+// The real sky (`render::sky`)
+// ---------------------------------------------------------------------------------------------
+
+/// The shared sky shader, relative to `assets/`: imported by the black hole, binary and wormhole
+/// shaders as `physics_sandbox::sky`.
+///
+/// **Why this value.** Beside the shaders that import it.
+///
+/// **Used by.** [`crate::render::sky::SkyPlugin`], which loads it so the imports resolve.
+///
+/// **If you change it.** Move the file with it.
+pub const SKY_SHADER_PATH: &str = "shaders/sky.wgsl";
+
+/// A star's image on the screen, the standard deviation of its Gaussian, pixels.
+///
+/// **Why this value.** DNGR (James et al. 2015, CQG 32 065001, App. A.3.1) collects a point
+/// star into a beam whose radius is "twice the pixel separation" with "a truncated Gaussian
+/// filter", so a star is drawn over a pixel or two and never flickers as it crosses from one to the
+/// next. `0.6` px gives a full width at half maximum of 1.4 px: sharp, and still sampled at least
+/// twice across.
+///
+/// **Used by.** [`crate::render::sky::point_star_light`], and the shader's `SIGMA_PX`, which
+/// must equal it.
+///
+/// **If you change it.** Smaller stars shimmer as they move across pixels; larger ones are the
+/// soft blobs the real sky was meant to replace.
+pub const SKY_STAR_SIGMA_PX: f32 = 0.6;
+
+/// How far round a pixel its stars are looked for, in [`SKY_STAR_SIGMA_PX`]s.
+///
+/// **Why this value.** Three standard deviations hold all but 1.1 % of a Gaussian image's light
+/// (`e^{−4.5}`), and that is where DNGR's filter is truncated too.
+///
+/// **Used by.** [`crate::render::sky::footprint_reach`], and the shader's `REACH_SIGMAS`.
+///
+/// **If you change it.** Less cuts each star's image off sharply; more loops over more stars for
+/// light no one sees.
+pub const SKY_STAR_REACH_SIGMAS: f32 = 3.0;
+
+/// The most a star's image is magnified by the lens, dimensionless.
+///
+/// **Why this value.** On a critical curve the magnification of a point is infinite; a real star
+/// is not a point and a real pixel is not either, so it is bounded. DNGR bounds it by its beam's
+/// finite width; 1000 lets the arcs by the shadow flare as bright as the disc without one pixel
+/// taking all a star's light.
+///
+/// **Used by.** [`crate::render::sky::point_star_light`], and the shader's `MAX_MAGNIFICATION`.
+///
+/// **If you change it.** Lower dims the brightest images on the Einstein ring; higher lets single
+/// pixels on the critical curves flash.
+pub const SKY_MAX_MAGNIFICATION: f32 = 1000.0;
+
+/// Where the points begin to hand over to the stars' glow, and where they are gone, as fractions
+/// of the narrowest star cell's width.
+///
+/// **Why this value.** A pixel's stars are found in the cells its reach touches, looked up at nine
+/// points of its footprint; that finds them all while the reach is under half a cell. From there
+/// to a whole cell the two are blended, and beyond, the glow alone is drawn, averaged over the
+/// footprint, as the lens shrinks the sky towards the shadow.
+///
+/// **Used by.** [`crate::render::sky::glow_weight`], and the shader's `HANDOVER_START` and
+/// `HANDOVER_END`.
+///
+/// **If you change it.** Later hand-over misses stars across cell corners; earlier blurs the
+/// stars where the lens barely shrinks the sky.
+pub const SKY_HANDOVER: (f32, f32) = (0.5, 1.0);
+
+/// The width, texels, of the textures the stars and their cells are stored in, rows of it.
+///
+/// **Why this value.** Every GPU takes 4096-texel textures; 1.5 million stars are then 362 rows.
+///
+/// **Used by.** [`crate::render::sky`]'s loader, and the shader's `TABLE_WIDTH`.
+///
+/// **If you change it.** Change the shader's copy with it.
+pub const SKY_STAR_TEXTURE_WIDTH: u32 = 4096;
+
+/// How the galactic plane of the wormhole's far sky is tilted against the near sky's, degrees.
+///
+/// **Why this value.** NASA's "Elsewhere Starfield" (SVS 4856), in its celestial version, has "the
+/// galactic plane … tilted 63°"; the same tilt makes the far side's Milky Way cross its sky at
+/// another angle, so the two skies cannot be taken for each other. An artistic choice.
+///
+/// **Used by.** [`crate::render::sky::SkyUniform::new`].
+///
+/// **If you change it.** Only the far sky's look.
+pub const SKY_FAR_TILT_DEG: f32 = 63.0;
+
+/// How far the wormhole's far sky is turned about the vertical against the near sky, degrees.
+///
+/// **Why this value.** Any angle well away from 0 and 180, so the far side's galactic centre is
+/// not where the near side's is. An artistic choice.
+///
+/// **Used by.** [`crate::render::sky::SkyUniform::new`].
+///
+/// **If you change it.** Only the far sky's look.
+pub const SKY_FAR_TURN_DEG: f32 = 137.0;
+
+/// The anisotropy the sky's cube maps are sampled with, at most.
+///
+/// **Why this value.** The lens stretches a pixel's footprint into a long ellipse along the
+/// Einstein ring; 16, the most every GPU offers, follows it rather than blurring across it.
+///
+/// **Used by.** [`crate::render::sky`]'s loader.
+///
+/// **If you change it.** Lower blurs the lensed arcs of the Milky Way.
+pub const SKY_ANISOTROPY: u16 = 16;
+
+/// The real sky's brightness, a multiplier on all its light (the Milky Way's and the stars').
+///
+/// **Why this value.** Chosen by eye on experiments 6, 9 and 10 at 1080p (2026-12-21): at `1`
+/// (the map's own units, which the stars are calibrated to) the sky washes out the black hole's
+/// semi-transparent disc, whose exposure is set for the disc; at `0.1` the Milky Way's dust lanes
+/// still show but only the brightest stars do; `0.25` keeps both. The stars and the Milky Way
+/// are scaled together, so their contrast stays the calibrated one.
+///
+/// **Used by.** [`crate::render::sky::SkyUniform::new`].
+///
+/// **If you change it.** Only the look: the sky against the discs and the bodies.
+pub const SKY_BRIGHTNESS: f32 = 0.25;
+
+/// How far the near sky is turned about the vertical, degrees.
+///
+/// **Why this value.** Unturned and untilted, the galactic centre is towards world `+x` and the
+/// galactic plane level ([`crate::render::sky::sky_from_world`]).
+///
+/// **Used by.** [`crate::render::sky::SkyUniform::new`].
+///
+/// **If you change it.** Only where the Milky Way's bright centre appears.
+pub const SKY_TURN_DEG: f32 = 0.0;
+
+/// How far the near sky's galactic plane is tilted from level, degrees.
+///
+/// **Why this value.** Level: the Milky Way lies along the accretion discs' plane, so the lens
+/// bends it into arcs above and below the shadow.
+///
+/// **Used by.** [`crate::render::sky::SkyUniform::new`].
+///
+/// **If you change it.** Only the look.
+pub const SKY_TILT_DEG: f32 = 0.0;

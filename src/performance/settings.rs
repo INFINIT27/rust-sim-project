@@ -8,11 +8,12 @@ use bevy::window::PresentMode;
 
 use crate::performance::constants::{
     ANTI_ALIASING_VAR, BENCH_SECONDS_VAR, BENCH_VAR, BENCH_WARMUP_VAR, BLACK_HOLE_QUALITY_VAR,
-    BLACK_HOLE_STARS_VAR, BLACK_HOLE_VAR, DEFAULT_ANTI_ALIASING, DEFAULT_BENCH_SECONDS,
-    DEFAULT_BENCH_WARMUP_SECONDS, DEFAULT_BLACK_HOLE, DEFAULT_BLACK_HOLE_QUALITY,
-    DEFAULT_BLACK_HOLE_STARS, DEFAULT_FLOOR_ECLIPSE, DEFAULT_VSYNC, FLOOR_ECLIPSE_VAR, VSYNC_VAR,
+    BLACK_HOLE_VAR, DEFAULT_ANTI_ALIASING, DEFAULT_BENCH_SECONDS, DEFAULT_BENCH_WARMUP_SECONDS,
+    DEFAULT_BLACK_HOLE, DEFAULT_BLACK_HOLE_QUALITY, DEFAULT_FLOOR_ECLIPSE, DEFAULT_SKY,
+    DEFAULT_SKY_DETAIL, DEFAULT_VSYNC, FLOOR_ECLIPSE_VAR, SKY_DETAIL_VAR, SKY_VAR, VSYNC_VAR,
 };
 use crate::render::constants::{KERR_RAY_MAX_STEPS, KERR_RAY_STEP_FRACTION};
+use crate::sky::constants::DETAILS;
 
 /// How edges are smoothed.
 ///
@@ -119,6 +120,105 @@ impl BlackHoleQuality {
     }
 }
 
+/// What the sky behind the black holes and the wormhole shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SkyMode {
+    /// Nothing: the scene's background colour.
+    Off,
+    /// The generated stars ([`crate::render::kerr_ray::star_field`]).
+    Generated,
+    /// NASA's Milky Way and the Hipparcos and Tycho-2 stars ([`crate::render::sky`]), when
+    /// `fetch-sky` has made their files; the generated stars otherwise.
+    Real,
+}
+
+impl SkyMode {
+    /// The modes, in the order the menu lists them and `N` steps through them.
+    pub const ALL: [Self; 3] = [Self::Off, Self::Generated, Self::Real];
+
+    /// The number the shaders read: `0`, `1`, `2`.
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Off => 0,
+            Self::Generated => 1,
+            Self::Real => 2,
+        }
+    }
+
+    /// The mode after this one, round to the first.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Generated,
+            Self::Generated => Self::Real,
+            Self::Real => Self::Off,
+        }
+    }
+
+    /// Whether any sky is drawn.
+    pub fn shows_sky(self) -> bool {
+        self != Self::Off
+    }
+
+    /// Parse a mode by name, case-insensitively: `off`, `generated`, or `real`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.to_ascii_lowercase().as_str() {
+            "off" => Some(Self::Off),
+            "generated" => Some(Self::Generated),
+            "real" => Some(Self::Real),
+            _ => None,
+        }
+    }
+
+    /// The mode's name, the one [`parse`](Self::parse) reads back.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Generated => "generated",
+            Self::Real => "real",
+        }
+    }
+
+    /// The mode's name in the menu.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Generated => "Generated stars",
+            Self::Real => "Real sky (NASA, Hipparcos, Tycho-2)",
+        }
+    }
+}
+
+/// How detailed the real sky's Milky Way is: which of NASA's maps `fetch-sky` made it from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SkyDetail {
+    /// The 4k map: a cube of 1024-texel faces, 34 MB on the GPU.
+    K4,
+    /// The 8k map: 2048 texels, 134 MB.
+    K8,
+    /// The 16k map: 4096 texels, 537 MB.
+    K16,
+}
+
+impl SkyDetail {
+    /// The levels, smallest first.
+    pub const ALL: [Self; 3] = [Self::K4, Self::K8, Self::K16];
+
+    /// Its name, `fetch-sky`'s: `4k`, `8k`, `16k`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::K4 => DETAILS[0].name,
+            Self::K8 => DETAILS[1].name,
+            Self::K16 => DETAILS[2].name,
+        }
+    }
+
+    /// Parse a level by name, case-insensitively: `4k`, `8k`, or `16k`.
+    pub fn parse(value: &str) -> Option<Self> {
+        let value = value.to_ascii_lowercase();
+        Self::ALL.into_iter().find(|detail| detail.name() == value)
+    }
+}
+
 /// How long the frame-time benchmark warms up and records.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BenchConfig {
@@ -140,8 +240,10 @@ pub struct PerformanceSettings {
     pub black_hole: bool,
     /// How finely the black hole's light is followed.
     pub black_hole_quality: BlackHoleQuality,
-    /// Whether the black hole's sky has stars.
-    pub black_hole_stars: bool,
+    /// What the sky behind the black holes and the wormhole shows.
+    pub sky: SkyMode,
+    /// How detailed the real sky's Milky Way is.
+    pub sky_detail: SkyDetail,
     /// `Some` when the frame-time benchmark is on.
     pub bench: Option<BenchConfig>,
 }
@@ -154,7 +256,8 @@ impl Default for PerformanceSettings {
             vsync: DEFAULT_VSYNC,
             black_hole: DEFAULT_BLACK_HOLE,
             black_hole_quality: DEFAULT_BLACK_HOLE_QUALITY,
-            black_hole_stars: DEFAULT_BLACK_HOLE_STARS,
+            sky: DEFAULT_SKY,
+            sky_detail: DEFAULT_SKY_DETAIL,
             bench: None,
         }
     }
@@ -231,8 +334,19 @@ impl PerformanceSettings {
                 expected: "low, medium, or high",
             })?;
         }
-        if let Some(value) = lookup(BLACK_HOLE_STARS_VAR) {
-            settings.black_hole_stars = parse_switch(BLACK_HOLE_STARS_VAR, value)?;
+        if let Some(value) = lookup(SKY_VAR) {
+            settings.sky = SkyMode::parse(&value).ok_or(SettingsError {
+                variable: SKY_VAR,
+                value,
+                expected: "off, generated, or real",
+            })?;
+        }
+        if let Some(value) = lookup(SKY_DETAIL_VAR) {
+            settings.sky_detail = SkyDetail::parse(&value).ok_or(SettingsError {
+                variable: SKY_DETAIL_VAR,
+                value,
+                expected: "4k, 8k, or 16k",
+            })?;
         }
         if let Some(value) = lookup(BENCH_VAR) {
             if parse_switch(BENCH_VAR, value)? {

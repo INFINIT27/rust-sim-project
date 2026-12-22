@@ -7,7 +7,7 @@ use crate::config::files::{
     CameraFile, CollisionFile, CreekFile, PerformanceFile, SpacecraftFile, StreamFile, TrailsFile,
     UiFile, WormholeFile,
 };
-use crate::performance::AntiAliasing;
+use crate::performance::{AntiAliasing, SkyDetail, SkyMode};
 use crate::projects::fluids::creek::Step;
 use crate::projects::fluids::stream::Rock;
 use crate::projects::interstellar::wormhole::WormholeForm;
@@ -115,6 +115,39 @@ fn a_key_changes_only_its_own_setting() {
         performance.floor_eclipse,
         PerformanceSettings::default().floor_eclipse
     );
+}
+
+#[test]
+fn the_sky_is_read_and_an_older_files_stars_switch_still_loads() {
+    let performance = parse(
+        "sky = \"generated\"\nsky_detail = \"16k\"",
+        PerformanceFile::into_runtime,
+    )
+    .unwrap();
+    assert_eq!(performance.sky, SkyMode::Generated);
+    assert_eq!(performance.sky_detail, SkyDetail::K16);
+
+    // Before 2026-12-21 the sky was a switch, `black_hole_stars`; off is still off.
+    let older = parse(
+        "sky = \"real\"\nblack_hole_stars = false",
+        PerformanceFile::into_runtime,
+    )
+    .unwrap();
+    assert_eq!(older.sky, SkyMode::Off);
+    let on = parse(
+        "sky = \"real\"\nblack_hole_stars = true",
+        PerformanceFile::into_runtime,
+    )
+    .unwrap();
+    assert_eq!(on.sky, SkyMode::Real);
+    // Saving writes the new keys only.
+    let saved = toml::to_string(&PerformanceFile::from_runtime(&older)).unwrap();
+    assert!(saved.contains("sky = \"off\"") && !saved.contains("black_hole_stars"));
+
+    let error = parse("sky = \"stars\"", PerformanceFile::into_runtime).unwrap_err();
+    assert!(error.contains("`sky`"), "{error}");
+    let error = parse("sky_detail = \"2k\"", PerformanceFile::into_runtime).unwrap_err();
+    assert!(error.contains("sky_detail"), "{error}");
 }
 
 #[test]

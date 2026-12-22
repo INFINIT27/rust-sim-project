@@ -2,7 +2,7 @@
 //! gas texture, and the shader's text against its Rust twin, `kerr_ray.rs`.
 
 use super::*;
-use crate::performance::BlackHoleQuality;
+use crate::performance::{BlackHoleQuality, SkyMode};
 use crate::render::constants::{
     BLACK_HOLE_EXPOSURE, BLACK_HOLE_OUTLINE_COLOUR, BLACK_HOLE_OUTLINE_WIDTH_PX,
     DISC_OUTER_RADIUS_RG, KERR_RAY_MAX_CROSSINGS, KERR_RAY_MAX_STEPS, KERR_RAY_PROFILE_SAMPLES,
@@ -79,7 +79,7 @@ fn the_settings_choose_the_step_and_the_stars() {
     for quality in BlackHoleQuality::ALL {
         let settings = PerformanceSettings {
             black_hole_quality: quality,
-            black_hole_stars: false,
+            sky: SkyMode::Off,
             ..PerformanceSettings::default()
         };
         let uniform = uniform_for(&profile, BlackHoleView::Shaded, &settings).unwrap();
@@ -212,7 +212,10 @@ fn the_shader_mirrors_its_twin() {
         "let star = normalize((cell + 0.5 + 0.8 * jitter) / cells);",
         "let brightness = settings.z * (0.05 + 0.95 * pow(unit(h), 6.0));",
         "let temperature = 2500.0 + 9500.0 * unit(h);",
-        "return finish(colour + transmittance * star_field(-normalize(dx), lapse), 0.0);",
+        // The sky is added in the fragment, once the sky's footprint can be taken.
+        "escaped = vec4<f32>(-normalize(dx), transmittance);",
+        "light = star_field(escaped.xyz, lapse);",
+        "pixel = finish(escaped_colour + escaped.w * light, 0.0);",
         "sample = vec2<f32>(edge.x, max(edge.y, 0.05) * fade);",
         "colour = colour + transmittance * covered * disc_colour(hit, lapse);",
         "transmittance = transmittance * (1.0 - covered);",
@@ -463,12 +466,13 @@ fn the_material_is_opaque_with_stars_and_blended_without() {
     let profile = DiscProfile::new(MASS, 0.9).unwrap();
     let with = PerformanceSettings::default();
     let without = PerformanceSettings {
-        black_hole_stars: false,
+        sky: SkyMode::Off,
         ..PerformanceSettings::default()
     };
     let material = |settings: &PerformanceSettings| BlackHoleMaterial {
         uniform: uniform_for(&profile, BlackHoleView::Shaded, settings).unwrap(),
         gas: Handle::default(),
+        ..Default::default()
     };
     assert!(matches!(material(&with).alpha_mode(), AlphaMode::Opaque));
     assert!(matches!(material(&without).alpha_mode(), AlphaMode::Blend));

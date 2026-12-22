@@ -3,7 +3,7 @@
 //! Per `.claude/steering/constants.md` this is the layer's only constants module. Each default's
 //! doc says what was measured to choose it.
 
-use crate::performance::settings::{AntiAliasing, BlackHoleQuality};
+use crate::performance::settings::{AntiAliasing, BlackHoleQuality, SkyDetail, SkyMode};
 
 /// Anti-aliasing the app ships with: `4×` MSAA.
 ///
@@ -146,15 +146,30 @@ pub const DEFAULT_BLACK_HOLE: bool = true;
 /// **If you change it.** Low roughly halves the shader's cost, High doubles it.
 pub const DEFAULT_BLACK_HOLE_QUALITY: BlackHoleQuality = BlackHoleQuality::Medium;
 
-/// Whether the black hole's sky has stars by default: yes.
+/// What the sky behind the black holes and the wormhole shows by default: the real sky.
 ///
-/// **Why this value.** A star field shows the lens bending everywhere, not only on the disc: stars
-/// crowd towards the shadow's edge and appear twice, either side of it.
+/// **Why this value.** The real Milky Way and stars show the lens bending everywhere, not only on
+/// the disc: stars crowd towards the shadow's edge and appear twice, either side of it, and the
+/// Milky Way bends into arcs. Without `fetch-sky`'s files it falls back to the generated stars by
+/// itself, so the default is right with or without them.
 ///
-/// **Used by.** [`crate::render::black_hole_view`].
+/// **Used by.** [`crate::performance::settings::PerformanceSettings::default`], and through it
+/// `config/performance.toml` and `RGA_SKY` when unset.
 ///
-/// **If you change it.** The sky round the hole is the scene's background colour.
-pub const DEFAULT_BLACK_HOLE_STARS: bool = true;
+/// **If you change it.** `Generated` is the sky before 2026-12-21; `Off` the scene's background.
+pub const DEFAULT_SKY: SkyMode = SkyMode::Real;
+
+/// The real sky's Milky Way detail by default: `8k`.
+///
+/// **Why this value.** A cube of 2048-texel faces: a texel about `0.044°`, near a pixel at 1080p
+/// over a 70° field, for 134 MB of GPU memory. `16k` (537 MB) is for 4K screens and close looks
+/// at the lensed Milky Way; `4k` (34 MB) for small GPUs. When the level asked for was not
+/// fetched, the next smaller one that was is used.
+///
+/// **Used by.** As [`DEFAULT_SKY`].
+///
+/// **If you change it.** Each step up costs four times the memory and load time.
+pub const DEFAULT_SKY_DETAIL: SkyDetail = SkyDetail::K8;
 
 /// Environment variable toggling the ray-marched black hole: `on` or `off`.
 ///
@@ -174,11 +189,21 @@ pub const BLACK_HOLE_VAR: &str = "RGA_BLACK_HOLE";
 /// **If you change it.** Update the README, as for [`ANTI_ALIASING_VAR`].
 pub const BLACK_HOLE_QUALITY_VAR: &str = "RGA_BLACK_HOLE_QUALITY";
 
-/// Environment variable toggling the black hole's stars: `on` or `off`.
+/// Environment variable choosing the sky behind the black holes and the wormhole: `off`,
+/// `generated`, or `real`.
 ///
 /// **Why this value.** See [`ANTI_ALIASING_VAR`] for the prefix.
 ///
 /// **Used by.** [`crate::performance::settings::PerformanceSettings::from_lookup`].
 ///
 /// **If you change it.** Update the README, as for [`ANTI_ALIASING_VAR`].
-pub const BLACK_HOLE_STARS_VAR: &str = "RGA_BLACK_HOLE_STARS";
+pub const SKY_VAR: &str = "RGA_SKY";
+
+/// Environment variable choosing the real sky's Milky Way detail: `4k`, `8k`, or `16k`.
+///
+/// **Why this value.** See [`ANTI_ALIASING_VAR`] for the prefix.
+///
+/// **Used by.** [`crate::performance::settings::PerformanceSettings::from_lookup`].
+///
+/// **If you change it.** Update the README, as for [`ANTI_ALIASING_VAR`].
+pub const SKY_DETAIL_VAR: &str = "RGA_SKY_DETAIL";

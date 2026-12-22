@@ -22,7 +22,7 @@ use crate::core::constants::{
 };
 use crate::core::scene::{CollisionSettings, Color, PlanetModel};
 use crate::input::camera::CameraSettings;
-use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings};
+use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings, SkyDetail, SkyMode};
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::projects::fluids::creek::{CreekSettings, Step};
 use crate::projects::fluids::stream::{Rock, StreamSettings};
@@ -822,8 +822,13 @@ pub struct PerformanceFile {
     pub black_hole: bool,
     /// `low`, `medium`, or `high`: how finely the black hole's light is followed.
     pub black_hole_quality: String,
-    /// Whether the black hole's sky has stars.
-    pub black_hole_stars: bool,
+    /// `off`, `generated`, or `real`: the sky behind the black holes and the wormhole.
+    pub sky: String,
+    /// `4k`, `8k`, or `16k`: the real sky's Milky Way detail.
+    pub sky_detail: String,
+    /// The switch `sky` replaced, still read so older files load: `false` is `sky = "off"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub black_hole_stars: Option<bool>,
 }
 
 impl Default for PerformanceFile {
@@ -841,7 +846,9 @@ impl PerformanceFile {
             vsync: settings.vsync,
             black_hole: settings.black_hole,
             black_hole_quality: settings.black_hole_quality.name().to_string(),
-            black_hole_stars: settings.black_hole_stars,
+            sky: settings.sky.name().to_string(),
+            sky_detail: settings.sky_detail.name().to_string(),
+            black_hole_stars: None,
         }
     }
 }
@@ -863,13 +870,25 @@ impl PerformanceFile {
                     self.black_hole_quality
                 )
             })?;
+        let mut sky = SkyMode::parse(&self.sky)
+            .ok_or_else(|| format!("`sky` must be off, generated, or real, got {:?}", self.sky))?;
+        if self.black_hole_stars == Some(false) {
+            sky = SkyMode::Off;
+        }
+        let sky_detail = SkyDetail::parse(&self.sky_detail).ok_or_else(|| {
+            format!(
+                "`sky_detail` must be 4k, 8k, or 16k, got {:?}",
+                self.sky_detail
+            )
+        })?;
         Ok(PerformanceSettings {
             anti_aliasing,
             floor_eclipse: self.floor_eclipse,
             vsync: self.vsync,
             black_hole: self.black_hole,
             black_hole_quality,
-            black_hole_stars: self.black_hole_stars,
+            sky,
+            sky_detail,
             bench: None,
         })
     }

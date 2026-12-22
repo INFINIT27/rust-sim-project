@@ -15,7 +15,7 @@ so two configurations can be compared without a rebuild. The API is documented i
 | File | Job |
 | --- | --- |
 | `mod.rs` | `PerformancePlugin`: inserts the settings, sets MSAA, adds SMAA/FXAA to cameras, runs the benchmark. `apply_performance_settings_system` re-applies MSAA, the post-process pass, and vsync when the settings change (from the menu's video page). |
-| `settings.rs` | `PerformanceSettings` and `AntiAliasing`, parsed from the environment over a base (`from_env_over`), which `main.rs` takes from `config/performance.toml`; a misspelt value is an error. |
+| `settings.rs` | `PerformanceSettings`, `AntiAliasing`, `BlackHoleQuality`, `SkyMode` and `SkyDetail`, parsed from the environment over a base (`from_env_over`), which `main.rs` takes from `config/performance.toml`; a misspelt value is an error. |
 | `bench.rs` | The benchmark: warm up, record frame times, print one `BENCH …` line, exit. |
 | `constants.rs` | Defaults and variable names, each with the measurement behind it. |
 | `scripts/bench.sh` | Runs the benchmark N times per experiment and appends results to a TSV. |
@@ -30,7 +30,8 @@ so two configurations can be compared without a rebuild. The API is documented i
 | `RGA_VSYNC` | `on` `off` | `on` | Power against uncapped frame rate. Forced off while benchmarking. |
 | `RGA_BLACK_HOLE` | `on` `off` | `on` | The ray-marched black hole (`experiment_6`) against a plain black ball, for a GPU that cannot run it. |
 | `RGA_BLACK_HOLE_QUALITY` | `low` `medium` `high` | `medium` | The ray-marcher's step: Low steps `6%` of the distance from the hole (about `160` fps at `1080p` from `experiment_6`'s opening view), Medium `3%` (`85`), High `1.5%` (`40`). |
-| `RGA_BLACK_HOLE_STARS` | `on` `off` | `on` | The lensed star field round the black hole. |
+| `RGA_SKY` | `off` `generated` `real` | `real` | The sky behind the black holes and the wormhole: nothing, the generated stars, or NASA's Milky Way and the Hipparcos and Tycho-2 stars (the generated stars until `fetch-sky` has made them; see [`sky/`](../sky/README.md)). |
+| `RGA_SKY_DETAIL` | `4k` `8k` `16k` | `8k` | The real sky's Milky Way: 34, 134 or 537 MB of GPU memory; a level not fetched falls back to the next smaller one. |
 | `RGA_BENCH` | `on` `off` | `off` | Runs the benchmark instead of an interactive session. |
 | `RGA_BENCH_WARMUP` / `RGA_BENCH_SECONDS` | seconds | `3` / `10` | Benchmark timing. |
 | `RGA_GPU_PROFILE` | `on` `off` | `off` | The GPU pass timer (`src/compute/profiler.rs`): the particle kernels' GPU time by group, in the debug overlay and, while benchmarking, on a `GPU_PROFILE` line after the `BENCH` line. Splits each substep into several passes, so it is off unless asked for. |

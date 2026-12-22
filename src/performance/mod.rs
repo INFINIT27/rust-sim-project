@@ -36,7 +36,8 @@ mod floor_eclipse_tests;
 mod plugin_tests;
 
 pub use settings::{
-    AntiAliasing, BenchConfig, BlackHoleQuality, PerformanceSettings, SettingsError,
+    AntiAliasing, BenchConfig, BlackHoleQuality, PerformanceSettings, SettingsError, SkyDetail,
+    SkyMode,
 };
 
 /// Applies a [`PerformanceSettings`]: inserts it as a resource, sets MSAA, puts the post-process

@@ -215,7 +215,8 @@ fn every_field_reads_and_writes_its_own_setting() {
             vsync: false,
             black_hole: true,
             black_hole_quality: BlackHoleQuality::High,
-            black_hole_stars: false,
+            sky: SkyMode::Off,
+            sky_detail: SkyDetail::K16,
             bench: None,
         },
     );

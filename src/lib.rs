@@ -24,6 +24,9 @@
 //! - [`spacecraft`] — what a craft is (the [`Fleet`] the menu chooses from), how it plans a flight
 //!   between two bodies, how it flies it, and what it cost. Above [`core`], and like it
 //!   Bevy-free but for `bevy::math`.
+//! - [`sky`] — the real sky's data: NASA's Milky Way maps and the Hipparcos and Tycho-2 stars,
+//!   turned into the cube maps and star tables [`render::sky`] draws, by the `fetch-sky` tool.
+//!   Bevy-free but for `bevy::math`.
 //!
 //! Every public item is re-exported at the crate root below, so consumers
 //! never name a layer: the module tree can be reshaped without breaking them.
@@ -51,6 +54,7 @@ pub mod performance;
 pub mod physics_utils;
 pub mod projects;
 pub mod render;
+pub mod sky;
 pub mod spacecraft;
 pub mod time;
 pub mod ui;
@@ -314,7 +318,7 @@ pub use crate::render::eclipse::{
 // Performance: the quality-versus-frame-time switches, read from the environment, and the benchmark.
 pub use crate::performance::{
     apply_performance_settings_system, AntiAliasing, BenchConfig, PerformancePlugin,
-    PerformanceSettings, SettingsError,
+    PerformanceSettings, SettingsError, SkyDetail, SkyMode,
 };
 
 // Re-export the scene-plugin surface so consumers can write
@@ -363,6 +367,40 @@ pub use crate::render::wormhole_view::{
     sync_wormhole_view_system, WormholeMaterial, WormholeMouth, WormholeSphere, WormholeUniform,
     WormholeViewPlugin,
 };
+// The real sky behind the black holes and the wormhole: the shader's twin, the uniform and the
+// loader (`render::sky`), and the files `fetch-sky` makes from NASA's maps and the Hipparcos and
+// Tycho-2 catalogues (`sky`).
+pub use crate::render::sky::{
+    cells_round, cube_image, footprint_reach, glow_weight, jacobian, largest_stretch, load_sky,
+    load_sky_system, narrowest_cell_rad, point_star_light, point_stars, sky_dir, sky_from_world,
+    star_tables, table_image, tangent_basis, LoadedSky, SkyAssets, SkyBinding, SkyFiles, SkyPlugin,
+    SkyUniform,
+};
+pub use crate::sky::catalogue::{
+    johnson_from_tycho, read_hipparcos, read_tdat, read_tycho2, shuffle_reach_rad, shuffled,
+    star_colour, temperature_from_b_minus_v, CatalogueStar, TdatFields,
+};
+pub use crate::sky::constants::{
+    BRIGHT_STARS_FILE, B_MINUS_V_RANGE, CALIBRATION_BRIGHT_STAR_CLEARANCE_DEG,
+    CALIBRATION_BRIGHT_V, CALIBRATION_MIN_PATCHES, CALIBRATION_PATCHES_PER_FACE_EDGE,
+    COLOURLESS_TEMPERATURE_K, DETAILS, ELSEWHERE_SEED, FACES, FAINTEST_V,
+    GALACTIC_NODE_LONGITUDE_DEG, HEASARC_TABLES_URL, HIPPARCOS_EPOCH_YR, HIPPARCOS_FILE,
+    HIPPARCOS_LIMIT_V, LUMINANCE, MILKYWAY_SUPERSAMPLE, NASA_STAR_MAPS_URL,
+    NORTH_GALACTIC_POLE_DEC_DEG, NORTH_GALACTIC_POLE_RA_DEG, SHUFFLE_ANYWHERE_V, SKY_DIR_NAME,
+    SKY_EPOCH_YR, SKY_FILE_VERSION, STARGLOW_FACE_TEXELS, STARGLOW_FILE, STARS_ELSEWHERE_FILE,
+    STARS_FILE, STAR_CELLS_PER_FACE_EDGE, STAR_TEMPERATURE_STEP_K, STAR_V_OFFSET, STAR_V_STEPS,
+    TYCHO2_FILE,
+};
+pub use crate::sky::cube::{
+    cell_of, cell_width_rad, decode_rgb9e5, downsample, encode_rgb9e5, face_uv, face_with_mips,
+    mip_count, render_face, rgb9e5_max, texel_solid_angle,
+};
+pub use crate::sky::fetch::{
+    calibrate, detail, star_glow, write_cube, Calibration, Detail, Equirect, FetchOptions,
+};
+pub use crate::sky::files::{CubeFile, GpuStar, StarFile};
+pub use crate::sky::frame::{carried, equatorial, from_rows, galactic_from_icrs, ra_dec};
+pub use crate::sky::milkyway_file;
 // The fluid experiments (`experiment_11`, `experiment_12`), run and drawn in metres.
 pub use crate::render::stream::{
     bed_mesh, fluid_setup, grid_indices, grid_normals, readout, water_mesh, world_point, yaw_pitch,
@@ -398,6 +436,12 @@ pub use crate::render::constants::{
     TRAIL_LINE_WIDTH_PX, TRAIL_MAX_SAMPLES, TRAIL_MAX_TURN_RADIANS, TRAIL_MIN_SAMPLE_SPACING_UNITS,
     TRAIL_MIN_SPACING_FRACTION, TRAIL_MOON_SAMPLES_PER_ORBIT, TRAIL_TAIL_ALPHA,
     TRAIL_TARGET_SEGMENTS,
+};
+// The real sky's constants (`render::sky`).
+pub use crate::render::constants::{
+    SKY_ANISOTROPY, SKY_BRIGHTNESS, SKY_FAR_TILT_DEG, SKY_FAR_TURN_DEG, SKY_HANDOVER,
+    SKY_MAX_MAGNIFICATION, SKY_SHADER_PATH, SKY_STAR_REACH_SIGMAS, SKY_STAR_SIGMA_PX,
+    SKY_STAR_TEXTURE_WIDTH, SKY_TILT_DEG, SKY_TURN_DEG,
 };
 
 // Re-export the camera surface. `spawn_scene_entities` attaches
