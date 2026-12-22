@@ -4,15 +4,20 @@
 //
 // An advance is:
 //   `fastest_partial`  once: each workgroup's fastest wave in the cells as they are, into `partial`;
-//   then for each step, two dispatches:
+//   then for each step, two dispatches, or three on a grid with a brink:
 //     `plan_step`      one workgroup: the fastest over all, the step into `control`, and every
 //                      tracer moved through the cells by that step;
+//     `fly_parcels`    with a brink only: the falling sheet's parcels filled, launched, flown and
+//                      landed (`src/fluid/jet.rs`), what lands left in `landed`;
 //     `update_cells`   every cell a step on, from `cells_in` into `cells_out`, and each workgroup's
 //                      fastest wave in what it wrote, into `partial`, for the next step's plan;
 //   `stats_partial`    once at the end: each workgroup's share of the panel's figures, into `stats`.
 // The two cell buffers swap each step, and an advance takes an even number of steps, so the water
 // always ends where it began, in the buffer the renderer draws. A step planned at `0` (the time
 // asked for is done) copies the cells through unchanged.
+//
+// The falling sheet has no twin: `spills`, `brink_face`, `fall_tracer` and the parcels' functions are
+// the GPU's alone, held to ballistics and to conservation by the GPU tests.
 
 const WORKGROUP: u32 = 256u;
 const DRY: f32 = 1e-6;
@@ -31,6 +36,18 @@ const OUTFLOW: u32 = 1u;
 const INFLOW: u32 = 2u;
 const DEPTH: u32 = 3u;
 
+// Landings in fixed point, so that parcels landing in one cell at once can be summed by integer
+// atomics. `fluid::constants::JET_LANDED_SCALE`.
+const LANDED_SCALE: f32 = 16777216.0;
+
+// Whether the grid has a brink (`p.brink > 0`). Set when the pipelines are made, so that on a grid
+// without one the sheet is compiled out, and the scheme's arithmetic is compiled as if it were not
+// here: a branch in `x_face`, even one never taken, changes how the compiler rounds.
+override JET: bool = false;
+
+const FILLING: f32 = 1.0;
+const FLYING: f32 = 2.0;
+
 struct Params {
     nx: u32,
     ny: u32,
@@ -45,6 +62,10 @@ struct Params {
     depth: vec4<f32>,
     span_from: vec4<f32>,
     span_to: vec4<f32>,
+    brink: u32,
+    foot: u32,
+    slots: u32,
+    interval: f32,
 }
 
 struct Control {
@@ -53,9 +74,11 @@ struct Control {
     elapsed: f32,
     steps: u32,
     last_dt: f32,
-    pad0: f32,
-    pad1: f32,
-    pad2: f32,
+    // The sheet's, kept from one advance to the next: how long the parcels at the brink have been
+    // filling, which slot they are, and whether this step launches them.
+    jet_age: f32,
+    jet_slot: u32,
+    jet_launch: u32,
 }
 
 struct Face {
@@ -63,10 +86,18 @@ struct Face {
     right: vec3<f32>,
 }
 
-// `[x, y, u, v]` and `[age, surface, alive, 0]`.
+// `[x, y, u, v]` and `[age, surface, alive, falling]`: `falling` is its vertical velocity in a
+// falling sheet, below `0` there and `0` on the water.
 struct Tracer {
     motion: vec4<f32>,
     state: vec4<f32>,
+}
+
+// `[x, y, z, volume]` and `[u, v, w, state]`. While filling, `x` is how long it has been and `u, v`
+// its momentum over the density.
+struct Parcel {
+    place: vec4<f32>,
+    motion: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> p: Params;
@@ -76,6 +107,10 @@ struct Tracer {
 @group(0) @binding(4) var<storage, read_write> control: Control;
 @group(0) @binding(5) var<storage, read_write> tracers: array<Tracer>;
 @group(0) @binding(6) var<storage, read_write> stats: array<vec4<f32>>;
+// `slots` parcels a row, row by row; and three values a cell: the depth and the two discharges
+// landed in it this step.
+@group(0) @binding(7) var<storage, read_write> parcels: array<Parcel>;
+@group(0) @binding(8) var<storage, read_write> landed: array<atomic<i32>>;
 
 var<workgroup> shared_max: array<f32, WORKGROUP>;
 var<workgroup> shared_stats: array<vec4<f32>, WORKGROUP>;
@@ -219,7 +254,30 @@ fn cell(i: i32, j: i32) -> vec4<f32> {
     return at(i, j);
 }
 
+// Whether row `j`'s water falls from the brink through the air: there is one, and the water at its
+// foot has not filled to it.
+fn spills(j: i32) -> bool {
+    if (!JET) {
+        return false;
+    }
+    let foot = at(i32(p.foot), j);
+    return foot.x + foot.w < at(i32(p.brink) - 1, j).w;
+}
+
+// The brink's face where row `j` spills: the cell above loses its flux into a dry cell, a free
+// overfall, which the parcels take; the cell below has the cliff at its back, a wall.
+fn brink_face(j: i32) -> Face {
+    let above = at(i32(p.brink) - 1, j);
+    let below = at(i32(p.brink), j);
+    let over = face_flux(p.gravity, above, vec4<f32>(0.0, 0.0, 0.0, above.w));
+    let cliff = vec4<f32>(0.0, 0.0, 0.0, below.x + below.w);
+    return Face(over.left, face_flux(p.gravity, cliff, below).right);
+}
+
 fn x_face(i: i32, j: i32) -> Face {
+    if (JET && i == i32(p.brink) && spills(j)) {
+        return brink_face(j);
+    }
     let nx = i32(p.nx);
     let along = along_x_side(j);
     if (i == 0 && side_kind(WEST, along) == INFLOW) {
@@ -347,9 +405,35 @@ fn velocity_at(x: f32, y: f32) -> vec3<f32> {
     return vec3<f32>(mix(low, high, ty), 1.0);
 }
 
+// A tracer in the falling sheet a step on, flying as a parcel does; on the water again once it is
+// down to it.
+fn fall_tracer(tracer: Tracer, dt: f32) -> Tracer {
+    var out = tracer;
+    out.state.x = tracer.state.x + dt;
+    let w = tracer.state.w;
+    let place = tracer.motion.xy + dt * tracer.motion.zw;
+    let z = tracer.state.y + dt * w - 0.5 * p.gravity * dt * dt;
+    let under = cell_under(place.x, place.y);
+    if (under < 0) {
+        out.state.z = 0.0;
+        return out;
+    }
+    let c = cells_in[u32(under)];
+    out.motion = vec4<f32>(place, tracer.motion.zw);
+    out.state.y = max(z, c.x + c.w);
+    out.state.w = w - p.gravity * dt;
+    if (z <= c.x + c.w) {
+        out.state.w = 0.0;
+    }
+    return out;
+}
+
 fn advect_tracer(tracer: Tracer, dt: f32) -> Tracer {
     if (tracer.state.z <= 0.5 || dt <= 0.0) {
         return tracer;
+    }
+    if (JET && tracer.state.w < 0.0) {
+        return fall_tracer(tracer, dt);
     }
     var out = tracer;
     out.state.x = tracer.state.x + dt;
@@ -358,6 +442,17 @@ fn advect_tracer(tracer: Tracer, dt: f32) -> Tracer {
     let first = velocity_at(x, y);
     if (first.z <= 0.5) {
         out.state.z = 0.0;
+        return out;
+    }
+    let brink = f32(p.brink) * p.dx;
+    let row = i32(floor(y / p.dy));
+    if (JET && x < brink && x + dt * first.x >= brink && spills(row)) {
+        // Over the brink: off with the sheet, on its top.
+        let flux = brink_face(row).left;
+        let velocity = flux.yz / flux.x;
+        out.motion = vec4<f32>(brink, y, velocity);
+        out.state.y = at(i32(p.brink) - 1, row).w + flux.x / velocity.x;
+        out.state.w = -p.gravity * 1e-6;
         return out;
     }
     let mx = x + 0.5 * dt * first.x;
@@ -378,6 +473,72 @@ fn advect_tracer(tracer: Tracer, dt: f32) -> Tracer {
     let c = cells_in[u32(under)];
     out.state.y = c.x + c.w;
     return out;
+}
+
+// Add `depth` metres of water moving at `velocity` to cell `k`, at the end of this step.
+fn land(k: u32, depth: f32, velocity: vec2<f32>) {
+    atomicAdd(&landed[3u * k], i32(round(depth * LANDED_SCALE)));
+    atomicAdd(&landed[3u * k + 1u], i32(round(depth * velocity.x * LANDED_SCALE)));
+    atomicAdd(&landed[3u * k + 2u], i32(round(depth * velocity.y * LANDED_SCALE)));
+}
+
+// Cell `k`'s water with what landed in it this step, which is taken.
+fn with_landed(k: u32, c: vec4<f32>) -> vec4<f32> {
+    let depth = atomicExchange(&landed[3u * k], 0);
+    let qx = atomicExchange(&landed[3u * k + 1u], 0);
+    let qy = atomicExchange(&landed[3u * k + 2u], 0);
+    return c + vec4<f32>(vec3<f32>(f32(depth), f32(qx), f32(qy)) / LANDED_SCALE, 0.0);
+}
+
+// The parcel at the brink of row `row` after `dt` more of the flux over it; launched if it is time,
+// level, at the flux's momentum over its mass, from the middle of the sheet and of the row.
+fn fill_parcel(before: Parcel, row: u32, dt: f32) -> Parcel {
+    var parcel = before;
+    if (parcel.motion.w != FILLING) {
+        parcel = Parcel(vec4<f32>(0.0), vec4<f32>(0.0, 0.0, 0.0, FILLING));
+    }
+    parcel.place.x += dt;
+    if (spills(i32(row))) {
+        let taken = brink_face(i32(row)).left * dt * p.dy;
+        parcel.place.w += taken.x;
+        parcel.motion.x += taken.y;
+        parcel.motion.y += taken.z;
+    }
+    if (control.jet_launch == 0u) {
+        return parcel;
+    }
+    let volume = parcel.place.w;
+    if (volume <= 0.0) {
+        return Parcel(vec4<f32>(0.0), vec4<f32>(0.0));
+    }
+    let velocity = parcel.motion.xy / volume;
+    let thickness = volume / (p.dy * parcel.place.x * velocity.x);
+    let bed = at(i32(p.brink) - 1, i32(row)).w;
+    let place = vec3<f32>(
+        f32(p.brink) * p.dx,
+        along_x_side(i32(row)),
+        bed + 0.5 * thickness,
+    );
+    return Parcel(vec4<f32>(place, volume), vec4<f32>(velocity, 0.0, FLYING));
+}
+
+// A parcel in the air a step on: its exact path under gravity. Once down to the water or the bed
+// under it, or if `last` (its turn at the brink comes next), it lands.
+fn fly_parcel(before: Parcel, last: bool, dt: f32) -> Parcel {
+    let fall = vec3<f32>(0.0, 0.0, p.gravity * dt);
+    let place = before.place.xyz + dt * (before.motion.xyz - 0.5 * fall);
+    let i = u32(clamp(floor(place.x / p.dx), 0.0, f32(p.nx - 1u)));
+    let j = u32(clamp(floor(place.y / p.dy), 0.0, f32(p.ny - 1u)));
+    let k = j * p.nx + i;
+    let c = cells_in[k];
+    if (last || place.z <= c.x + c.w) {
+        land(k, before.place.w / (p.dx * p.dy), before.motion.xy);
+        return Parcel(vec4<f32>(0.0), vec4<f32>(0.0));
+    }
+    return Parcel(
+        vec4<f32>(place, before.place.w),
+        vec4<f32>(before.motion.xyz - fall, FLYING),
+    );
 }
 
 fn cell_stats(k: u32, c: vec4<f32>) -> vec4<f32> {
@@ -451,6 +612,16 @@ fn plan_step(@builtin(local_invocation_index) local: u32) {
             control.elapsed += dt;
             control.steps += 1u;
             control.last_dt = dt;
+            // The sheet's clock: the next slot after a launch, and a launch once this one is full.
+            if (control.jet_launch == 1u) {
+                control.jet_slot = (control.jet_slot + 1u) % p.slots;
+                control.jet_age = 0.0;
+                control.jet_launch = 0u;
+            }
+            control.jet_age += dt;
+            if (control.jet_age >= p.interval) {
+                control.jet_launch = 1u;
+            }
         }
         shared_dt = dt;
     }
@@ -458,6 +629,22 @@ fn plan_step(@builtin(local_invocation_index) local: u32) {
     let dt = shared_dt;
     for (var t = local; t < p.tracers; t += WORKGROUP) {
         tracers[t] = advect_tracer(tracers[t], dt);
+    }
+}
+
+@compute @workgroup_size(256)
+fn fly_parcels(@builtin(global_invocation_id) global: vec3<u32>) {
+    let k = global.x;
+    let dt = control.dt;
+    if (!JET || k >= p.ny * p.slots || dt <= 0.0) {
+        return;
+    }
+    let slot = k % p.slots;
+    if (slot == control.jet_slot) {
+        parcels[k] = fill_parcel(parcels[k], k / p.slots, dt);
+    } else if (parcels[k].motion.w == FLYING) {
+        let last = slot == (control.jet_slot + 1u) % p.slots;
+        parcels[k] = fly_parcel(parcels[k], last, dt);
     }
 }
 
@@ -470,7 +657,10 @@ fn update_cells(
     let k = global.x;
     var s = 0.0;
     if (k < p.nx * p.ny) {
-        let next = update(k, control.dt);
+        var next = update(k, control.dt);
+        if (JET && control.dt > 0.0) {
+            next = with_landed(k, next);
+        }
         cells_out[k] = next;
         s = speed(next);
     }

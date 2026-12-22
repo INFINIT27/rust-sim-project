@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::compute::constants::SHALLOW_WATER_WORKGROUP;
-use crate::fluid::constants::{SHALLOW_WATER_COURANT, TWIN_DRY_DEPTH_M, TWIN_FIGURE_DEPTH_M};
+use crate::fluid::constants::{
+    JET_LANDED_SCALE, SHALLOW_WATER_COURANT, TWIN_DRY_DEPTH_M, TWIN_FIGURE_DEPTH_M,
+};
 use crate::fluid::twin::{
     Stats, Tracer, DEPTH, EAST, INFLOW, NORTH, OUTFLOW, SOUTH, WALL, WEST, WHOLE_SIDE,
 };
@@ -80,6 +82,7 @@ fn the_shader_mirrors_its_twin() {
         "the figures' depth"
     );
     assert_eq!(constant(&source, "COURANT"), SHALLOW_WATER_COURANT);
+    assert_eq!(constant(&source, "LANDED_SCALE") as f32, JET_LANDED_SCALE);
     for (name, side) in [
         ("WEST", WEST),
         ("EAST", EAST),
@@ -101,7 +104,7 @@ fn the_shader_mirrors_its_twin() {
         source
             .matches(&format!("@workgroup_size({SHALLOW_WATER_WORKGROUP})"))
             .count(),
-        4
+        5
     );
     // The pieces most easily got wrong in a transcription, as the twin has them.
     let update = function(&source, "update");
@@ -132,7 +135,13 @@ fn the_uniform_is_laid_out_as_the_shader_reads_it() {
         span_from: [2.0, -WHOLE_SIDE, -WHOLE_SIDE, -WHOLE_SIDE],
         span_to: [6.0, WHOLE_SIDE, WHOLE_SIDE, WHOLE_SIDE],
     };
-    let bytes = params_bytes(&params, 47, 9);
+    let jet = JetParams {
+        brink: 12,
+        foot: 15,
+        slots: 64,
+        interval: 0.5,
+    };
+    let bytes = params_bytes(&params, &jet, 47, 9);
     assert_eq!(bytes.len() as u64, PARAMS_BYTES);
     let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
     let float = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
@@ -149,6 +158,8 @@ fn the_uniform_is_laid_out_as_the_shader_reads_it() {
     assert_eq!((float(64), float(68)), (-1.0, 0.55));
     assert_eq!((float(80), float(84)), (2.0, -WHOLE_SIDE));
     assert_eq!((float(96), float(100)), (6.0, WHOLE_SIDE));
+    assert_eq!((word(112), word(116), word(120)), (12, 15, 64));
+    assert_eq!(float(124), 0.5);
     // The shader's struct, field for field.
     let source = source();
     let start = source.find("struct Params {").unwrap();
@@ -173,7 +184,11 @@ fn the_uniform_is_laid_out_as_the_shader_reads_it() {
             "discharge",
             "depth",
             "span_from",
-            "span_to"
+            "span_to",
+            "brink",
+            "foot",
+            "slots",
+            "interval"
         ]
     );
 }
@@ -195,7 +210,11 @@ fn an_advance_starts_with_all_its_time_left() {
         .take_while(|line| !line.starts_with('}'))
         .map(|line| line.trim().split(':').next().unwrap())
         .collect();
-    assert_eq!(fields[..5], ["dt", "left", "elapsed", "steps", "last_dt"]);
+    assert_eq!(
+        fields[..CONTROL_FRESH_BYTES / 4],
+        ["dt", "left", "elapsed", "steps", "last_dt"],
+        "what each advance starts afresh; the sheet's clock after it runs on"
+    );
 }
 
 #[test]
@@ -213,6 +232,7 @@ fn tracers_go_up_as_eight_floats_each_and_come_back_whole() {
             age: 3.0,
             surface: 0.75,
             alive: true,
+            falling: -1.5,
         },
         Tracer {
             at: [4.0, 0.5],
@@ -220,12 +240,13 @@ fn tracers_go_up_as_eight_floats_each_and_come_back_whole() {
             age: 9.0,
             surface: 0.0,
             alive: false,
+            falling: 0.0,
         },
     ];
     let bytes = tracers_bytes(&tracers);
     assert_eq!(bytes.len() as u64, 2 * TRACER_BYTES);
     let values = floats(&bytes);
-    assert_eq!(values[..8], [1.5, 2.5, 0.25, -0.5, 3.0, 0.75, 1.0, 0.0]);
+    assert_eq!(values[..8], [1.5, 2.5, 0.25, -0.5, 3.0, 0.75, 1.0, -1.5]);
     assert_eq!(values[14], 0.0, "the second is not alive");
     let back: Vec<Tracer> = values.chunks(8).map(Tracer::from_floats).collect();
     assert_eq!(back, tracers);

@@ -10,6 +10,7 @@
 //! | [`shallow_water`] | The solver: [`ShallowWater`](shallow_water::ShallowWater), its [`Boundary`](shallow_water::Boundary)s and [`Physics`](shallow_water::Physics). FullSWOF's first-order scheme: HLL fluxes, the hydrostatic reconstruction, semi-implicit Manning friction. |
 //! | [`analytic`] | Exact solutions from SWASHES (Delestre et al. 2013) to hold it to: Ritter's and Stoker's dam breaks, steady flow over a bump. |
 //! | [`twin`] | The same scheme in `f32`, kernel for kernel as the GPU runs it (`compute/shallow_water.wgsl`): [`ShallowWaterTwin`](twin::ShallowWaterTwin). |
+//! | [`jet`] | A waterfall's falling sheet: the [`Brink`](jet::Brink) the water leaves the grid at and the [`Parcel`](jet::Parcel)s it falls as, which the GPU flies. |
 //! | [`constants`] | The dry depth and the Courant number. |
 //!
 //! # Units and precision
@@ -26,5 +27,6 @@
 
 pub mod analytic;
 pub mod constants;
+pub mod jet;
 pub mod shallow_water;
 pub mod twin;

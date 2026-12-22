@@ -29,6 +29,13 @@
 //!   inner bank and half that down at the outer, in proportion to the bend's curvature.
 //! - **Pebbles.** Smooth seeded noise of the pebble relief over the pebble size, in the channel.
 //! - **The narrows.** The channel narrows and its banks rise to rock walls.
+//! - **The waterfall.** A cliff across the whole valley, its face running half as far as it drops,
+//!   rounded at the brink and the foot, with a plunge pool scoured below, wider than the channel.
+//!   The shallow-water equations have no falling sheet, so on the GPU the water leaves the grid at
+//!   the brink and falls as parcels into the pool ([`crate::fluid::jet`]). On the CPU it turns
+//!   critical at the brink, runs down the face as a thin, supercritical layer that friction holds
+//!   well under free fall's speed, and jumps in the pool. Bare, dark rock shows wherever the floor
+//!   is steep.
 //! - **Boulders**, cos² domes on the bed, placed by a seeded generator.
 //!
 //! The shape's own proportions (how far the bends ease in, the narrows, the steps' pools, where the
@@ -40,6 +47,7 @@
 //! The solver's, as the stream's: `x` metres down the valley from the top, `y` metres across it,
 //! `z` up. The valley floor at the bottom is at `z = 0`.
 
+use crate::fluid::jet::Brink;
 use crate::fluid::shallow_water::{Boundaries, Boundary, Physics, ShallowWater};
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::projects::fluids::constants::{
@@ -47,7 +55,7 @@ use crate::projects::fluids::constants::{
     CREEK_CHANNEL_WIDTH_M, CREEK_DISCHARGE_M3_S, CREEK_LENGTH_M, CREEK_MANNING,
     CREEK_MEANDER_AMPLITUDE_M, CREEK_MEANDER_WAVELENGTH_M, CREEK_NARROWS,
     CREEK_NARROWS_BANK_HEIGHT_M, CREEK_PEBBLES, CREEK_RIFFLE_HEIGHT_M, CREEK_SLOPE, CREEK_STEPS,
-    CREEK_TIME_SCALE, CREEK_TRACERS, CREEK_VALLEY_WIDTH_M,
+    CREEK_TIME_SCALE, CREEK_TRACERS, CREEK_VALLEY_WIDTH_M, CREEK_WATERFALL,
 };
 use crate::projects::fluids::setup::{mix_colour, FluidSetup};
 use crate::projects::fluids::stream::Rock;
@@ -58,6 +66,18 @@ const STEP_LIP: f64 = 0.4; // ALGORITHM CONSTANT: the lip's shape
 /// The pool below a step: how deep it is scoured, and how long, as fractions of its drop.
 const STEP_POOL_DEPTH: f64 = 0.5; // ALGORITHM CONSTANT: the pool's shape
 const STEP_POOL_LENGTH: f64 = 6.0; // ALGORITHM CONSTANT: the pool's shape
+/// How far along the valley the waterfall's face runs, from its brink to its foot, as a fraction of
+/// its drop: a face at `63°` on average and `71°` at its steepest, rounded at the brink and the
+/// foot. Steeper, and the face is fewer cells than the CPU's coarser grid can resolve.
+const FALL_FACE: f64 = 0.5; // ALGORITHM CONSTANT: the fall's shape
+/// The plunge pool at the waterfall's foot: how deep it is scoured, and how long, as fractions of
+/// the drop; and how far beyond the channel's edge it reaches, as a fraction of its half-width.
+const FALL_POOL_DEPTH: f64 = 0.4; // ALGORITHM CONSTANT: the pool's shape
+const FALL_POOL_LENGTH: f64 = 3.0; // ALGORITHM CONSTANT: the pool's shape
+const FALL_POOL_REACH: f64 = 0.4; // ALGORITHM CONSTANT: the pool's shape
+/// How steep the valley floor must be, rise over run, to show bare rock: the waterfall's face and
+/// the steps' (their average slopes are `2` and `1.25`), not the creek's `1%`.
+const ROCK_SLOPE: (f64, f64) = (0.4, 0.9); // ALGORITHM CONSTANT: the colours
 /// How far the narrows' narrowing is eased in and out, as a fraction of the channel's width.
 const NARROWS_EASE: f64 = 0.7; // ALGORITHM CONSTANT: the narrows' shape
 /// How far in from each end of the valley the bends grow to their full swing, as a fraction of a
@@ -123,6 +143,10 @@ pub struct CreekSettings {
     pub pebble_relief_m: f64,
     /// The pebbles' size: the spacing of the relief's bumps, in metres.
     pub pebble_size_m: f64,
+    /// Where the waterfall's brink stands, in metres down the valley.
+    pub waterfall_x_m: f64,
+    /// How far the waterfall drops, in metres: `0` for none.
+    pub waterfall_drop_m: f64,
     /// The steps in the bed.
     pub steps: Vec<Step>,
     /// Where the narrows start, in metres down the valley.
@@ -151,6 +175,7 @@ pub struct CreekSettings {
 impl Default for CreekSettings {
     fn default() -> Self {
         let (narrows_from_m, narrows_to_m, narrows_width_m) = CREEK_NARROWS;
+        let (waterfall_x_m, waterfall_drop_m) = CREEK_WATERFALL;
         let (boulders, boulder_seed) = CREEK_BOULDERS;
         let (pebble_relief_m, pebble_size_m) = CREEK_PEBBLES;
         Self {
@@ -168,6 +193,8 @@ impl Default for CreekSettings {
             bar_height_m: CREEK_BAR_HEIGHT_M,
             pebble_relief_m,
             pebble_size_m,
+            waterfall_x_m,
+            waterfall_drop_m,
             steps: CREEK_STEPS
                 .iter()
                 .map(|&(x_m, drop_m)| Step { x_m, drop_m })
@@ -304,7 +331,7 @@ impl CreekSettings {
     }
 
     /// The valley floor's height at `x`, the channel's even line: the slope down to `0` at the
-    /// bottom, and every step still to come.
+    /// bottom, and the waterfall and every step still to come.
     pub fn floor(&self, x: f64) -> f64 {
         let steps: f64 = self
             .steps
@@ -314,7 +341,51 @@ impl CreekSettings {
                 step.drop_m * (1.0 - smoothstep(step.x_m - lip, step.x_m + lip, x))
             })
             .sum();
-        self.slope * (self.length_m - x) + steps
+        let fall = self.waterfall_drop_m * (1.0 - self.fallen(x));
+        self.slope * (self.length_m - x) + steps + fall
+    }
+
+    /// How much of the waterfall's drop lies upstream of `x`: `0` above its brink, `1` below its
+    /// foot, and a smoothstep down its face between, so the brink and the foot are rounded and the
+    /// face is steepest at its middle.
+    pub fn fallen(&self, x: f64) -> f64 {
+        if self.waterfall_drop_m <= 0.0 {
+            return 0.0;
+        }
+        let foot = self.waterfall_x_m + FALL_FACE * self.waterfall_drop_m;
+        smoothstep(self.waterfall_x_m, foot, x)
+    }
+
+    /// The waterfall's foot, in metres down the valley: where its face meets the pool.
+    pub fn waterfall_foot(&self) -> f64 {
+        self.waterfall_x_m + FALL_FACE * self.waterfall_drop_m
+    }
+
+    /// The waterfall's brink, for its falling sheet: `None` without a waterfall.
+    pub fn brink(&self) -> Option<Brink> {
+        (self.waterfall_drop_m > 0.0).then(|| Brink {
+            x_m: self.waterfall_x_m,
+            foot_m: self.waterfall_foot(),
+            drop_m: self.waterfall_drop_m,
+        })
+    }
+
+    /// The plunge pool's depth at `x` below the even floor, in metres, along the channel's middle:
+    /// a bowl from just under the face's foot downstream, as long as three drops.
+    pub fn plunge_pool(&self, x: f64) -> f64 {
+        if self.waterfall_drop_m <= 0.0 {
+            return 0.0;
+        }
+        let half = 0.5 * FALL_POOL_LENGTH * self.waterfall_drop_m;
+        let centre = self.waterfall_foot() + 0.5 * half;
+        FALL_POOL_DEPTH * self.waterfall_drop_m * bump((x - centre) / half)
+    }
+
+    /// How steep the valley floor is at `x`, the drop per metre: the slope, and down the waterfall's
+    /// face and the steps' far more.
+    pub fn floor_steepness(&self, x: f64) -> f64 {
+        let h = 0.01;
+        (self.floor(x - h) - self.floor(x + h)) / (2.0 * h)
     }
 
     /// The pools' depth below each step at `x`, in metres.
@@ -378,6 +449,11 @@ impl CreekSettings {
             if self.steps.iter().any(|step| (x - step.x_m).abs() < clear) {
                 continue;
             }
+            // Off the waterfall's brink and face, and out of its pool.
+            let pool_end = self.waterfall_foot() + 0.75 * FALL_POOL_LENGTH * self.waterfall_drop_m;
+            if self.waterfall_drop_m > 0.0 && x > self.waterfall_x_m - clear && x < pool_end {
+                continue;
+            }
             let half = 0.5 * self.channel_width(x);
             let y = self.centre_line(x) + across * BOULDER_REACH * half;
             rocks.push(Rock {
@@ -392,7 +468,7 @@ impl CreekSettings {
 
     /// The terrain at `(x, y)` without the boulders: the floor, the riffles, the channel's dish
     /// tilted into its point bar, its bank, and the meadow; the steps' pools and the pebbles only
-    /// in the channel.
+    /// in the channel; the waterfall's plunge pool a little wider.
     pub fn terrain(&self, x: f64, y: f64) -> f64 {
         let half = 0.5 * self.channel_width(x);
         let signed = self.offset(x, y) / half;
@@ -406,7 +482,9 @@ impl CreekSettings {
         let lean = signed.clamp(-1.0, 1.0) * self.bend(x) * (1.0 - self.narrows(x));
         let bar = self.bar_height_m * (lean.max(0.0) - 0.5 * (-lean).max(0.0));
         let in_channel = 1.0 - smoothstep(0.8, 1.2, a);
-        self.floor(x)
+        // The plunge pool is scoured a little wider than the channel.
+        let in_pool = 1.0 - smoothstep(1.0, 1.0 + FALL_POOL_REACH, a);
+        self.floor(x) - self.plunge_pool(x) * in_pool
             + self.riffles(x)
             + dish
             + rise
@@ -441,7 +519,8 @@ impl CreekSettings {
 }
 
 /// The bed's colour at `(x, y)`: grey rock on a boulder; gravel in the channel, lighter and
-/// darker with the pebbles; earth on the banks, rock on the narrows' walls; grass on the meadow.
+/// darker with the pebbles; earth on the banks, rock on the narrows' walls and down the waterfall's
+/// face and the steps'; grass on the meadow.
 fn bed_colour(settings: &CreekSettings, x: f64, y: f64, boulder: f64) -> [f32; 4] {
     let gravel = [0.36, 0.32, 0.25, 1.0];
     let pale = [0.52, 0.48, 0.40, 1.0];
@@ -449,6 +528,7 @@ fn bed_colour(settings: &CreekSettings, x: f64, y: f64, boulder: f64) -> [f32; 4
     let earth = [0.33, 0.24, 0.15, 1.0];
     let grass = [0.16, 0.30, 0.10, 1.0];
     let rock = [0.40, 0.39, 0.38, 1.0];
+    let wet_rock = [0.13, 0.12, 0.11, 1.0];
     let half = 0.5 * settings.channel_width(x);
     let a = settings.offset(x, y).abs() / half;
     let bank = mix_colour(earth, rock, settings.narrows(x));
@@ -469,6 +549,10 @@ fn bed_colour(settings: &CreekSettings, x: f64, y: f64, boulder: f64) -> [f32; 4
     } else {
         mix_colour(bank, grass, (a - 1.0 - BANK_RISE) * half / 1.0)
     };
+    // Bare rock down the waterfall's face and the steps', across the whole valley: dark, wet rock,
+    // so the white water falling down it stands out.
+    let cliff = smoothstep(ROCK_SLOPE.0, ROCK_SLOPE.1, settings.floor_steepness(x));
+    let ground = mix_colour(ground, wet_rock, cliff);
     mix_colour(ground, rock, boulder / 0.05)
 }
 
@@ -543,8 +627,8 @@ pub fn build_creek(settings: &CreekSettings) -> ShallowWater {
     water
 }
 
-/// The creek ready to run and draw: [`build_creek`], its colours, and the camera low over the
-/// outside of the second bend, looking down the creek over its boulders to the step.
+/// The creek ready to run and draw: [`build_creek`], its colours, and the camera: downstream of the
+/// waterfall looking back up at it, or, with none, low over the second bend looking down the creek.
 pub fn creek_setup(settings: &CreekSettings) -> FluidSetup {
     let water = build_creek(settings);
     let rocks = settings.boulders();
@@ -566,24 +650,42 @@ pub fn creek_setup(settings: &CreekSettings) -> FluidSetup {
         } => span,
         _ => settings.inlet(),
     };
-    let target_x = 0.4 * settings.length_m;
-    let eye_x = 0.22 * settings.length_m;
-    let eye_y = settings.centre_line(eye_x) - 0.9 * settings.channel_width_m;
+    let (eye, target) = if settings.waterfall_drop_m > 0.0 {
+        // Downstream of the waterfall, off to the side and up above its pool, looking back up at
+        // its face.
+        let drop = settings.waterfall_drop_m;
+        let face_x = settings.waterfall_x_m + 0.5 * FALL_FACE * drop;
+        let eye_x = settings.waterfall_foot() + 4.0 * drop + settings.channel_width_m;
+        let eye_y = settings.centre_line(eye_x) - 0.8 * settings.channel_width_m;
+        (
+            [eye_x, eye_y, settings.floor(eye_x) + 0.8 * drop + 0.5],
+            [face_x, settings.centre_line(face_x), settings.floor(face_x)],
+        )
+    } else {
+        let target_x = 0.4 * settings.length_m;
+        let eye_x = 0.22 * settings.length_m;
+        let eye_y = settings.centre_line(eye_x) - 0.9 * settings.channel_width_m;
+        (
+            [
+                eye_x,
+                eye_y,
+                settings.floor(eye_x) + 0.5 * settings.channel_width_m,
+            ],
+            [
+                target_x,
+                settings.centre_line(target_x),
+                settings.floor(target_x),
+            ],
+        )
+    };
     FluidSetup {
         water,
+        brink: settings.brink(),
         bed_colours,
         banks: false,
         inlet,
-        eye: [
-            eye_x,
-            eye_y,
-            settings.floor(eye_x) + 0.5 * settings.channel_width_m,
-        ],
-        target: [
-            target_x,
-            settings.centre_line(target_x),
-            settings.floor(target_x),
-        ],
+        eye,
+        target,
         tracers: settings.tracers,
         time_scale: settings.time_scale,
         camera_speed_m_s: settings.camera_speed_m_s,

@@ -20,6 +20,8 @@
 //! - **The water**: a flat grid with one vertex per cell, uploaded once. Its vertex shader places
 //!   each vertex at its cell's surface, from the cells where they lie on the GPU
 //!   ([`crate::render::water_surface`]). Nothing is rebuilt on the CPU each frame.
+//! - **The falling sheet** of an experiment with a waterfall, on the GPU: its parcels, drawn from
+//!   the solver's buffer too ([`crate::render::water_jet`]).
 //!
 //! # Without a GPU
 //!
@@ -35,9 +37,9 @@ use bevy::pbr::{
     NotShadowCaster, PbrBundle, StandardMaterial,
 };
 use bevy::prelude::{
-    default, AlphaMode, App, Assets, ButtonInput, ClearColor, Color, Commands, Gizmos,
-    IntoSystemConfigs, KeyCode, Mesh, PerspectiveProjection, Plugin, Res, ResMut, Resource,
-    Startup, Time, Transform, Update,
+    default, AlphaMode, App, Assets, ButtonInput, ClearColor, Color, Commands, Entity, Gizmos,
+    IntoSystemConfigs, KeyCode, Mesh, PerspectiveProjection, Plugin, Query, Res, ResMut, Resource,
+    Startup, Time, Transform, Update, With,
 };
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_asset::RenderAssetUsages;
@@ -47,6 +49,7 @@ use bevy::render::view::NoFrustumCulling;
 
 use crate::bindings::{keymap_or_default, Action, KeyMap};
 use crate::compute::shallow_water::cells_bytes;
+use crate::fluid::jet::Brink;
 use crate::fluid::shallow_water::ShallowWater;
 use crate::fluid::twin::{
     advect_tracer, cells_of, stats, velocity_at, Cell4, Params, Stats, Tracer,
@@ -59,9 +62,13 @@ use crate::projects::fluids::setup::{cell_within, FluidSetup};
 use crate::projects::fluids::stream::{stream_setup, StreamSettings};
 use crate::projects::interstellar::random::Rng;
 use crate::render::constants::{
-    STREAM_BANK_HEIGHT_M, STREAM_BANK_WIDTH_M, STREAM_TRACER_LIFETIME_S, STREAM_TRACER_STREAK_S,
+    STREAM_AMBIENT_BRIGHTNESS, STREAM_BANK_HEIGHT_M, STREAM_BANK_WIDTH_M,
+    STREAM_SUN_ILLUMINANCE_LUX, STREAM_SUN_TOWARDS, STREAM_TRACER_LIFETIME_S,
+    STREAM_TRACER_TRAIL_S, STREAM_TRACER_TRAIL_SAMPLES, STREAM_TRACER_TRAIL_SPACING_M,
 };
 use crate::render::stream_gpu::{step_on_gpu, StreamBackend, StreamDevice, StreamGpu};
+use crate::render::trail::TrailPath;
+use crate::render::water_jet::{jet_material, jet_mesh, FallingSheet, JetView, WaterJetMaterial};
 use crate::render::water_surface::{SurfaceGrid, WaterMaterial, WaterSurface};
 use crate::time::observer::ObserverClock;
 
@@ -120,6 +127,8 @@ pub struct Stream {
     pub water: ShallowWater,
     /// The grid's shape in `f32`, as the twin and the GPU have it.
     pub params: Params,
+    /// The cliff its water falls from, if it has one: for the GPU ([`crate::fluid::jet`]).
+    pub brink: Option<Brink>,
     /// The experiment's name, for the panel.
     pub name: &'static str,
     /// The water poured in, `m³/s`, for the panel.
@@ -150,6 +159,7 @@ impl Stream {
         let mut stream = Self {
             water,
             params,
+            brink: setup.brink,
             name,
             inflow_m3_s,
             paused: false,
@@ -371,21 +381,31 @@ pub struct StreamViewPlugin;
 impl Plugin for StreamViewPlugin {
     fn build(&self, app: &mut App) {
         if app.is_plugin_added::<bevy::render::RenderPlugin>() {
-            app.add_plugins(MaterialPlugin::<WaterMaterial>::default());
+            app.add_plugins((
+                MaterialPlugin::<WaterMaterial>::default(),
+                MaterialPlugin::<WaterJetMaterial>::default(),
+            ));
         }
         app.init_resource::<StreamSettings>()
             .init_resource::<CreekSettings>()
             .init_resource::<FluidChoice>()
+            .init_resource::<TracerTrails>()
             .insert_resource(ObserverClock::new())
             .insert_resource(ClearColor(Color::srgb(0.62, 0.76, 0.90)))
             .insert_resource(AmbientLight {
                 color: Color::WHITE,
-                brightness: 150.0,
+                brightness: STREAM_AMBIENT_BRIGHTNESS,
             })
             .add_systems(Startup, spawn_stream_system)
             .add_systems(
                 Update,
-                (stream_keys_system, step_stream_system, draw_tracers_system).chain(),
+                (
+                    stream_keys_system,
+                    step_stream_system,
+                    record_tracer_trails_system,
+                    draw_tracers_system,
+                )
+                    .chain(),
             );
     }
 }
@@ -432,6 +452,7 @@ pub fn spawn_stream_system(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     water_materials: Option<ResMut<Assets<WaterMaterial>>>,
+    jet_materials: Option<ResMut<Assets<WaterJetMaterial>>>,
 ) {
     let gpu_device = device.and_then(|mut device| device.0.take());
     let max_cells = if gpu_device.is_some() {
@@ -492,16 +513,40 @@ pub fn spawn_stream_system(
         ));
     }
     if let Some(gpu) = gpu {
+        let (length, width) = stream.params.extent();
+        if let (Some(parcels), Some(mut materials)) = (gpu.stepper.parcel_buffer(), jet_materials) {
+            let view = JetView {
+                length,
+                width,
+                gravity: stream.params.gravity,
+                interval: gpu.jet.interval,
+                drop: stream.brink.map_or(1.0, |brink| brink.drop_m as f32),
+                rows: stream.params.ny,
+                slots: gpu.jet.slots,
+            };
+            commands.spawn((
+                MaterialMeshBundle {
+                    mesh: meshes.add(jet_mesh(view.rows, view.slots)),
+                    material: materials.add(jet_material(view, parcels)),
+                    ..default()
+                },
+                FallingSheet,
+                // As the water: placed by its shader, and casting no shadow.
+                NoFrustumCulling,
+                NotShadowCaster,
+            ));
+        }
         commands.insert_resource(gpu);
     }
 
     commands.spawn(DirectionalLightBundle {
         directional_light: DirectionalLight {
-            illuminance: 12_000.0,
+            illuminance: STREAM_SUN_ILLUMINANCE_LUX,
             shadows_enabled: true,
             ..default()
         },
-        transform: Transform::from_xyz(-20.0, 30.0, 15.0).looking_at(Vec3::ZERO, Vec3::Y),
+        transform: Transform::from_translation(Vec3::from_array(STREAM_SUN_TOWARDS))
+            .looking_at(Vec3::ZERO, Vec3::Y),
         ..default()
     });
 
@@ -573,6 +618,7 @@ pub fn stream_keys_system(
 /// Advance the water by the frame's real time, times the time scale, at most
 /// [`STREAM_MAX_FRAME_S`] of real time a frame: on the GPU if it holds the water, on the CPU
 /// otherwise. Also ticks the camera's [`ObserverClock`].
+#[allow(clippy::too_many_arguments)]
 pub fn step_stream_system(
     time: Res<Time>,
     mut observer: ResMut<ObserverClock>,
@@ -580,6 +626,7 @@ pub fn step_stream_system(
     gpu: Option<ResMut<StreamGpu>>,
     buffer: Option<Res<WaterBuffer>>,
     queue: Option<Res<RenderQueue>>,
+    sheets: Query<Entity, With<FallingSheet>>,
     mut commands: Commands,
 ) {
     observer.advance(time.delta_seconds());
@@ -605,6 +652,10 @@ pub fn step_stream_system(
         bevy::log::warn!("stream: the GPU failed, the water steps on the CPU from its start");
         commands.insert_resource(WaterBuffer(gpu.stepper.surface_buffer()));
         commands.remove_resource::<StreamGpu>();
+        // The CPU has no falling sheet: what is left of the GPU's would hang in the air.
+        for sheet in &sheets {
+            commands.entity(sheet).despawn();
+        }
         commands.insert_resource(StreamBackend::Cpu("the GPU failed"));
         return;
     }
@@ -614,26 +665,102 @@ pub fn step_stream_system(
     }
 }
 
-/// Each tracer still on the water as a short white streak on the surface, along the way it is
-/// going.
-pub fn draw_tracers_system(stream: Option<Res<Stream>>, mut gizmos: Gizmos) {
+/// How far above the water's surface a tracer and its trail are drawn, in metres: enough to clear
+/// the surface's own triangles, which lie a few millimetres either side of the cells' levels.
+const TRACER_LIFT_M: f64 = 0.03; // ALGORITHM CONSTANT: drawing clearance
+
+/// The alpha of a tracer's trail at the tracer; it fades to nothing at the trail's far end.
+const TRACER_HEAD_ALPHA: f32 = 0.85; // ALGORITHM CONSTANT: the trails' look
+
+/// Every tracer's recent path, a fading curve behind it: one [`TrailPath`] a tracer, as the
+/// bodies' trails are drawn ([`crate::render::trail`]).
+///
+/// A trail is the last [`STREAM_TRACER_TRAIL_S`] of the tracer's travel at its present speed, so
+/// fast water draws long trails and slow water short ones. [`TrailPath::record`] takes a point
+/// every [`STREAM_TRACER_TRAIL_SPACING_M`] of path, and sooner where the path turns, so a trail
+/// bends with the flow round a rock or a bend. Each point is where the tracer was, at the water's
+/// surface there, so a trail also follows the surface down a step.
+///
+/// A tracer renewed at the inlet starts a new trail: a renewed tracer is younger than it was the
+/// frame before, and one that has run aground or off the grid has none.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct TracerTrails {
+    paths: Vec<TrailPath>,
+    ages: Vec<f32>,
+}
+
+impl TracerTrails {
+    /// Add each tracer's position to its trail. `extent` is the grid's length and width, for
+    /// [`world_point`].
+    pub fn record(&mut self, tracers: &[Tracer], extent: (f32, f32)) {
+        let (length, width) = (f64::from(extent.0), f64::from(extent.1));
+        self.paths.resize_with(tracers.len(), TrailPath::default);
+        self.ages.resize(tracers.len(), f32::INFINITY);
+        for (k, tracer) in tracers.iter().enumerate() {
+            let renewed = !tracer.alive || tracer.age < self.ages[k];
+            self.ages[k] = tracer.age;
+            if renewed {
+                self.paths[k].clear();
+            }
+            if !tracer.alive {
+                continue;
+            }
+            let [x, y] = tracer.at;
+            let [u, v] = tracer.velocity;
+            let point = world_point(
+                f64::from(x),
+                f64::from(y),
+                f64::from(tracer.surface) + TRACER_LIFT_M,
+                length,
+                width,
+            );
+            let speed = u.hypot(v).hypot(tracer.falling);
+            self.paths[k].record(
+                point,
+                STREAM_TRACER_TRAIL_S * speed,
+                STREAM_TRACER_TRAIL_SPACING_M,
+                STREAM_TRACER_TRAIL_SAMPLES,
+            );
+        }
+    }
+
+    /// The trail of tracer `k`, if it has one.
+    pub fn path(&self, k: usize) -> Option<&TrailPath> {
+        self.paths.get(k)
+    }
+
+    /// How many tracers it keeps trails for.
+    pub fn len(&self) -> usize {
+        self.paths.len()
+    }
+
+    /// Does it keep no trails at all?
+    pub fn is_empty(&self) -> bool {
+        self.paths.is_empty()
+    }
+}
+
+/// Each frame, after the water and its tracers have moved, each tracer's position added to its
+/// trail.
+pub fn record_tracer_trails_system(stream: Option<Res<Stream>>, mut trails: ResMut<TracerTrails>) {
     let Some(stream) = stream else {
         return;
     };
-    let (length, width) = stream.params.extent();
-    let (length, width) = (f64::from(length), f64::from(width));
-    for tracer in stream.tracers.iter().filter(|t| t.alive) {
-        let z = f64::from(tracer.surface) + 0.03;
-        let [x, y] = tracer.at;
-        let [u, v] = tracer.velocity;
-        let tail = [
-            x - STREAM_TRACER_STREAK_S * u,
-            y - STREAM_TRACER_STREAK_S * v,
-        ];
-        gizmos.line(
-            world_point(f64::from(tail[0]), f64::from(tail[1]), z, length, width),
-            world_point(f64::from(x), f64::from(y), z, length, width),
-            Color::srgba(1.0, 1.0, 1.0, 0.85),
+    trails.record(&stream.tracers, stream.params.extent());
+}
+
+/// Each tracer's trail as a white curve on the surface, bright at the tracer and fading behind
+/// it.
+pub fn draw_tracers_system(trails: Res<TracerTrails>, mut gizmos: Gizmos) {
+    for path in trails.paths.iter() {
+        let segments = path.segments(TRACER_HEAD_ALPHA, 0.0);
+        let Some(first) = segments.first() else {
+            continue;
+        };
+        let white = |alpha: f32| Color::srgba(1.0, 1.0, 1.0, alpha);
+        gizmos.linestrip_gradient(
+            std::iter::once((first.from, white(first.from_alpha)))
+                .chain(segments.iter().map(|s| (s.to, white(s.to_alpha)))),
         );
     }
 }

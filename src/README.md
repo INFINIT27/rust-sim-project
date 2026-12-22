@@ -1,7 +1,7 @@
 # `src/` — crate sources
 
 > **Purpose:** The crate root (`lib.rs`, `main.rs`), the files shared by every layer
-> (`constants.rs`, `bindings.rs`), and the map of the thirteen layer directories.
+> (`constants.rs`, `bindings.rs`, `icon.rs`), and the map of the thirteen layer directories.
 > **Edit here to:** add a layer, change the window or app wiring, add a key binding, add a
 > constant two layers read, or re-export a new public item.
 > **Not here:** anything a single layer owns. Find the layer in the table below.
@@ -17,6 +17,7 @@ and where a new one would go.
 | `lib.rs` | Crate root. Declares the thirteen layers and re-exports every public item at the crate root. |
 | `constants.rs` | Constants read by **more than one layer** — the unit scale, the shipped scene's configuration, the key-binding table — plus the window values `main.rs` owns. |
 | `bindings.rs` | The key bindings as *data*: `Action`, the `KeyMap` resource every input system reads keys through, `BindingGroup`, `KeyBinding`, key names, and the rows `--help` and the `Esc` menu both draw. Above every layer because several layers need it and none may import another. |
+| `icon.rs` | The window's icon: `logo_rgba` draws the logo (`assets/logo.svg`) from its own shapes in smoothed pixels, and `WindowIconPlugin` sets it on every window, the taskbar's icon included on Windows. Above every layer because both apps' windows take it. |
 | `main.rs` | Binary entry point. Builds the `App`, loads `config/*.toml` (see `config/`) and inserts it before any plugin, configures the window, adds the plugins, calls `run()`. The window is **full-screen and borderless** (`WINDOW_MODE` in `constants.rs`, amendment A12), so it has no close button: quit with `Cmd`-`Q`, `Alt`-`F4`, or `Ctrl`-`C`. Set `WINDOW_MODE` to `WindowMode::Windowed` for an 800×600 window. |
 | `core/` | GUI-free world model. Bevy-free apart from `bevy::math`. |
 | `collision/` | Body physics: the triangle hull that bounds each prop, the contact test over those hulls, the bounce, simulated contact between particles, merging, and absorption. |

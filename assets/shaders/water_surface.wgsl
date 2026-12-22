@@ -3,7 +3,8 @@
 //
 // The mesh is a flat grid with a vertex per cell, row by row, so a vertex's index is its cell's.
 // This shader moves each vertex to the water's surface (or just under the bed where dry), takes its
-// normal from its neighbours, and colours it by Froude number; Bevy's PBR fragment lights it.
+// normal from its neighbours, and colours it by Froude number, white and opaque where its surface
+// is steep enough to be falling; Bevy's PBR fragment lights it.
 
 #import bevy_pbr::{
     forward_io::VertexOutput,
@@ -19,6 +20,9 @@ const DEEP: vec3<f32> = vec3<f32>(0.02, 0.12, 0.30);
 const QUICK: vec3<f32> = vec3<f32>(0.10, 0.38, 0.62);
 const FOAM: vec3<f32> = vec3<f32>(0.90, 0.95, 1.0);
 const ALPHA: f32 = 0.88;
+const AERATE_FROM: f32 = 0.15;
+const AERATE_TO: f32 = 0.4;
+const AERATED_ALPHA: f32 = 0.97;
 
 struct SurfaceGrid {
     nx: u32,
@@ -37,13 +41,14 @@ struct Vertex {
     @location(0) position: vec3<f32>,
 };
 
-fn water_colour(froude: f32) -> vec4<f32> {
+fn water_colour(froude: f32, upright: f32) -> vec4<f32> {
     let f = max(froude, 0.0);
     var rgb = mix(DEEP, QUICK, f);
     if (f >= 1.0) {
         rgb = mix(QUICK, FOAM, min(f - 1.0, 1.0));
     }
-    return vec4<f32>(rgb, ALPHA);
+    let aerated = smoothstep(AERATE_FROM, AERATE_TO, 1.0 - upright);
+    return vec4<f32>(mix(rgb, FOAM, aerated), mix(ALPHA, AERATED_ALPHA, aerated));
 }
 
 fn world(x: f32, y: f32, z: f32, length: f32, width: f32) -> vec3<f32> {
@@ -124,7 +129,7 @@ fn surface_normal(i: i32, j: i32) -> vec3<f32> {
     return n;
 }
 
-fn surface_colour(i: i32, j: i32) -> vec4<f32> {
+fn surface_colour(i: i32, j: i32, normal: vec3<f32>) -> vec4<f32> {
     let c = cells[u32(j * i32(grid.nx) + i)];
     var froude = 0.0;
     if (c.x > DRY) {
@@ -132,7 +137,7 @@ fn surface_colour(i: i32, j: i32) -> vec4<f32> {
         let v = c.z / c.x;
         froude = sqrt(u * u + v * v) / sqrt(grid.gravity * c.x);
     }
-    return water_colour(froude);
+    return water_colour(froude, normal.y);
 }
 
 @vertex
@@ -141,6 +146,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let j = i32(vertex.index / grid.nx);
     let world_from_local = mesh_functions::get_world_from_local(vertex.instance_index);
     let local = surface_point(i, j);
+    let normal = surface_normal(i, j);
     var out: VertexOutput;
     out.world_position = mesh_functions::mesh_position_local_to_world(
         world_from_local,
@@ -148,11 +154,11 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     );
     out.position = position_world_to_clip(out.world_position.xyz);
     out.world_normal = mesh_functions::mesh_normal_local_to_world(
-        surface_normal(i, j),
+        normal,
         vertex.instance_index,
     );
 #ifdef VERTEX_COLORS
-    out.color = surface_colour(i, j);
+    out.color = surface_colour(i, j, normal);
 #endif
 #ifdef VERTEX_OUTPUT_INSTANCE_INDEX
     out.instance_index = vertex.instance_index;

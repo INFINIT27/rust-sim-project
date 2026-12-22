@@ -27,6 +27,7 @@ pub mod plugin;
 pub mod stream;
 pub mod stream_gpu;
 pub mod trail;
+pub mod water_jet;
 pub mod water_surface;
 pub mod wormhole_camera;
 pub mod wormhole_ray;

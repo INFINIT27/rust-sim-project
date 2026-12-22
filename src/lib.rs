@@ -45,6 +45,7 @@ pub mod config;
 pub mod constants;
 pub mod core;
 pub mod fluid;
+pub mod icon;
 pub mod input;
 pub mod performance;
 pub mod physics_utils;
@@ -364,7 +365,7 @@ pub use crate::render::wormhole_view::{
 // The fluid experiments (`experiment_11`, `experiment_12`), run and drawn in metres.
 pub use crate::render::stream::{
     bed_mesh, fluid_setup, grid_indices, grid_normals, readout, water_mesh, world_point, yaw_pitch,
-    FluidChoice, Stream, StreamReadout, StreamViewPlugin, WaterBuffer,
+    FluidChoice, Stream, StreamReadout, StreamViewPlugin, TracerTrails, WaterBuffer,
 };
 pub use crate::render::stream_gpu::{
     gpu_step_budget, step_on_gpu, StreamBackend, StreamDevice, StreamGpu, StreamGpuPlugin,

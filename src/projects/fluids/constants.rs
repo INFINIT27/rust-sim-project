@@ -378,6 +378,26 @@ pub const CREEK_PEBBLES: (f64, f64) = (0.02, 0.35);
 /// **If you change it.** Keep the steps inside the valley.
 pub const CREEK_STEPS: [(f64, f64); 1] = [(58.0, 0.3)];
 
+/// The waterfall: where its brink stands down the valley, and how far it drops, in metres.
+///
+/// **Why this value.** `1.5 m`, ten times the creek's depth and five times the step's: a real
+/// fall, its water reaching `√(2 g H) ≈ 5.4 m/s` at the foot were it falling free, onto a plunge
+/// pool `0.6 m` deep. At `45 m` it stands on the straight between the first two bends, where the
+/// channel crosses the valley's middle (meeting the brink at `19°`, `atan(2π A/λ)`), `13 m` above
+/// the step. The depth-averaged equations have no free-falling sheet, so on the GPU the water leaves
+/// the grid at the brink and falls as parcels ([`crate::fluid::jet`]), landing at `5.7 m/s`: the
+/// fall's `5.4`, and the `1.6` it left the brink at. Left on the grid, as the CPU leaves it, it is a
+/// thin layer down the face held by friction to `3.0 m/s`. Measured on an RTX 4070 SUPER
+/// (2026-12-19), the creek settles to carry `0.7996` of its `0.8 m³/s` by `300 s` either way, with
+/// `0.43 m³` in the air; a step takes `61 µs` with the falling sheet and `46 µs` without, and is
+/// longer (median `7.3 ms` against `6.6 ms`), as the fast layer on the face limited it.
+///
+/// **Used by.** [`CreekSettings::default`](crate::projects::fluids::creek::CreekSettings).
+///
+/// **If you change it.** A drop of `0` makes none. A higher one lands faster; on the CPU it quickens
+/// the face's water and shortens the step.
+pub const CREEK_WATERFALL: (f64, f64) = (45.0, 1.5);
+
 /// The narrows: where they start and end down the valley, and the channel's width in them, in
 /// metres.
 ///

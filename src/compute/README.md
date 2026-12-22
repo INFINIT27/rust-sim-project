@@ -53,16 +53,20 @@ straight, the HLL flux's upwind choice for the tangential momentum follows the r
 the GPU and the CPU need not share; the stream then differs by up to `3e-3 m²/s` for a few steps
 before it dies away, and after `90 s` the stream is the `f64` solver's within the test's `1 cm`.
 
-At `2400 × 640` cells (`1.5` million) a step takes `77 µs`, and the creek's `2000 × 360` `94 µs`; the CPU,
+At `2400 × 640` cells (`1.5` million) a step takes `77 µs`, and the creek's `2000 × 360` `46 µs`, or
+`61 µs` with its waterfall's falling sheet (2026-12-19, in advances of `256` steps); the CPU,
 coarsened to `100,000` cells, `4.3 ms` for the creek. What keeps the frame free of the GPU's water:
 
-- **Two dispatches a step.** `update_cells` reduces the next step's fastest wave as it writes the
+- **Two dispatches a step**, and a third, `fly_parcels`, on a grid with a waterfall (`with_jet`, after
+  `fluid/jet.rs`): it fills the parcels at the brink, flies the rest, and adds up what lands in each
+  cell with integer atomics, which `update_cells` then takes. `update_cells` reduces the next step's fastest wave as it writes the
   cells, so `plan_step` reads the workgroups' partial maxima straight away; only the first step of an
   advance needs `fastest_partial` first.
 - **Nothing comes back but a few bytes.** `plan_step` also moves the tracers through the cells by the
   step it planned (`advect_tracer`), and at the end `stats_partial` reduces the panel's figures per
   workgroup. One readback carries the control block, those partial figures and the tracers; the cells
-  never leave the GPU (`read_cells` is for tests).
+  never leave the GPU (`read_cells` is for tests), nor do the parcels (`parcel_buffer`, drawn by
+  `render/water_jet.rs`; `read_parcels` is for tests).
 - **An even number of steps.** Each advance takes `even_budget` steps, so the water ends in the
   buffer it started in, `surface_buffer`, which the water's surface shader draws from
   (`render/water_surface.rs`). Steps past the time asked for change nothing.

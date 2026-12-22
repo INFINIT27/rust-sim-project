@@ -430,7 +430,7 @@ pub fn plan(p: &Params, fastest: f32, remaining: f32) -> f32 {
 }
 
 /// A mote carried by the flow. Eight floats on the GPU: `[x, y, u, v]` and
-/// `[age, surface, alive, 0]`.
+/// `[age, surface, alive, falling]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tracer {
     /// Where it is, `m` in the solver's frame.
@@ -439,11 +439,14 @@ pub struct Tracer {
     pub velocity: [f32; 2],
     /// Simulated seconds since it was placed.
     pub age: f32,
-    /// The water's surface where it is, `m`, for drawing it.
+    /// The water's surface where it is, or its own height in a falling sheet, `m`, for drawing it.
     pub surface: f32,
     /// Whether it is still on the water. One that runs aground or off the grid stops, and the CPU
     /// places it again.
     pub alive: bool,
+    /// Its vertical velocity in a waterfall's falling sheet, `m/s`: below `0` there, `0` on the
+    /// water. Only the GPU has the sheet ([`crate::fluid::jet`]), so the twin leaves it alone.
+    pub falling: f32,
 }
 
 impl Tracer {
@@ -455,6 +458,7 @@ impl Tracer {
             age,
             surface: 0.0,
             alive: true,
+            falling: 0.0,
         }
     }
 
@@ -469,7 +473,7 @@ impl Tracer {
             self.age,
             self.surface,
             alive,
-            0.0,
+            self.falling,
         ]
     }
 
@@ -481,6 +485,7 @@ impl Tracer {
             age: f[4],
             surface: f[5],
             alive: f[6] > 0.5,
+            falling: f[7],
         }
     }
 }
