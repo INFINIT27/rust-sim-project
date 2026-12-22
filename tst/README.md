@@ -24,6 +24,7 @@ conventional `tests/`, so Cargo is pointed at it explicitly in `Cargo.toml`.
 | `ui/` | Unit tests for `src/ui/`. |
 | `physics_utils/` | Unit + property tests for `src/physics_utils/`. |
 | `time/` | Unit + property tests for `src/time/` — the `TimeStep` guarantee and both clocks. |
+| `sky/` | Unit tests for `src/sky/`: the frames against the printed galactic matrix, the catalogue readers on real rows, the cube maps and `RGB9_E5`, the files, and the calibration on a painted map. Nothing downloaded. |
 | `performance/` | Unit tests for `src/performance/` — switch parsing, the benchmark summary, and the ignored floor-eclipse measurement. |
 | `config/` | Unit tests for `src/config/`: the shipped files equal the defaults, optional files and keys, and errors naming the file and key. |
 | `projects/` | Unit + property tests for `src/projects/`, one subdirectory per project. `interstellar/` tests catalog hygiene, the three-body premise, argument parsing, and the generator. |

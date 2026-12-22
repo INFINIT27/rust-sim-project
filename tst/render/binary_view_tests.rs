@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::core::binary::BinaryHoles;
+use crate::performance::SkyMode;
 use crate::physics_utils::relativity::binary::{BinaryOrbit, PostNewtonian};
 use crate::render::binary_ray::{march, BinaryRayEnd};
 use crate::render::constants::{BINARY_RAY_PHOTON_SPHERE, KERR_RAY_STEP_FRACTION};
@@ -21,7 +22,7 @@ fn binary(separation: f64, centre: DVec3) -> BinaryHoles {
 
 fn settings() -> PerformanceSettings {
     PerformanceSettings {
-        black_hole_stars: true,
+        sky: SkyMode::Real,
         ..PerformanceSettings::default()
     }
 }

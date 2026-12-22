@@ -63,8 +63,10 @@ use crate::render::constants::{
     WORMHOLE_VIEW_SPHERE_UNITS,
 };
 use crate::render::plugin::{step_scene_system, sync_mirror_entities_system, MirroredBody};
+use crate::render::sky::{SkyAssets, SkyBinding, SkyUniform};
 use crate::render::wormhole_camera::{wormhole_camera_system, WormholePlace, WormholeTraveller};
 use crate::render::wormhole_ray::RayWormhole;
+use bevy::render::texture::Image;
 
 pub use uniform::WormholeUniform;
 
@@ -124,7 +126,7 @@ impl WormholeUniform {
             limits: UVec4::new(
                 ray.max_steps,
                 u32::from(view == BlackHoleView::Pattern),
-                u32::from(settings.black_hole_stars),
+                u32::from(settings.sky.shows_sky()),
                 0,
             ),
             ..Self::default()
@@ -152,12 +154,51 @@ pub fn ray_wormhole(shape: &WormholeShape, settings: &PerformanceSettings) -> Ra
     }
 }
 
-/// The material that ray-marches the wormhole: [`WormholeUniform`] at `@group(2) @binding(0)`.
+/// The material that ray-marches the wormhole: [`WormholeUniform`] at `@group(2) @binding(0)`,
+/// and the sky at `10` to `15` ([`SkyBinding`]).
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone, Default)]
 pub struct WormholeMaterial {
     /// Rewritten when the camera moves or a setting changes ([`sync_wormhole_view_system`]).
     #[uniform(0)]
     pub uniform: WormholeUniform,
+    /// The sky's uniform ([`SkyBinding`]), at `10`.
+    #[uniform(10)]
+    pub sky: SkyUniform,
+    /// The Milky Way, at `11`, read with its sampler at `12`.
+    #[texture(11, dimension = "cube")]
+    #[sampler(12)]
+    pub milkyway: Handle<Image>,
+    /// The stars' glow, near and far, at `13`.
+    #[texture(13, dimension = "cube_array")]
+    pub starglow: Handle<Image>,
+    /// The stars, at `14`.
+    #[texture(14, sample_type = "u_int")]
+    pub stars: Handle<Image>,
+    /// The star cells' offsets, at `15`.
+    #[texture(15, sample_type = "u_int")]
+    pub star_cells: Handle<Image>,
+}
+
+impl WormholeMaterial {
+    /// The sky it binds.
+    pub fn sky_binding(&self) -> SkyBinding {
+        SkyBinding {
+            uniform: self.sky,
+            milkyway: self.milkyway.clone(),
+            starglow: self.starglow.clone(),
+            stars: self.stars.clone(),
+            cells: self.star_cells.clone(),
+        }
+    }
+
+    /// Bind `sky`.
+    pub fn set_sky(&mut self, sky: &SkyBinding) {
+        self.sky = sky.uniform;
+        self.milkyway = sky.milkyway.clone();
+        self.starglow = sky.starglow.clone();
+        self.stars = sky.stars.clone();
+        self.star_cells = sky.cells.clone();
+    }
 }
 
 impl Material for WormholeMaterial {
@@ -195,6 +236,7 @@ pub fn sync_wormhole_view_system(
     scene: Res<Scene>,
     view: Option<Res<BlackHoleView>>,
     settings: Option<Res<PerformanceSettings>>,
+    sky: Option<Res<SkyAssets>>,
     cameras: Query<&Transform, (With<Camera3d>, Without<WormholeSphere>)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<WormholeMaterial>>,
@@ -218,6 +260,7 @@ pub fn sync_wormhole_view_system(
     };
     let settings = settings.map_or_else(PerformanceSettings::default, |s| *s);
     let view = view.map_or_else(BlackHoleView::default, |v| *v);
+    let sky = SkyBinding::new(sky.as_deref(), settings.sky);
     let uniform =
         WormholeUniform::new(&shape.shape(), &place, view, &settings).with_bodies(&scene, &place);
     let visibility = if ray_marched(Some(&settings)) {
@@ -232,7 +275,14 @@ pub fn sync_wormhole_view_system(
         commands.spawn((
             MaterialMeshBundle {
                 mesh: meshes.add(Sphere::new(1.0).mesh().uv(64, 32)),
-                material: materials.add(WormholeMaterial { uniform }),
+                material: materials.add({
+                    let mut material = WormholeMaterial {
+                        uniform,
+                        ..Default::default()
+                    };
+                    material.set_sky(&sky);
+                    material
+                }),
                 transform: placed,
                 visibility,
                 ..Default::default()
@@ -250,6 +300,14 @@ pub fn sync_wormhole_view_system(
             sphere.uniform = uniform;
             if let Some(material) = materials.get_mut(handle) {
                 material.uniform = uniform;
+            }
+        }
+        if materials
+            .get(handle)
+            .is_some_and(|m| m.sky_binding() != sky)
+        {
+            if let Some(material) = materials.get_mut(handle) {
+                material.set_sky(&sky);
             }
         }
         if *shown != visibility {

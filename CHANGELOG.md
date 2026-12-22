@@ -11,6 +11,38 @@ one exists. The convention is specified in
 
 ### Added
 
+- **The real sky behind the black holes and the wormhole** (`sky`, `render::sky`,
+  `assets/shaders/sky.wgsl`). The generated stars were a few tens of thousands of soft blobs three
+  or four pixels across, and no Milky Way. Now the sky is NASA's *Deep Star Maps 2020* Milky Way
+  (SVS 4851, Ernie Wright, USRA) and the 1,480,582 Hipparcos and Tycho-2 stars to V 11.5, merged
+  as NASA merges them, seen through each lens. Following DNGR (James et al. 2015, CQG 32 065001,
+  App. A.3.1) each star is a point: it lights the pixels round it through a truncated Gaussian
+  over the pixel's footprint on the sky, so its image holds its light times its magnification and
+  stays a pixel or two across, and the map is sampled over the same footprint (anisotropic,
+  through its mips). Where the lens shrinks the sky past the star cells the points hand over to
+  the stars' glow. The wormhole's far side shows the same stars shuffled, as NASA's "Elsewhere"
+  starfield does, under the Milky Way turned. Each shader's march now leaves the escaped direction
+  to the fragment, which takes the footprint (`dpdx`, `dpdy`) once every pixel has reached it.
+- **`fetch-sky`** (`src/bin/fetch_sky.rs`): downloads the sources (NASA SVS, and HEASARC's
+  Hipparcos and Tycho-2 tables) and makes `assets/sky/`, which is git-ignored. The Milky Way comes
+  at three detail levels, `4k`, `8k` and `16k`, as cube maps of 1024, 2048 and 4096-texel faces
+  (34, 134 and 537 MB on the GPU): a face a quarter of the map's width holds its detail, so the
+  16k map needs no 16384-texel texture. Without the files the generated stars are drawn, so CI and
+  a fresh clone need none of it. With a second binary, `Cargo.toml` names the app as
+  `default-run`, so `cargo run` still starts it.
+- **Calibrated star brightness** (`sky::fetch::calibrate`): the stars' light in the map's units is
+  measured against NASA's own bright-star layer, patch by patch and per range of magnitudes. NASA's
+  map is not on Pogson's scale (a V = 0 star's light fits as `3.93e-5` on V 10–11.5, `1.09e-4` on
+  V 8–10, `1.87e-4` brighter); the points use the faintest range's, where they meet the Gaia field.
+- Constants: `sky::constants` (the galactic pole and node from the Gaia DR3 documentation, the
+  epochs, the catalogues' limits, the cells, the glow, the calibration, the file names, `DETAILS`);
+  in `render::constants`, `SKY_SHADER_PATH`, `SKY_STAR_SIGMA_PX`, `SKY_STAR_REACH_SIGMAS`,
+  `SKY_MAX_MAGNIFICATION`, `SKY_HANDOVER`, `SKY_STAR_TEXTURE_WIDTH`, `SKY_FAR_TILT_DEG`,
+  `SKY_FAR_TURN_DEG`, `SKY_ANISOTROPY`, `SKY_BRIGHTNESS`, `SKY_TURN_DEG`, `SKY_TILT_DEG`; in
+  `performance::constants`, `DEFAULT_SKY`, `DEFAULT_SKY_DETAIL`, `SKY_VAR`, `SKY_DETAIL_VAR`.
+- Dependencies: `exr` (reading NASA's OpenEXR maps) and `flate2` (HEASARC's gzipped tables), both
+  used by `fetch-sky` only.
+
 - **One menu for every experiment** (`ui::menu`). The space experiments had the full `Esc` menu and
   the fluid ones only a list of experiments; every app now draws the same menu, and what differs
   between experiments is data. Its first page has Restart, Experiments, Settings and Exit, with a
@@ -52,6 +84,11 @@ one exists. The convention is specified in
 
 ### Removed
 
+- The stars' on/off switch, `PerformanceSettings::black_hole_stars` (`RGA_BLACK_HOLE_STARS`,
+  `DEFAULT_BLACK_HOLE_STARS`), replaced by `PerformanceSettings::sky` (`off`, `generated`, `real`;
+  `RGA_SKY`) and `sky_detail` (`RGA_SKY_DETAIL`). `N` steps through the three; the menu's Video page
+  has a Sky and a Milky Way detail choice. A `performance.toml` saved before still loads:
+  `black_hole_stars = false` reads as `sky = "off"`.
 - `FluidChoice`, replaced by the `Showing` state; `ConfigTab` and `MenuPage::Configuration`, folded
   into `SettingsTab`.
 

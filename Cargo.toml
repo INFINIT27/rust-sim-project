@@ -6,6 +6,8 @@ rust-version = "1.87"
 description = "A desktop 3D physics sandbox: the solar system under Newtonian gravity, at true scale."
 license = "MIT"
 publish = false
+# `cargo run` starts the app; `fetch-sky` is the other binary (`cargo run --bin fetch-sky`).
+default-run = "physics-sandbox"
 
 # Tests live in `tst/`, not Cargo's conventional `tests/`. Unit tests are `#[path]`-included into
 # their modules from `tst/`, so Cargo needs no entry for them. Cargo does not auto-discover
@@ -18,6 +20,13 @@ path = "src/lib.rs"
 [[bin]]
 name = "physics-sandbox"
 path = "src/main.rs"
+
+# Downloads NASA's Milky Way map and the Hipparcos and Tycho-2 catalogues, and makes the real sky's
+# files in `assets/sky/` (git-ignored). Run once: `cargo run --release --bin fetch-sky`. See
+# `src/sky/`.
+[[bin]]
+name = "fetch-sky"
+path = "src/bin/fetch_sky.rs"
 
 # The only true integration test: `MinimalPlugins` + `ScenePlugin`, ticked headlessly.
 [[test]]
@@ -54,6 +63,10 @@ toml = "1.2.1"
 # The window's icon (`src/icon.rs`): `winit::window::Icon`, which Bevy 0.14 does not re-export. The
 # same winit Bevy runs its windows with (it is already in the lock file); its features are Bevy's.
 winit = { version = "0.30.13", default-features = false }
+# Reading NASA's star maps (OpenEXR half floats) in `fetch-sky` (`src/sky/fetch.rs`).
+exr = "1.74"
+# Unzipping HEASARC's catalogue tables in `fetch-sky`. Already in the lock file (Bevy's PNG loader).
+flate2 = "1"
 
 [dev-dependencies]
 proptest = "1"

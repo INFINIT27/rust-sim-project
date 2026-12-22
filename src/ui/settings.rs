@@ -36,7 +36,7 @@ use crate::core::constants::{
 use crate::core::scene::{CollisionSettings, PlanetModel};
 use crate::input::camera::CameraSettings;
 use crate::input::menu::SettingsTab;
-use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings};
+use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings, SkyDetail, SkyMode};
 use crate::projects::catalog::{CatalogEntry, Project};
 use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::creek::CreekSettings;
@@ -695,11 +695,20 @@ pub fn video_group() -> Group<PerformanceSettings> {
                 |s, quality| s.black_hole_quality = quality,
             )
             .used_by(ray_marched),
-            Field::<PerformanceSettings>::toggle(
-                "Stars",
-                "Stars round the black hole and the wormhole",
-                |s| s.black_hole_stars,
-                |s, on| s.black_hole_stars = on,
+            Field::<PerformanceSettings>::choice(
+                "Sky",
+                &SkyMode::ALL,
+                |mode| mode.label().to_string(),
+                |s: &PerformanceSettings| s.sky,
+                |s, mode| s.sky = mode,
+            )
+            .used_by(ray_marched),
+            Field::<PerformanceSettings>::choice(
+                "Milky Way detail",
+                &SkyDetail::ALL,
+                |detail| detail.name().to_string(),
+                |s: &PerformanceSettings| s.sky_detail,
+                |s, detail| s.sky_detail = detail,
             )
             .used_by(ray_marched),
         ],

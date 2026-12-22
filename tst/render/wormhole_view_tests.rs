@@ -2,7 +2,7 @@
 //! window; these check the uniform, the shader's text against its twin, and the mouth's own sphere.
 
 use super::*;
-use crate::performance::BlackHoleQuality;
+use crate::performance::{BlackHoleQuality, SkyMode};
 use crate::projects::interstellar::wormhole::WormholeForm;
 use crate::render::constants::{
     WORMHOLE_BODY_AMBIENT, WORMHOLE_BODY_BRIGHTNESS, WORMHOLE_BODY_GLOW, WORMHOLE_NEBULA_CELLS,
@@ -126,7 +126,7 @@ fn the_uniform_is_in_throat_radii() {
     };
     let performance = PerformanceSettings {
         black_hole_quality: BlackHoleQuality::Medium,
-        black_hole_stars: true,
+        sky: SkyMode::Generated,
         ..PerformanceSettings::default()
     };
     let uniform = WormholeUniform::new(&shape, &place, BlackHoleView::Pattern, &performance);
@@ -137,7 +137,7 @@ fn the_uniform_is_in_throat_radii() {
     assert_eq!(uniform.limits, UVec4::new(WORMHOLE_RAY_MAX_STEPS, 1, 1, 0));
 
     let dark = PerformanceSettings {
-        black_hole_stars: false,
+        sky: SkyMode::Off,
         ..performance
     };
     let uniform = WormholeUniform::new(&shape, &place, BlackHoleView::Shaded, &dark);

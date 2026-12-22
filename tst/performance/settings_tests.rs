@@ -59,6 +59,43 @@ fn switches_turn_off() {
 }
 
 #[test]
+fn the_sky_and_its_detail_parse_case_insensitively() {
+    for (value, mode) in [
+        ("off", SkyMode::Off),
+        ("Generated", SkyMode::Generated),
+        ("REAL", SkyMode::Real),
+    ] {
+        assert_eq!(parse(&[("RGA_SKY", value)]).unwrap().sky, mode);
+        assert_eq!(SkyMode::parse(mode.name()), Some(mode));
+    }
+    for (value, detail) in [
+        ("4k", SkyDetail::K4),
+        ("8K", SkyDetail::K8),
+        ("16k", SkyDetail::K16),
+    ] {
+        assert_eq!(
+            parse(&[("RGA_SKY_DETAIL", value)]).unwrap().sky_detail,
+            detail
+        );
+        assert_eq!(SkyDetail::parse(detail.name()), Some(detail));
+    }
+    let error = parse(&[("RGA_SKY", "stars")]).unwrap_err();
+    assert_eq!(error.variable, "RGA_SKY");
+    let error = parse(&[("RGA_SKY_DETAIL", "32k")]).unwrap_err();
+    assert_eq!(error.variable, "RGA_SKY_DETAIL");
+}
+
+#[test]
+fn the_sky_steps_round_its_modes() {
+    assert_eq!(SkyMode::Off.next(), SkyMode::Generated);
+    assert_eq!(SkyMode::Generated.next(), SkyMode::Real);
+    assert_eq!(SkyMode::Real.next(), SkyMode::Off);
+    assert!(!SkyMode::Off.shows_sky());
+    assert!(SkyMode::Generated.shows_sky() && SkyMode::Real.shows_sky());
+    assert!(SkyDetail::K4 < SkyDetail::K8 && SkyDetail::K8 < SkyDetail::K16);
+}
+
+#[test]
 fn a_misspelt_value_is_an_error_naming_the_variable() {
     let error = parse(&[("RGA_AA", "smmaa")]).unwrap_err();
     assert_eq!(error.variable, "RGA_AA");

@@ -1,5 +1,6 @@
-# Quality-versus-frame-time switches. The RGA_AA, RGA_FLOOR_ECLIPSE and
-# RGA_VSYNC environment variables override these for one run.
+# Quality-versus-frame-time switches. The RGA_AA, RGA_FLOOR_ECLIPSE, RGA_VSYNC,
+# RGA_BLACK_HOLE, RGA_BLACK_HOLE_QUALITY, RGA_SKY and RGA_SKY_DETAIL environment
+# variables override these for one run.
 
 # msaa4, msaa2, smaa, fxaa, or off.
 anti_aliasing = "msaa4"
@@ -11,5 +12,9 @@ vsync = true
 black_hole = true
 # low, medium, or high: how finely the black hole's light is followed.
 black_hole_quality = "medium"
-# Stars round the black hole, seen through its lens.
-black_hole_stars = true
+# off, generated, or real: the sky behind the black holes and the wormhole, seen through their
+# lenses. real is NASA's Milky Way and the Hipparcos and Tycho-2 stars, once
+# `cargo run --release --bin fetch-sky` has made them; the generated stars until then.
+sky = "real"
+# 4k, 8k, or 16k: the real sky's Milky Way detail (34, 134, or 537 MB of GPU memory).
+sky_detail = "8k"

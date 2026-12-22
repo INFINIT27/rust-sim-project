@@ -15,6 +15,7 @@
     forward_io::VertexOutput,
     mesh_view_bindings::view,
 }
+#import physics_sandbox::sky::{footprint, real_sky, sky_mode}
 
 struct Binary {
     // xyz = the centre of mass in world units, w = world units per M.
@@ -48,6 +49,12 @@ const OPAQUE_TRANSMITTANCE: f32 = 0.02;
 // Where, in Kerr–Schild M, the pixel's depth is taken from: the first gas the light passed
 // through, or a hole's centre for its shadow. w = 1 once set; 0 leaves the pixel at the back.
 var<private> depth_point: vec4<f32>;
+// Where the light came from when it reached the sky: xyz = the direction (Kerr–Schild axes),
+// w = the light still let through, 0 if it never reached it. With `escaped_colour`, the light
+// gathered before, the fragment finishes the pixel with the sky, where it can take the sky's
+// footprint from pixel to pixel.
+var<private> escaped: vec4<f32>;
+var<private> escaped_colour: vec3<f32>;
 
 fn set_depth(point: vec3<f32>) {
     if depth_point.w == 0.0 {
@@ -61,6 +68,10 @@ const SKY_DEPTH: f32 = 1.0e-12;
 
 fn to_kerr_schild(v: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(v.z, v.x, v.y);
+}
+
+fn from_kerr_schild(v: vec3<f32>) -> vec3<f32> {
+    return v.yzx;
 }
 
 // Mirrors `hole_pieces`: f = 2m/r, n, and r.
@@ -327,7 +338,10 @@ fn march(camera: vec3<f32>, direction: vec3<f32>, lapse: f32) -> vec4<f32> {
                 return vec4<f32>(sky_pattern(d), 1.0);
             }
             if binary.limits.w == 1u {
-                return finish(colour + transmittance * star_field(d, lapse), 0.0);
+                // The sky is added in `fragment`: `star_field(d, lapse)` or the real sky.
+                escaped = vec4<f32>(d, transmittance);
+                escaped_colour = colour;
+                return finish(colour, 0.0);
             }
             return finish(colour, transmittance);
         }
@@ -495,9 +509,24 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     }
 
     depth_point = vec4<f32>(0.0);
+    escaped = vec4<f32>(0.0);
+    escaped_colour = vec3<f32>(0.0);
     var pixel = vec4<f32>(0.0);
     if inside {
         pixel = march(camera, direction, lapse);
+    }
+
+    // The sky, over the pixel's footprint on it. Every pixel reaches the derivatives here.
+    let seen = from_kerr_schild(escaped.xyz);
+    let sky_footprint = footprint(seen, select(0.0, 1.0, escaped.w > 0.0), from_kerr_schild(direction));
+    if escaped.w > 0.0 {
+        var light = vec3<f32>(0.0);
+        if sky_mode() == 2u {
+            light = real_sky(seen, sky_footprint.dx, sky_footprint.dy, sky_footprint.camera_area, lapse, false);
+        } else {
+            light = star_field(escaped.xyz, lapse);
+        }
+        pixel = finish(escaped_colour + escaped.w * light, 0.0);
     }
     if pixel.a <= 0.0 {
         discard;

@@ -21,6 +21,15 @@ known result.
    Linux, DX12 or Vulkan on Windows. A GPU is used where there is one, for the heavier physics and
    for drawing black holes and wormholes; without one the physics runs on the CPU.
 
+3. Optional: the real sky behind the black holes and the wormhole (NASA's Milky Way and the
+   Hipparcos and Tycho-2 stars). It is downloaded and prepared once, into the git-ignored
+   `assets/sky/`; without it they show generated stars.
+
+   ```bash
+   cargo run --release --bin fetch-sky             # the 8k Milky Way: about 390 MB to download
+   cargo run --release --bin fetch-sky -- all      # 4k, 8k and 16k (Settings > Video chooses)
+   ```
+
 ## Run
 
 ```bash
@@ -100,13 +109,14 @@ concerns live instead (**Not here**).
 | [`src/projects/interstellar/`](src/projects/interstellar/README.md) | The gravity experiments (`1`–`10`): their catalog, data, starting cameras and settings |
 | [`src/projects/fluids/`](src/projects/fluids/README.md) | The water experiments (`11`, `12`): the stream and the creek |
 | [`src/spacecraft/`](src/spacecraft/README.md) | The craft, flight planning, steering and landing, the flight report |
-| [`src/render/`](src/render/README.md) | The Scene→ECS mirror, the frame pipeline, lighting, the GPU views, trails, the water's drawing |
+| [`src/render/`](src/render/README.md) | The Scene→ECS mirror, the frame pipeline, lighting, the GPU views, the lensed sky, trails, the water's drawing |
+| [`src/sky/`](src/sky/README.md) | The real sky's data: NASA's Milky Way maps, the Hipparcos and Tycho-2 stars, and `fetch-sky` |
 | [`src/input/`](src/input/README.md) | The camera, what each key does, input modes |
 | [`src/ui/`](src/ui/README.md) | On-screen panels: the overlay, crosshair, compass, menu, picker, pop-ups |
 | [`src/performance/`](src/performance/README.md) | The `RGA_*` frame-time switches and the benchmark |
 | [`src/config/`](src/config/README.md) | Loading the settings files: what each may contain, its validation, where the directory is found |
 | [`config/`](config/README.md) | The settings files themselves. Edit and relaunch, or save from the menu |
-| [`assets/`](assets/README.md) | The WGSL shaders the renderer loads |
+| [`assets/`](assets/README.md) | The WGSL shaders the renderer loads, and the real sky's files `fetch-sky` makes |
 | [`tst/`](tst/README.md) | How tests are laid out and wired in. `tst/<layer>/` holds the tests for `src/<layer>/` and has its own `README.md` |
 
 To print every directory's summary at once (the whole index, without opening any file in full):

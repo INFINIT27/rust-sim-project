@@ -96,6 +96,7 @@ use crate::render::constants::{
 };
 use crate::render::kerr_ray::{texture_coordinates, texture_radius, DiscShading, RayHole};
 use crate::render::plugin::MirroredBody;
+use crate::render::sky::{SkyAssets, SkyBinding, SkyPlugin, SkyUniform};
 
 pub use uniform::BlackHoleUniform;
 
@@ -169,7 +170,7 @@ impl BlackHoleUniform {
             / METRES_PER_UNIT;
         let shading = DiscShading::new(&hole, profile);
         let mode = u32::from(view == BlackHoleView::Pattern);
-        let stars = u32::from(settings.black_hole_stars);
+        let stars = u32::from(settings.sky.shows_sky());
         Some(BlackHoleUniform {
             centre: centre.extend(units_per_rg as f32),
             hole: Vec4::new(hole.spin, hole.horizon, hole.trapped, hole.isco),
@@ -207,8 +208,9 @@ impl BlackHoleUniform {
     }
 }
 
-/// The material that ray-marches the hole: [`BlackHoleUniform`] at `@group(2) @binding(0)`, and
-/// the gas texture at bindings `1` (texture) and `2` (sampler).
+/// The material that ray-marches the hole: [`BlackHoleUniform`] at `@group(2) @binding(0)`, the
+/// gas texture at bindings `1` (texture) and `2` (sampler), and the sky at `10` to `15`
+/// ([`SkyBinding`]).
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone, Default)]
 pub struct BlackHoleMaterial {
     /// Rewritten when the hole or the camera moves ([`sync_black_hole_view_system`]).
@@ -219,6 +221,44 @@ pub struct BlackHoleMaterial {
     #[texture(1)]
     #[sampler(2)]
     pub gas: Handle<Image>,
+    /// The sky's uniform ([`SkyBinding`]), at `10`.
+    #[uniform(10)]
+    pub sky: SkyUniform,
+    /// The Milky Way, at `11`, read with its sampler at `12`.
+    #[texture(11, dimension = "cube")]
+    #[sampler(12)]
+    pub milkyway: Handle<Image>,
+    /// The stars' glow, near and far, at `13`.
+    #[texture(13, dimension = "cube_array")]
+    pub starglow: Handle<Image>,
+    /// The stars, at `14`.
+    #[texture(14, sample_type = "u_int")]
+    pub stars: Handle<Image>,
+    /// The star cells' offsets, at `15`.
+    #[texture(15, sample_type = "u_int")]
+    pub star_cells: Handle<Image>,
+}
+
+impl BlackHoleMaterial {
+    /// The sky it binds.
+    pub fn sky_binding(&self) -> SkyBinding {
+        SkyBinding {
+            uniform: self.sky,
+            milkyway: self.milkyway.clone(),
+            starglow: self.starglow.clone(),
+            stars: self.stars.clone(),
+            cells: self.star_cells.clone(),
+        }
+    }
+
+    /// Bind `sky`.
+    pub fn set_sky(&mut self, sky: &SkyBinding) {
+        self.sky = sky.uniform;
+        self.milkyway = sky.milkyway.clone();
+        self.starglow = sky.starglow.clone();
+        self.stars = sky.stars.clone();
+        self.star_cells = sky.cells.clone();
+    }
 }
 
 impl Material for BlackHoleMaterial {
@@ -446,6 +486,7 @@ pub fn sync_black_hole_view_system(
     view: Res<BlackHoleView>,
     outline: Option<Res<BlackHoleOutline>>,
     settings: Option<Res<PerformanceSettings>>,
+    sky: Option<Res<SkyAssets>>,
     disc: Res<AccretionDisc>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -461,6 +502,7 @@ pub fn sync_black_hole_view_system(
 ) {
     let settings = settings.map_or_else(PerformanceSettings::default, |s| *s);
     let outline = outline.map_or_else(BlackHoleOutline::default, |o| *o);
+    let sky = SkyBinding::new(sky.as_deref(), settings.sky);
     let wanted = disc_source(&scene).and_then(|(mass_kg, spin, centre)| {
         let profile = disc.profile()?;
         if profile.mass_kg != mass_kg || profile.spin != spin {
@@ -493,6 +535,14 @@ pub fn sync_black_hole_view_system(
                         material.uniform = uniform;
                     }
                 }
+                if materials
+                    .get(handle)
+                    .is_some_and(|m| m.sky_binding() != sky)
+                {
+                    if let Some(material) = materials.get_mut(handle) {
+                        material.set_sky(&sky);
+                    }
+                }
                 if *shown != visibility {
                     *shown = visibility;
                 }
@@ -505,13 +555,18 @@ pub fn sync_black_hole_view_system(
         commands.spawn((
             MaterialMeshBundle {
                 mesh: meshes.add(Sphere::new(1.0).mesh().uv(64, 32)),
-                material: materials.add(BlackHoleMaterial {
-                    uniform,
-                    gas: images.add(gas_image(vec![
-                        0;
-                        DISC_GAS_TEXTURE_WIDTH
-                            * DISC_GAS_TEXTURE_HEIGHT
-                    ])),
+                material: materials.add({
+                    let mut material = BlackHoleMaterial {
+                        uniform,
+                        gas: images.add(gas_image(vec![
+                            0;
+                            DISC_GAS_TEXTURE_WIDTH
+                                * DISC_GAS_TEXTURE_HEIGHT
+                        ])),
+                        ..Default::default()
+                    };
+                    material.set_sky(&sky);
+                    material
                 }),
                 transform: sphere_transform(&uniform),
                 visibility,
@@ -611,10 +666,10 @@ pub fn toggle_black_hole_view_system(
     }
 }
 
-/// Bevy system that shows or hides the stars round the black hole on [`Action::ToggleStars`],
-/// except while the menu is open. It flips [`PerformanceSettings::black_hole_stars`], the same
-/// switch as the menu's, so the two always agree; with the stars off, the sky is the scene's
-/// background.
+/// Bevy system that steps the sky round the black holes and the wormhole on
+/// [`Action::ToggleStars`] (off, the generated stars, the real sky), except while the menu is open.
+/// It changes [`PerformanceSettings::sky`], the same setting as the menu's, so the two always
+/// agree; with the sky off, it is the scene's background.
 pub fn toggle_stars_system(
     keys: Res<ButtonInput<KeyCode>>,
     keymap: Option<Res<KeyMap>>,
@@ -628,7 +683,7 @@ pub fn toggle_stars_system(
         return;
     };
     if keymap_or_default(&keymap).just_pressed(&keys, Action::ToggleStars) {
-        settings.black_hole_stars = !settings.black_hole_stars;
+        settings.sky = settings.sky.next();
     }
 }
 
@@ -652,7 +707,8 @@ pub fn toggle_outline_system(
 ///
 /// Add it after [`AccretionDiscPlugin`](super::accretion_disc::AccretionDiscPlugin), whose disc it
 /// draws. Needs the render app; without one (headless) it only adds [`BlackHoleView`] and
-/// [`BlackHoleOutline`].
+/// [`BlackHoleOutline`]. With it, it adds [`SkyPlugin`] too, the sky the binary and the wormhole
+/// bind as well.
 pub struct BlackHoleViewPlugin;
 
 impl Plugin for BlackHoleViewPlugin {
@@ -663,6 +719,9 @@ impl Plugin for BlackHoleViewPlugin {
             return;
         }
         app.add_plugins(MaterialPlugin::<BlackHoleMaterial>::default());
+        if !app.is_plugin_added::<SkyPlugin>() {
+            app.add_plugins(SkyPlugin);
+        }
         app.add_systems(
             Update,
             (

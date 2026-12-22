@@ -70,6 +70,7 @@ use crate::render::constants::{
     BLACK_HOLE_EXPOSURE, BLACK_HOLE_VIEW_CAMERA_MARGIN, CAMERA_FAR_UNITS, DISC_GAS_TEXTURE_HEIGHT,
     DISC_GAS_TEXTURE_WIDTH,
 };
+use crate::render::sky::{SkyAssets, SkyBinding, SkyUniform};
 
 pub use uniform::BinaryUniform;
 
@@ -137,7 +138,7 @@ impl BinaryUniform {
                 settings.black_hole_quality.max_steps(),
                 u32::from(view == BlackHoleView::Pattern),
                 0,
-                u32::from(settings.black_hole_stars),
+                u32::from(settings.sky.shows_sky()),
             ),
             disc: binary_disc_settings(binary),
         }
@@ -180,8 +181,9 @@ pub fn sphere_radius_m(camera_m: f32, far_m: f32) -> f32 {
     (BINARY_RAY_SKY_M.max(BLACK_HOLE_VIEW_CAMERA_MARGIN * camera_m)).min(0.9 * far_m)
 }
 
-/// The material that ray-marches the pair: [`BinaryUniform`] at `@group(2) @binding(0)`, and the
-/// gas texture at bindings `1` (texture) and `2` (sampler).
+/// The material that ray-marches the pair: [`BinaryUniform`] at `@group(2) @binding(0)`, the gas
+/// texture at bindings `1` (texture) and `2` (sampler), and the sky at `10` to `15`
+/// ([`SkyBinding`]).
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone, Default)]
 pub struct BinaryMaterial {
     /// Rewritten every frame ([`sync_binary_view_system`]).
@@ -192,6 +194,44 @@ pub struct BinaryMaterial {
     #[texture(1)]
     #[sampler(2)]
     pub gas: Handle<Image>,
+    /// The sky's uniform ([`SkyBinding`]), at `10`.
+    #[uniform(10)]
+    pub sky: SkyUniform,
+    /// The Milky Way, at `11`, read with its sampler at `12`.
+    #[texture(11, dimension = "cube")]
+    #[sampler(12)]
+    pub milkyway: Handle<Image>,
+    /// The stars' glow, near and far, at `13`.
+    #[texture(13, dimension = "cube_array")]
+    pub starglow: Handle<Image>,
+    /// The stars, at `14`.
+    #[texture(14, sample_type = "u_int")]
+    pub stars: Handle<Image>,
+    /// The star cells' offsets, at `15`.
+    #[texture(15, sample_type = "u_int")]
+    pub star_cells: Handle<Image>,
+}
+
+impl BinaryMaterial {
+    /// The sky it binds.
+    pub fn sky_binding(&self) -> SkyBinding {
+        SkyBinding {
+            uniform: self.sky,
+            milkyway: self.milkyway.clone(),
+            starglow: self.starglow.clone(),
+            stars: self.stars.clone(),
+            cells: self.star_cells.clone(),
+        }
+    }
+
+    /// Bind `sky`.
+    pub fn set_sky(&mut self, sky: &SkyBinding) {
+        self.sky = sky.uniform;
+        self.milkyway = sky.milkyway.clone();
+        self.starglow = sky.starglow.clone();
+        self.stars = sky.stars.clone();
+        self.star_cells = sky.cells.clone();
+    }
 }
 
 /// A gas texture holding `data` ([`splat_binary_gas`]): four bytes a texel, filtered linearly,
@@ -285,6 +325,7 @@ pub fn sync_binary_view_system(
     scene: Res<Scene>,
     view: Res<BlackHoleView>,
     settings: Option<Res<PerformanceSettings>>,
+    sky: Option<Res<SkyAssets>>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
@@ -302,6 +343,7 @@ pub fn sync_binary_view_system(
     let settings = settings.map_or_else(PerformanceSettings::default, |s| *s);
     let camera = cameras.iter().next().map(|camera| camera.translation());
     let wanted = wanted_uniform(&scene, *view, &settings, camera);
+    let sky = SkyBinding::new(sky.as_deref(), settings.sky);
     let visibility = if ray_marched(Some(&settings)) {
         Visibility::Inherited
     } else {
@@ -322,6 +364,14 @@ pub fn sync_binary_view_system(
                         material.uniform = uniform;
                     }
                 }
+                if materials
+                    .get(handle)
+                    .is_some_and(|m| m.sky_binding() != sky)
+                {
+                    if let Some(material) = materials.get_mut(handle) {
+                        material.set_sky(&sky);
+                    }
+                }
                 if *shown != visibility {
                     *shown = visibility;
                 }
@@ -334,9 +384,14 @@ pub fn sync_binary_view_system(
         commands.spawn((
             MaterialMeshBundle {
                 mesh: meshes.add(Sphere::new(1.0).mesh().uv(64, 32)),
-                material: materials.add(BinaryMaterial {
-                    uniform,
-                    gas: images.add(binary_gas_image(empty_binary_gas())),
+                material: materials.add({
+                    let mut material = BinaryMaterial {
+                        uniform,
+                        gas: images.add(binary_gas_image(empty_binary_gas())),
+                        ..Default::default()
+                    };
+                    material.set_sky(&sky);
+                    material
                 }),
                 transform: binary_sphere_transform(&uniform),
                 visibility,
