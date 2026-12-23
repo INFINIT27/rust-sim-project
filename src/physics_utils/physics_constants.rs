@@ -271,6 +271,74 @@ pub const IRON_TILLOTSON_ALPHA: f64 = 5.0;
 /// Used as [`IRON_TILLOTSON_A`].
 pub const IRON_TILLOTSON_BETA: f64 = 5.0;
 
+// ---------------------------------------------------------------------------------------------
+// Air: the U.S. Standard Atmosphere, 1976 (NOAA, NASA and USAF; NASA TM-X-74335, October 1976)
+// ---------------------------------------------------------------------------------------------
+
+/// The universal gas constant `R*`, as the U.S. Standard Atmosphere 1976 adopts it.
+///
+/// Unit: joules per kilomole per kelvin (`J·kmol⁻¹·K⁻¹`).
+///
+/// Value: `8.314_32e3` (Standard Atmosphere 1976, p. 3), the value its tables are computed
+/// with; CODATA's today is `8.314_462_618e3`, `1.8e-5` higher.
+///
+/// Used by [`crate::fluid::air`].
+pub const UNIVERSAL_GAS_CONSTANT_J_KMOL_K: f64 = 8.314_32e3;
+
+/// Air's mean molecular weight at sea level `M₀`.
+///
+/// Unit: kilograms per kilomole (`kg·kmol⁻¹`).
+///
+/// Value: `28.9644` (Standard Atmosphere 1976, p. 20, Table 10), constant from the ground to
+/// `80 km`.
+///
+/// Used by [`crate::fluid::air`].
+pub const AIR_MOLECULAR_WEIGHT_KG_KMOL: f64 = 28.9644;
+
+/// Air's ratio of specific heats `γ = c_p / c_v`. Dimensionless.
+///
+/// Value: `1.40` **exactly**, as the Standard defines it (Standard Atmosphere 1976, p. 18, under its
+/// Eq. 50, the speed of sound).
+///
+/// Used by [`crate::fluid::air::sound_speed_m_s`].
+pub const AIR_HEAT_CAPACITY_RATIO: f64 = 1.40;
+
+/// Sutherland's constant `β` of air's viscosity, `μ = β T^{3/2} / (T + S)`.
+///
+/// Unit: `kg·s⁻¹·m⁻¹·K^{-1/2}`.
+///
+/// Value: `1.458e-6` (Standard Atmosphere 1976, p. 19, under Eq. 51).
+///
+/// Used by [`crate::fluid::air::viscosity_pa_s`].
+pub const SUTHERLAND_BETA: f64 = 1.458e-6;
+
+/// Sutherland's temperature `S` of air's viscosity.
+///
+/// Unit: kelvin (`K`).
+///
+/// Value: `110.4` (Standard Atmosphere 1976, p. 19, under Eq. 51).
+///
+/// Used by [`crate::fluid::air::viscosity_pa_s`].
+pub const SUTHERLAND_TEMPERATURE_K: f64 = 110.4;
+
+/// Sea-level pressure `P₀`.
+///
+/// Unit: pascals (`N·m⁻²`).
+///
+/// Value: `101 325` **exactly**, a defined value (Standard Atmosphere 1976, p. 20, Table 10).
+///
+/// Used by the gas experiment's built-in air ([`crate::projects::fluids::gas`]).
+pub const SEA_LEVEL_PRESSURE_PA: f64 = 101_325.0;
+
+/// Sea-level temperature `T₀`.
+///
+/// Unit: kelvin (`K`).
+///
+/// Value: `288.15` **exactly**, a defined value (Standard Atmosphere 1976, p. 20, Table 10): `15 °C`.
+///
+/// Used by the tests of [`crate::fluid::air`], which reproduce the Standard's Table 10 from it.
+pub const SEA_LEVEL_TEMPERATURE_K: f64 = 288.15;
+
 #[cfg(test)]
 #[path = "../../tst/physics_utils/physics_constants_tests.rs"]
 mod tests;

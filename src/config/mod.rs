@@ -17,6 +17,7 @@
 //! | `wormhole.toml` | [`WormholeSettings`] |
 //! | `stream.toml` | [`StreamSettings`], for `experiment_11` |
 //! | `creek.toml` | [`CreekSettings`], for `experiment_12` |
+//! | `gas.toml` | [`GasSettings`], for `experiment_13` |
 //! | `performance.toml` | [`PerformanceSettings`], which the `RGA_*` variables override |
 //! | `controls.toml` | [`KeyMap`] |
 //!
@@ -43,17 +44,18 @@ use crate::bindings::KeyMap;
 use crate::compute::particles::GpuSolver;
 use crate::config::constants::{
     CAMERA_FILE, COLLISION_FILE, CONFIG_DIR_NAME, CONFIG_DIR_VAR, CONTROLS_FILE, CREEK_FILE,
-    PERFORMANCE_FILE, SAVED_DIR_NAME, SAVED_FILE_HEADER, SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE,
-    UI_FILE, WORMHOLE_FILE,
+    GAS_FILE, PERFORMANCE_FILE, SAVED_DIR_NAME, SAVED_FILE_HEADER, SPACECRAFT_FILE, STREAM_FILE,
+    TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
 };
 use crate::config::files::{
-    CameraFile, CollisionFile, ControlsFile, CreekFile, PerformanceFile, SpacecraftFile,
+    CameraFile, CollisionFile, ControlsFile, CreekFile, GasFile, PerformanceFile, SpacecraftFile,
     StreamFile, TrailsFile, UiFile, WormholeFile,
 };
 use crate::core::scene::CollisionSettings;
 use crate::input::camera::CameraSettings;
 use crate::performance::PerformanceSettings;
 use crate::projects::fluids::creek::CreekSettings;
+use crate::projects::fluids::gas::GasSettings;
 use crate::projects::fluids::stream::StreamSettings;
 use crate::projects::interstellar::wormhole::WormholeSettings;
 use crate::render::mission::Mission;
@@ -116,6 +118,8 @@ pub struct Config {
     pub stream: StreamSettings,
     /// From `creek.toml`.
     pub creek: CreekSettings,
+    /// From `gas.toml`.
+    pub gas: GasSettings,
     /// From `trails.toml`.
     pub trails: TrailConfig,
     /// From `performance.toml`, before the environment overrides it.
@@ -156,6 +160,7 @@ impl Config {
             wormhole: read::<WormholeFile, _>(&file(WORMHOLE_FILE), WormholeFile::into_runtime)?,
             stream: read::<StreamFile, _>(&file(STREAM_FILE), StreamFile::into_runtime)?,
             creek: read::<CreekFile, _>(&file(CREEK_FILE), CreekFile::into_runtime)?,
+            gas: read::<GasFile, _>(&file(GAS_FILE), GasFile::into_runtime)?,
             trails: read::<TrailsFile, _>(&file(TRAILS_FILE), TrailsFile::into_runtime)?,
             collision,
             solver,
@@ -179,6 +184,7 @@ impl Config {
             .insert_resource(self.wormhole)
             .insert_resource(self.stream)
             .insert_resource(self.creek)
+            .insert_resource(self.gas)
             .insert_resource(self.trails)
             .insert_resource(self.collision)
             .insert_resource(self.solver)
@@ -233,6 +239,7 @@ pub struct Configured<'w> {
     mission: Option<Res<'w, Mission>>,
     stream: Option<Res<'w, StreamSettings>>,
     creek: Option<Res<'w, CreekSettings>>,
+    gas: Option<Res<'w, GasSettings>>,
 }
 
 /// The value of an optional resource, or its default.
@@ -317,6 +324,7 @@ fn write_page(dir: &Path, target: SaveTarget, c: &Configured) -> Result<PathBuf,
             CREEK_FILE,
             &CreekFile::from_runtime(&or_default(&c.creek)),
         ),
+        SaveTarget::Gas => write_file(dir, GAS_FILE, &GasFile::from_runtime(&or_default(&c.gas))),
     }
 }
 

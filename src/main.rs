@@ -30,11 +30,12 @@ use physics_sandbox::{
     all_catalog_lines, config_dir, discard_relaunch_dir, launch_help_text, parse_launch, saved_dir,
     take_relaunch_dir, AccretionDiscPlugin, ArrivalPopupPlugin, BinaryDiscPlugin, BinaryViewPlugin,
     BlackHoleViewPlugin, CompassPlugin, Config, ConfigPlugin, CrosshairPlugin, DebugUiPlugin,
-    FloorGridPlugin, FreeFlyCameraPlugin, GpuPhysicsPlugin, HudPlugin, Launch, LaunchCommand,
-    LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin, MissionPlugin, PerformancePlugin,
-    PerformanceSettings, PickerPlugin, PlacementInputPlugin, PlacementPanelPlugin, PlacementPlugin,
-    ScenePlugin, Selection, Showing, ShowingPlugin, SimulationControlsPlugin, StreamGpuPlugin,
-    StreamHudPlugin, StreamViewPlugin, TrailPlugin, WormholeMapPlugin, WormholeViewPlugin,
+    FloorGridPlugin, FreeFlyCameraPlugin, GasHudPlugin, GasViewPlugin, GpuPhysicsPlugin, HudPlugin,
+    Launch, LaunchCommand, LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin, MissionPlugin,
+    PerformancePlugin, PerformanceSettings, PickerPlugin, PlacementInputPlugin,
+    PlacementPanelPlugin, PlacementPlugin, ScenePlugin, Selection, Showing, ShowingPlugin,
+    SimulationControlsPlugin, StreamGpuPlugin, StreamHudPlugin, StreamViewPlugin, TrailPlugin,
+    WormholeMapPlugin, WormholeViewPlugin,
 };
 
 fn main() {
@@ -110,7 +111,7 @@ fn main() {
 }
 
 /// Build and run the in-place app, opening on `start`: the experiment picker, or a fluid
-/// experiment (`experiment_11`, the stream, or `experiment_12`, the creek). It switches between
+/// experiment (`experiment_11`, the stream, `experiment_12`, the creek, or `experiment_13`, the gas). It switches between
 /// them without a restart (`render::showing`): a window, the free-fly camera in metres, the water
 /// and its panel, the picker, and the menu every experiment shares. None of the space experiments'
 /// plugins: there is no `Scene`, and picking a space experiment starts the program again.
@@ -143,6 +144,8 @@ fn run_in_place(start: Showing, dir: PathBuf, config: Config, performance: Perfo
     .add_plugins(MenuInputPlugin)
     .add_plugins(MenuPanelPlugin)
     .add_plugins(StreamHudPlugin)
+    .add_plugins(GasViewPlugin)
+    .add_plugins(GasHudPlugin)
     .add_plugins(PickerPlugin)
     // Saves a page of the menu, and carries out a relaunch for a space experiment.
     .add_plugins(ConfigPlugin::new(dir))

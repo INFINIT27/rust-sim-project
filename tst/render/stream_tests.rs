@@ -296,11 +296,11 @@ fn a_fluid_on_the_cpu_is_coarsened_to_the_cells_it_can_step() {
     let stream = settings();
     let creek = creek();
     // Under the limit: as asked.
-    let (setup, inflow) = fluid_setup(FluidExperimentId::Stream, &stream, &creek, 1_000);
+    let (setup, inflow) = fluid_setup(FluidExperimentId::Stream, &stream, &creek, 1_000).unwrap();
     assert_eq!(setup.water.size(), (40, 8));
     assert_eq!(inflow, 2.0);
     // Over it: the smallest cells that keep under it.
-    let (setup, inflow) = fluid_setup(FluidExperimentId::Creek, &stream, &creek, 1_000);
+    let (setup, inflow) = fluid_setup(FluidExperimentId::Creek, &stream, &creek, 1_000).unwrap();
     let (nx, ny) = setup.water.size();
     assert!(nx * ny <= 1_000, "{nx} × {ny}");
     assert!(
@@ -308,6 +308,8 @@ fn a_fluid_on_the_cpu_is_coarsened_to_the_cells_it_can_step() {
         "not coarsened more than it needs: {nx} × {ny}"
     );
     assert_eq!(inflow, 2.0);
+    // The gas is no water: `render::gas` runs it.
+    assert!(fluid_setup(FluidExperimentId::Gas, &stream, &creek, 1_000).is_none());
 }
 
 #[test]

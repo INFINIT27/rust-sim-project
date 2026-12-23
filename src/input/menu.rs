@@ -87,11 +87,13 @@ pub enum SettingsTab {
     Stream,
     /// `creek.toml`: `experiment_12`.
     Creek,
+    /// `gas.toml`: `experiment_13`.
+    Gas,
 }
 
 impl SettingsTab {
     /// Every tab, in the order the Settings page lists them.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Controls,
         Self::Video,
         Self::Camera,
@@ -102,6 +104,7 @@ impl SettingsTab {
         Self::Spacecraft,
         Self::Stream,
         Self::Creek,
+        Self::Gas,
     ];
 }
 

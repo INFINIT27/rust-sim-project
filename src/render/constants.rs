@@ -1883,3 +1883,75 @@ pub const SKY_TURN_DEG: f32 = 0.0;
 ///
 /// **If you change it.** Only the look.
 pub const SKY_TILT_DEG: f32 = 0.0;
+
+// ---------------------------------------------------------------------------------------------
+// The gas past a shape, experiment_13
+// ---------------------------------------------------------------------------------------------
+
+/// The coloured slice's shader, relative to `assets/`.
+///
+/// **Why this value.** Beside the other shaders.
+///
+/// **Used by.** [`crate::render::gas::GasSliceMaterial`].
+///
+/// **If you change it.** Move the file with it.
+pub const GAS_SLICE_SHADER_PATH: &str = "shaders/gas_slice.wgsl";
+
+/// The smoke's and the flow lines' shader, relative to `assets/`.
+///
+/// **Why this value.** Beside the other shaders.
+///
+/// **Used by.** [`crate::render::gas::GasSegmentsMaterial`].
+///
+/// **If you change it.** Move the file with it.
+pub const GAS_SEGMENTS_SHADER_PATH: &str = "shaders/gas_segments.wgsl";
+
+/// The background behind the gas, sRGB.
+///
+/// **Why this value.** A dark slate: white smoke and a coloured slice read against it, as smoke
+/// in a wind tunnel is photographed against black.
+///
+/// **Used by.** [`crate::render::gas::spawn_gas_system`], which puts the water's sky back when the
+/// gas ends.
+///
+/// **If you change it.** Keep it dark, or the smoke disappears into it.
+pub const GAS_BACKGROUND: [f32; 3] = [0.035, 0.04, 0.055];
+
+/// A smoke streak's width, in nodes.
+///
+/// **Why this value.** A third of a node: forty thousand streaks overlap into smoke without
+/// smearing the street's vortices, which are a few nodes across.
+///
+/// **Used by.** [`crate::render::gas::spawn_gas_system`].
+///
+/// **If you change it.** Wider is denser smoke and less detail.
+pub const GAS_SMOKE_WIDTH_CELLS: f32 = 0.35;
+
+/// A flow line's width, in nodes.
+///
+/// **Why this value.** A quarter of a node: lines distinct from the smoke and from each other.
+///
+/// **Used by.** [`crate::render::gas::spawn_gas_system`].
+///
+/// **If you change it.** Only the look.
+pub const GAS_LINE_WIDTH_CELLS: f32 = 0.25;
+
+/// How many steps' forces the panel keeps.
+///
+/// **Why this value.** `65 536`: about thirty shedding periods of the shipped cylinder (`1790`
+/// steps each), so the averages and the Strouhal number settle, in `1 MB`.
+///
+/// **Used by.** [`crate::render::gas::step_gas_system`].
+///
+/// **If you change it.** Shorter answers sooner and less steadily.
+pub const GAS_FORCE_HISTORY_STEPS: usize = 65_536;
+
+/// The spacing the shape's mesh samples its distance at, in nodes.
+///
+/// **Why this value.** Half a node: smoother than the grid the gas sees, so the mesh shows the shape
+/// as meant; the cylinder's `34 × 34 × 97` samples take milliseconds.
+///
+/// **Used by.** [`crate::render::gas::shape_mesh`].
+///
+/// **If you change it.** Finer is smoother and slower to build, up to four million samples.
+pub const GAS_SHAPE_MESH_SPACING: f64 = 0.5;

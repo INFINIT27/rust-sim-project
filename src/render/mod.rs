@@ -17,6 +17,7 @@ pub mod black_hole_view;
 pub mod bridge;
 pub mod constants;
 pub mod eclipse;
+pub mod gas;
 pub mod gpu_particles;
 pub mod grid;
 pub mod kerr_ray;

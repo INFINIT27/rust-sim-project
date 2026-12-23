@@ -15,7 +15,7 @@ use crate::projects::launch::Launch;
 pub enum Project {
     /// Gravity at astronomical scale, in `10⁹ m` units: `experiment_1` to `experiment_10`.
     Interstellar,
-    /// Water you could stand in, in metres: `experiment_11` on.
+    /// Water and air you could stand in, in metres: `experiment_11` on.
     Fluids,
 }
 
@@ -38,7 +38,10 @@ impl Project {
                 "Gravity at astronomical scale: planets colliding, orbits, black holes and a \
                  wormhole."
             }
-            Self::Fluids => "Water at the scale you could stand in: streams and creeks.",
+            Self::Fluids => {
+                "Water and air at the scale you could stand in: streams, creeks, and wind past a \
+                 shape."
+            }
         }
     }
 

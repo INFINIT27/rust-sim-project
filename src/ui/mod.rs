@@ -21,6 +21,7 @@ pub mod arrival;
 pub mod compass;
 pub mod constants;
 pub mod crosshair;
+pub mod gas_hud;
 pub mod hud;
 pub mod menu;
 pub mod overlay;

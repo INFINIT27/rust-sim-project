@@ -25,6 +25,7 @@ use crate::input::camera::CameraSettings;
 use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings, SkyDetail, SkyMode};
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::projects::fluids::creek::{CreekSettings, Step};
+use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
 use crate::projects::fluids::stream::{Rock, StreamSettings};
 use crate::projects::interstellar::constants::{
     WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
@@ -795,6 +796,186 @@ impl CreekFile {
             start_dry: self.start_dry,
             time_scale: self.time_scale,
             tracers: self.tracers,
+            camera_speed_m_s: self.camera_speed_m_s,
+        };
+        settings.check()?;
+        Ok(settings)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// gas.toml
+// ---------------------------------------------------------------------------------------------
+
+/// `gas.toml`: `experiment_13`'s air, wind, shape, box and views. The views apply as they are
+/// changed; the rest from the next start.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct GasFile {
+    /// The air's temperature, `°C`.
+    pub temperature_c: f64,
+    /// Its pressure, `Pa`.
+    pub pressure_pa: f64,
+    /// The wind's speed, `m/s`.
+    pub wind_m_s: f64,
+    /// `cylinder`, `sphere`, `block`, `wing`, `car`, `rocket`, `airliner`, `sedan`, `racecar`,
+    /// `building`, `turbine`, `bridge` or `model`.
+    pub shape: String,
+    /// The shape's size, `m`: a diameter, a side, a chord, a length, a span, a height or a depth.
+    pub size_m: f64,
+    /// Nodes across the shape's size; left out, the shape's fit's ([`GasShapeKind::fit`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cells_across: Option<f64>,
+    /// The box's length, width and height, in shape sizes; left out, the shape's fit's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub box_sizes: Option<[f64; 3]>,
+    /// How far the shape's middle stands from the inlet, in shape sizes; left out, the shape's
+    /// fit's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upstream_sizes: Option<f64>,
+    /// Walls round the box, as a wind tunnel's; otherwise its sides are periodic.
+    pub tunnel_walls: bool,
+    /// The wing's NACA four-digit section, as `"2412"`.
+    pub wing_naca: String,
+    /// The wing's angle of attack, degrees.
+    pub wing_angle_deg: f64,
+    /// The wing's span, in chords.
+    pub wing_span_sizes: f64,
+    /// The car's slant, degrees.
+    pub car_slant_deg: f64,
+    /// The rocket's or the airliner's pitch, nose up, degrees.
+    pub pitch_deg: f64,
+    /// The model's `.stl` or `.obj` file.
+    pub model_file: String,
+    /// Which of the model's axes points into the wind: `x`, `-x`, `y`, `-y`, `z` or `-z`.
+    pub model_nose: String,
+    /// Which of its axes points up.
+    pub model_up: String,
+    /// Whether the model stands on the floor.
+    pub model_on_ground: bool,
+    /// The wind in lattice units, nodes a step.
+    pub lattice_speed: f64,
+    /// Smagorinsky's constant.
+    pub smagorinsky: f64,
+    /// The viscous layer before the outlet, in shape sizes.
+    pub sponge_sizes: f64,
+    /// Steps a frame.
+    pub steps_per_frame: u32,
+    /// Smoke particles.
+    pub smoke: u32,
+    /// Flow lines.
+    pub flow_lines: u32,
+    /// Whether the smoke is drawn.
+    pub show_smoke: bool,
+    /// Whether the flow lines are drawn.
+    pub show_flow_lines: bool,
+    /// Whether the coloured slice is drawn.
+    pub show_slice: bool,
+    /// `speed`, `pressure` or `vorticity`.
+    pub slice: String,
+    /// The slice's height, a fraction of the box's.
+    pub slice_height: f64,
+    /// The camera's speed, `m/s`.
+    pub camera_speed_m_s: f32,
+}
+
+impl Default for GasFile {
+    /// The default settings, but with the box, the distance from the inlet and the resolution
+    /// left to the shape's fit, so a file that names only a shape gets a box that holds it.
+    fn default() -> Self {
+        Self {
+            cells_across: None,
+            box_sizes: None,
+            upstream_sizes: None,
+            ..Self::from_runtime(&GasSettings::default())
+        }
+    }
+}
+
+impl GasFile {
+    /// The file that describes `settings`.
+    pub fn from_runtime(settings: &GasSettings) -> Self {
+        Self {
+            temperature_c: settings.temperature_c,
+            pressure_pa: settings.pressure_pa,
+            wind_m_s: settings.wind_m_s,
+            shape: settings.shape.key().to_string(),
+            size_m: settings.size_m,
+            cells_across: Some(settings.cells_across),
+            box_sizes: Some(settings.box_sizes),
+            upstream_sizes: Some(settings.upstream_sizes),
+            tunnel_walls: settings.tunnel_walls,
+            wing_naca: settings.wing_naca.clone(),
+            wing_angle_deg: settings.wing_angle_deg,
+            wing_span_sizes: settings.wing_span_sizes,
+            car_slant_deg: settings.car_slant_deg,
+            pitch_deg: settings.pitch_deg,
+            model_file: settings.model_file.clone(),
+            model_nose: settings.model_nose.clone(),
+            model_up: settings.model_up.clone(),
+            model_on_ground: settings.model_on_ground,
+            lattice_speed: settings.lattice_speed,
+            smagorinsky: settings.smagorinsky,
+            sponge_sizes: settings.sponge_sizes,
+            steps_per_frame: settings.steps_per_frame,
+            smoke: settings.smoke,
+            flow_lines: settings.flow_lines,
+            show_smoke: settings.show_smoke,
+            show_flow_lines: settings.show_flow_lines,
+            show_slice: settings.show_slice,
+            slice: settings.slice.key().to_string(),
+            slice_height: settings.slice_height,
+            camera_speed_m_s: settings.camera_speed_m_s,
+        }
+    }
+
+    /// The [`GasSettings`] this file describes, or a message naming the bad key: the checks are
+    /// [`GasSettings::check`]'s, which the menu applies to an edit too.
+    pub fn into_runtime(self) -> Result<GasSettings, String> {
+        let shape = GasShapeKind::from_key(&self.shape).ok_or_else(|| {
+            format!(
+                "`shape` must be {}, got \"{}\"",
+                GasShapeKind::keys(),
+                self.shape
+            )
+        })?;
+        let fit = shape.fit();
+        let slice = SliceQuantity::from_key(&self.slice).ok_or_else(|| {
+            format!(
+                "`slice` must be speed, pressure or vorticity, got \"{}\"",
+                self.slice
+            )
+        })?;
+        let settings = GasSettings {
+            temperature_c: self.temperature_c,
+            pressure_pa: self.pressure_pa,
+            wind_m_s: self.wind_m_s,
+            shape,
+            size_m: self.size_m,
+            cells_across: self.cells_across.unwrap_or(fit.cells_across),
+            box_sizes: self.box_sizes.unwrap_or(fit.box_sizes),
+            upstream_sizes: self.upstream_sizes.unwrap_or(fit.upstream_sizes),
+            tunnel_walls: self.tunnel_walls,
+            wing_naca: self.wing_naca,
+            wing_angle_deg: self.wing_angle_deg,
+            wing_span_sizes: self.wing_span_sizes,
+            car_slant_deg: self.car_slant_deg,
+            pitch_deg: self.pitch_deg,
+            model_file: self.model_file,
+            model_nose: self.model_nose,
+            model_up: self.model_up,
+            model_on_ground: self.model_on_ground,
+            lattice_speed: self.lattice_speed,
+            smagorinsky: self.smagorinsky,
+            sponge_sizes: self.sponge_sizes,
+            steps_per_frame: self.steps_per_frame,
+            smoke: self.smoke,
+            flow_lines: self.flow_lines,
+            show_smoke: self.show_smoke,
+            show_flow_lines: self.show_flow_lines,
+            show_slice: self.show_slice,
+            slice,
+            slice_height: self.slice_height,
             camera_speed_m_s: self.camera_speed_m_s,
         };
         settings.check()?;

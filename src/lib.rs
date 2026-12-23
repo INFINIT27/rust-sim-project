@@ -16,8 +16,9 @@
 //!   [`core`], it is Bevy-free; unlike [`core`], it works in `f64`.
 //! - [`time`] — the two clocks and the [`TimeStep`] every physics entry point
 //!   takes. No Bevy import at all, not even `bevy::math`.
-//! - [`fluid`] — fluids on a grid, in SI `f64`: the shallow-water solver
-//!   ([`ShallowWater`]) and the exact solutions it is held to. No Bevy import at all.
+//! - [`fluid`] — fluids on a grid, in `f64`: the shallow-water solver ([`ShallowWater`]) and the
+//!   exact solutions it is held to, and gas past a shape on a lattice ([`GasFlow2d`]). No Bevy
+//!   import at all.
 //! - [`projects`] — the simulations, one module per kind; [`projects::interstellar`] holds
 //!   every experiment so far, the catalog of simulations, each one's settings, and the
 //!   command-line selection that picks one. Bevy-free like [`core`].
@@ -59,12 +60,35 @@ pub mod spacecraft;
 pub mod time;
 pub mod ui;
 
-// Fluids: water over a bed on a grid, and the exact solutions it is held to.
+// Fluids: water over a bed on a grid, and the exact solutions it is held to; gas past a shape.
+pub use crate::fluid::air::{
+    density_kg_m3 as air_density_kg_m3, kinematic_viscosity_m2_s as air_kinematic_viscosity_m2_s,
+    sound_speed_m_s as air_sound_speed_m_s, viscosity_pa_s as air_viscosity_pa_s,
+};
 pub use crate::fluid::analytic::{
     bernoulli_depth, critical_depth, hydraulic_jump_residual, ritter, stoker,
     stoker_middle_celerity, Branch,
 };
 pub use crate::fluid::constants::{DRY_DEPTH_M, SHALLOW_WATER_COURANT, TWIN_DRY_DEPTH_M};
+pub use crate::fluid::gas_bodies::{
+    frontal_area, turbine_blade, turbine_hub, Body as GasBody, CRM_REFERENCE_AREA_IN2, CRM_SPAN_IN,
+    DRIVAER_AREA_OVER_WHEELBASE_SQ, NREL_ROTOR_M, SEDAN_WHEELBASE, THINNEST_HALF_NODES,
+};
+pub use crate::fluid::gas_mesh::{
+    closest_on_triangle, parse_obj, parse_stl, read_model, MeshField, Triangle as MeshTriangle,
+    BAND_SPACINGS, MESH_FIELD_NODES,
+};
+pub use crate::fluid::gas_shapes::{naca_mean_line, naca_thickness};
+pub use crate::fluid::gas_twin::{GasLink, GasParams, GasTwin};
+pub use crate::fluid::lattice_boltzmann::{
+    equilibrium as gas_equilibrium, relaxation_time as smagorinsky_relaxation_time,
+    relaxation_time_of, sponge_relaxation_time, Banks, Ends, GasFlow2d, GasSetup,
+    Shape as GasShape,
+};
+pub use crate::fluid::lattice_boltzmann_3d::{
+    equilibrium as gas_equilibrium_3d, Ends3d, GasFlow3d, GasLayout, GasSetup3d,
+    Shape3d as GasShape3d,
+};
 pub use crate::fluid::shallow_water::{face_flux, Boundaries, Boundary, Physics, ShallowWater};
 pub use crate::fluid::twin::{
     advect_tracer, cells_of, write_cells, Advanced as ShallowWaterAdvance,
@@ -160,6 +184,11 @@ pub use crate::projects::interstellar::solar_system::{
 pub use crate::projects::catalog::{CatalogEntry, Project};
 pub use crate::projects::fluids::catalog::FluidExperimentId;
 pub use crate::projects::fluids::creek::{build_creek, creek_setup, CreekSettings, Step};
+pub use crate::projects::fluids::gas::{
+    build_gas, mach_warning, naca_digits, roshko_strouhal, shedding_frequency,
+    stagnation_density_rise, try_build_gas, Air, GasRun, GasSettings, GasShapeKind, LatticeUnits,
+    ShapeFit, SliceQuantity, BARC_LENGTH, CAARC_BREADTH, CAARC_DEPTH, COMPRESSIBLE_MACH,
+};
 pub use crate::projects::fluids::setup::{cell_within, FluidSetup};
 pub use crate::projects::fluids::stream::{build_stream, stream_setup, Rock, StreamSettings};
 pub use crate::projects::launch::{
@@ -233,10 +262,11 @@ pub use crate::spacecraft::guidance::{
 pub use crate::spacecraft::lambert::lambert;
 // GPU physics: stepping scenes made of particles on the GPU.
 pub use crate::compute::constants::{
-    DEFAULT_OPENING_ANGLE, GPU_FRAME_TIME_TARGET_SECONDS, GPU_LEAF_SIZE, GPU_MAX_TIME_BINS,
-    GPU_MIN_SUBSTEP_BUDGET, GPU_NEIGHBOUR_STEP_RATIO, GPU_PHYSICS_ENV, GPU_PROFILE_ENV,
-    GPU_PROFILE_WINDOW_FRAMES, GPU_READBACK_INTERVAL_FRAMES, GPU_TIME_BIN_HEADROOM,
-    GPU_WORKGROUP_SIZE, MAX_OPENING_ANGLE, MIN_OPENING_ANGLE, SHALLOW_WATER_WORKGROUP,
+    DEFAULT_OPENING_ANGLE, GAS_WORKGROUP, GPU_FRAME_TIME_TARGET_SECONDS, GPU_LEAF_SIZE,
+    GPU_MAX_TIME_BINS, GPU_MIN_SUBSTEP_BUDGET, GPU_NEIGHBOUR_STEP_RATIO, GPU_PHYSICS_ENV,
+    GPU_PROFILE_ENV, GPU_PROFILE_WINDOW_FRAMES, GPU_READBACK_INTERVAL_FRAMES,
+    GPU_TIME_BIN_HEADROOM, GPU_WORKGROUP_SIZE, MAX_OPENING_ANGLE, MIN_OPENING_ANGLE,
+    SHALLOW_WATER_WORKGROUP,
 };
 pub use crate::compute::device::{gpu_physics_enabled, gpu_physics_enabled_by, GpuDevice};
 pub use crate::compute::particles::{
@@ -249,9 +279,9 @@ pub use crate::compute::profiler::{
 pub use crate::compute::shallow_water::{even_budget, GpuShallowWater, SHALLOW_WATER_SHADER};
 // Configuration files: `config/*.toml`, read once at startup into the resources above.
 pub use crate::config::constants::{
-    CAMERA_FILE, COLLISION_FILE, CONFIG_DIR_NAME, CONFIG_DIR_VAR, CONTROLS_FILE, PERFORMANCE_FILE,
-    RELAUNCH_CONFIG_VAR, RELAUNCH_DIR_PREFIX, SAVED_DIR_NAME, SAVED_FILE_HEADER, SPACECRAFT_FILE,
-    TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
+    CAMERA_FILE, COLLISION_FILE, CONFIG_DIR_NAME, CONFIG_DIR_VAR, CONTROLS_FILE, GAS_FILE,
+    PERFORMANCE_FILE, RELAUNCH_CONFIG_VAR, RELAUNCH_DIR_PREFIX, SAVED_DIR_NAME, SAVED_FILE_HEADER,
+    SPACECRAFT_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
 };
 // Starting another run from the menu: the program is started again with the new selection.
 pub use crate::config::relaunch::{
@@ -529,10 +559,22 @@ pub use crate::ui::wormhole_map::{
 pub use crate::ui::crosshair::{
     crosshair_segments, crosshair_system, CrosshairConfig, CrosshairPlugin,
 };
+pub use crate::ui::gas_hud::{gas_rows, GasHudPlugin};
 pub use crate::ui::hud::{
     debug_panel_shown, hud_shown, toggle_hud_system, DebugPanel, HudPlugin, HudVisibility,
 };
 pub use crate::ui::stream_hud::{key_hint, stream_rows, StreamHudPlugin};
+// The gas past a shape (`experiment_13`), run on the GPU and drawn in metres.
+pub use crate::compute::gas_tracers::{GpuGasTracers, Rake, TracerSetup, TRACER_SHADER};
+pub use crate::compute::lattice_boltzmann::{GpuGas, GAS_SHADER};
+pub use crate::render::constants::{
+    GAS_BACKGROUND, GAS_FORCE_HISTORY_STEPS, GAS_LINE_WIDTH_CELLS, GAS_SEGMENTS_SHADER_PATH,
+    GAS_SHAPE_MESH_SPACING, GAS_SLICE_SHADER_PATH, GAS_SMOKE_WIDTH_CELLS,
+};
+pub use crate::render::gas::{
+    force_figures, rake_at, shape_mesh, sound_round_steps, surface_nets, GasProblem, GasReadout,
+    GasView, GasViewPlugin, GridView, ShapeMesh,
+};
 
 // Re-export the physics surface so consumers can write
 // `physics_sandbox::gravitational_constant_calculator(..)` and
@@ -547,6 +589,12 @@ pub use crate::physics_utils::physics_constants::{
     IRON_TILLOTSON_E0_J_KG, IRON_TILLOTSON_ECV_J_KG, IRON_TILLOTSON_EIV_J_KG,
     IRON_TILLOTSON_RHO0_KG_M3, STANDARD_GRAVITY_M_S2, SUPERCATASTROPHIC_EXPONENT,
     SUPERCATASTROPHIC_ONSET,
+};
+// Air, by the U.S. Standard Atmosphere 1976 (`fluid::air`).
+pub use crate::physics_utils::physics_constants::{
+    AIR_HEAT_CAPACITY_RATIO, AIR_MOLECULAR_WEIGHT_KG_KMOL, SEA_LEVEL_PRESSURE_PA,
+    SEA_LEVEL_TEMPERATURE_K, SUTHERLAND_BETA, SUTHERLAND_TEMPERATURE_K,
+    UNIVERSAL_GAS_CONSTANT_J_KMOL_K,
 };
 // Soft contact: a contact resolved as a force, for bodies simulated as particles.
 pub use crate::physics_utils::soft_contact::{

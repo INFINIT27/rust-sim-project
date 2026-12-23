@@ -432,15 +432,16 @@ pub fn leave_stream_system(
     }
 }
 
-/// The experiment `choice` names, set up from its settings, on a grid of at most `max_cells`
-/// cells (coarsened if it asks for more): its setup, name and inflow.
+/// The water experiment `choice` names, set up from its settings, on a grid of at most
+/// `max_cells` cells (coarsened if it asks for more): its setup and inflow. `None` for the gas,
+/// which is not water: `render::gas` runs it.
 pub fn fluid_setup(
     choice: FluidExperimentId,
     stream: &StreamSettings,
     creek: &CreekSettings,
     max_cells: usize,
-) -> (FluidSetup, f64) {
-    match choice {
+) -> Option<(FluidSetup, f64)> {
+    Some(match choice {
         FluidExperimentId::Stream => {
             let cell = cell_within(stream.cell_m, stream.length_m, stream.width_m, max_cells);
             let settings = StreamSettings {
@@ -457,7 +458,8 @@ pub fn fluid_setup(
             };
             (creek_setup(&settings), settings.discharge_m3_s)
         }
-    }
+        FluidExperimentId::Gas => return None,
+    })
 }
 
 /// Build the experiment the app has just switched to, if it has switched to one: its meshes, the
@@ -494,7 +496,11 @@ pub fn spawn_stream_system(
     } else {
         STREAM_CPU_MAX_CELLS
     };
-    let (setup, inflow) = fluid_setup(choice, &stream_settings, &creek_settings, max_cells);
+    // The gas is `render::gas`'s.
+    let Some((setup, inflow)) = fluid_setup(choice, &stream_settings, &creek_settings, max_cells)
+    else {
+        return;
+    };
     let stream = Stream::new(&setup, choice.name(), inflow);
 
     commands.spawn((

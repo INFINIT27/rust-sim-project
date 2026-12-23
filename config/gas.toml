@@ -1,0 +1,67 @@
+# The gas past a shape of experiment_13 (`cargo run --release -- gas`). Every key is optional; see
+# config/README.md. The views (the last group) apply at once from the menu; the rest from the next
+# start. All lengths in metres. Needs a GPU: the gas is stepped there and nowhere else.
+
+# The air: its temperature in °C and its pressure in Pa. Its density, viscosity and speed of sound
+# follow from them by the US Standard Atmosphere 1976.
+temperature_c = 15.0
+pressure_pa = 101325.0
+# The wind's speed, in m/s. With the 2 cm cylinder below, 0.1 m/s is a Reynolds number of 137:
+# a Kármán vortex street, shedding at Roshko's Strouhal number of about 0.18.
+wind_m_s = 0.1
+
+# The shape: cylinder, sphere, block, wing, car (Ahmed's body), rocket, airliner (NASA CRM wing),
+# sedan, racecar (open wheels), building (CAARC), turbine (NREL 5 MW), bridge (a 5:1 deck) or
+# model (a file of your own, below). Left out, box_sizes, upstream_sizes and cells_across take
+# the values that fit the shape; choosing a shape in the menu sets them too.
+shape = "cylinder"
+# Its size: the cylinder's or the sphere's diameter, the block's side, the wing's chord, the
+# airliner's span, the building's height, the turbine's rotor diameter, the deck's depth, or
+# the length of the others.
+size_m = 0.02
+# The wing: its NACA four-digit section, its angle of attack in degrees, and its span in chords
+# (a span as wide as the box is an endless wing).
+wing_naca = "0012"
+wing_angle_deg = 6.0
+wing_span_sizes = 4.0
+# The car (Ahmed's body, on the floor): its rear slant, in degrees.
+car_slant_deg = 25.0
+# The rocket's or the airliner's pitch, nose up, in degrees.
+pitch_deg = 0.0
+# A model of your own: an .stl (binary or text) or an .obj file, which of its axes points into
+# the wind (x, -x, y, -y, z or -z), which points up, and whether it stands on the floor. It is
+# scaled so its length along the wind is size_m.
+model_file = ""
+model_nose = "-x"
+model_up = "z"
+model_on_ground = false
+
+# The box: its length, width and height in shape sizes, and how far the shape's middle stands
+# from the inlet. 320 x 128 x 48 nodes as shipped, 1.97 million.
+box_sizes = [20.0, 8.0, 3.0]
+upstream_sizes = 5.0
+# Walls round the box, as a wind tunnel's; otherwise its sides and lid are periodic.
+tunnel_walls = false
+
+# The lattice: nodes across the shape's size, the wind in nodes a step (Mach 0.087 in the
+# lattice's own sound speed; keep it under about 0.1), Smagorinsky's constant (0 for none), and
+# the viscous layer before the outlet, in shape sizes.
+cells_across = 16.0
+lattice_speed = 0.05
+smagorinsky = 0.02
+sponge_sizes = 2.0
+# Steps a frame (the ] and [ keys double and halve it while running).
+steps_per_frame = 16
+
+# The views. Smoke particles released from a rake upstream, and flow lines traced from it.
+smoke = 40000
+flow_lines = 48
+show_smoke = true
+show_flow_lines = false
+# The coloured slice across the box: what it shows (speed, pressure or vorticity), and its height,
+# a fraction of the box's.
+show_slice = true
+slice = "vorticity"
+slice_height = 0.5
+# The camera's speed, in metres per second.
+camera_speed_m_s = 0.1

@@ -4,12 +4,14 @@
 > (`particles.wgsl`), the switchable algorithms (exact pairs or a tree, for gravity and for
 > neighbours), and the stepper that uploads the scene, keeps the scene on the GPU, advances it in individually stepped
 > ticks, and copies it back now and then. And the stream's shallow water on a grid
-> (`shallow_water.wgsl`, `GpuShallowWater`).
+> (`shallow_water.wgsl`, `GpuShallowWater`), and the gas past a shape on a D3Q19 lattice
+> (`lattice_boltzmann.wgsl`, `GpuGas`) with its smoke and flow lines (`gas_tracers.wgsl`,
+> `GpuGasTracers`).
 > **Edit here to:** change a GPU kernel, the algorithms, the tree, the workgroup or leaf size, how
 > the device is chosen, or the `RGA_GPU_PHYSICS` switch.
 > **Not here:** the CPU physics it mirrors is in [`collision/`](../collision/README.md) and
-> [`core/`](../core/README.md), and the shallow-water solver and its `f32` twin in
-> [`fluid/`](../fluid/README.md); the Bevy plugin and resources that put it in the app are in
+> [`core/`](../core/README.md), and the shallow-water and gas solvers and their `f32` twins in
+> [`fluid/`](../fluid/README.md); the gas's views in `render/gas.rs`; the Bevy plugin and resources that put it in the app are in
 > [`render/`](../render/README.md) (`GpuPhysicsPlugin`, `PhysicsBackend`, the `GpuSolver`
 > resource; `StreamGpuPlugin` for the stream); the menu rows are in [`ui/`](../ui/README.md); the
 > file is `collision.toml`.
@@ -33,6 +35,10 @@ and the heat the contacts make. The app falls back to the CPU for everything els
 | `particles.wgsl` | The kernels: the tick and its timing (`tick`, `activate`, `limits`, `plan`, the kicks), the drift, the tree refit, the fluid density (both ways), the forces with their heating (tiled all-pairs, and the tree walk), and the GPU sort. |
 | `shallow_water.rs` | `GpuShallowWater`: a shallow-water grid on the GPU. `submit` queues up to a budget of steps and the copy back; `collect` takes the copy when it is ready without waiting; `advance` waits (tests). Each step is planned on the GPU, so nothing comes back between steps. It carries the tracers (`set_tracers`, `tracers`) and the panel's figures (`stats`); the cells stay on the GPU (`surface_buffer`, for drawing; `read_cells`, blocking, for tests). |
 | `shallow_water.wgsl` | The transcription of `fluid/twin.rs`, function for function: `fastest_partial` (each workgroup's fastest wave), `plan_step` (the fastest of all, the step: stable, or what is left; then the tracers moved by it), `update_cells` (each cell through its four faces, then friction, and the next step's fastest wave reduced as it goes), `stats_partial` (each workgroup's share of the figures), the cells ping-ponging between two buffers. |
+| `lattice_boltzmann.rs` | `GpuGas`: the three-dimensional gas on the GPU, built from a `GasTwin` (its populations, links, inflow and relaxation times uploaded once). `submit` queues up to a budget of steps and the copy back of their forces (`16` bytes a step); `collect` takes the copy when it is ready without waiting; `advance` waits (tests). The populations never come back in the app; the views read `fields_buffer` (`[u, ρ]` a node) and `nodes_buffer` where they are. `dispatch_of` spreads a box past `65 535` workgroups over two dimensions; `max_nodes`, what a device's largest binding holds (`76` bytes a node). `read_populations`, `read_fields`, `read_back`: copies back, waiting, for tests. |
+| `lattice_boltzmann.wgsl` | The transcription of `fluid/gas_twin.rs`, function for function: `step` (one thread a node: pull, Bouzidi on the shape's links, the open end, the regularized collision with Smagorinsky; its `[u, ρ]` to `fields`; its workgroup's sum of its links' force to `partial`) and `sum_force` (one workgroup: the partial sums, the rest force, the step's force appended to the history). |
+| `gas_tracers.rs` | `GpuGasTracers`: the smoke and flow lines through the gas, on the gas's own device, reading its `fields`. `TracerSetup` (particles, emitters, lines, their points, a particle's life, a streak's length) and the `Rake` they start from; `initial_smoke` spreads the first particles along their paths, so the smoke is there from the first frame. `submit` queues both passes after the gas's steps; the segments stay on the GPU for `render::gas` to draw. |
+| `gas_tracers.wgsl` | `advect_smoke` (one thread a particle: the midpoint rule through the velocity interpolated between eight nodes, over the steps the gas took; back to its emitter when its life ends, it leaves the box or it meets the shape; its streak written) and `trace_lines` (one thread a line: a streamline of the gas as it is now, half a node a step, until it leaves the box or meets the shape). No twin: they are held to a wind whose flow is known (`tst/compute/gas_tracers_gpu_tests.rs`). |
 
 ## The shallow water
 
@@ -70,6 +76,35 @@ coarsened to `100,000` cells, `4.3 ms` for the creek. What keeps the frame free 
 - **An even number of steps.** Each advance takes `even_budget` steps, so the water ends in the
   buffer it started in, `surface_buffer`, which the water's surface shader draws from
   (`render/water_surface.rs`). Steps past the time asked for change nothing.
+
+## The gas
+
+Twin-first, like the water: the D3Q19 scheme was written in `f32` in
+[`fluid/gas_twin.rs`](../fluid/gas_twin.rs), held to the `f64` solver there (to `1e-3` of the
+force round a cylinder and on a tilted wing), and `lattice_boltzmann.wgsl` is its transcription.
+The tests hold the shader's text to the twin (the lattice, the constants, the functions) and, on
+a GPU, its results: 300 steps of a channel round a cylinder agree with the twin to round-off, and
+every step's force on a tilted, cambered wing to `1e-4` of it.
+
+The populations are stored shifted (`f − w`) and as structure of arrays, `76` bytes a node in each
+of two buffers that swap every step. Nothing big comes back: a step's force is `16` bytes, summed
+per workgroup in `step` and over the workgroups in `sum_force`, and the views read the `fields`
+the step writes where they are. The smoke and the flow lines (`gas_tracers.wgsl`) run after the
+gas's steps in the same submission, reading those fields.
+
+**Wrapping without `%`.** WGSL's `%` of a negative number gave, on this machine's GPU, what an
+unsigned remainder would (`−1 % 48` read as `15`, as `(2³² − 1) mod 48` is), so a node at the edge
+of a periodic box read from the wrong row unless the box was a power of two nodes across. Both
+shaders now wrap by adding or subtracting the size (`wrap` in `lattice_boltzmann.wgsl`, by floats
+in `gas_tracers.wgsl`). The test that caught it puts a shape in rows that wrap
+(`the_gpu_s_force_on_a_tilted_wing_is_its_twin_s`); the earlier channel had walls.
+
+Measured on an RTX 4070 SUPER (`the_gpu_s_speed_is_measured`, 2026-12-22): `1,949` million node
+updates a second on a `256 × 96 × 96` box round a sphere, `2,328` on a thin `512 × 256 × 3` one;
+about `0.9 ms` a step for `experiment_13`'s `320 × 128 × 48` nodes, and `7 ms` for the largest
+box `gas.toml` allows
+(`16` million nodes, `2.4 GB` of populations). In the app, with the smoke and the slice drawn and
+`16` steps a frame, about `1,100` (`35` frames a second).
 
 ## The algorithms
 

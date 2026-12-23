@@ -1,9 +1,12 @@
-//! The fluids project's constants: the stream's shipped shape and flow.
+//! The fluids project's constants: the stream's, the creek's and the gas's shipped shapes and
+//! flows.
 //!
-//! Each is the default of a key in `config/stream.toml` ([`StreamSettings`]), so the file can
-//! change it without a rebuild. All SI.
+//! Each is the default of a key in `config/stream.toml` ([`StreamSettings`]),
+//! `config/creek.toml` or `config/gas.toml` ([`GasSettings`]), so the file can change it without a
+//! rebuild. All SI.
 //!
 //! [`StreamSettings`]: crate::projects::fluids::stream::StreamSettings
+//! [`GasSettings`]: crate::projects::fluids::gas::GasSettings
 //!
 //! # The flow these numbers make
 //!
@@ -455,3 +458,176 @@ pub const CREEK_TRACERS: usize = 2500;
 ///
 /// **If you change it.** The shift key still multiplies it.
 pub const CREEK_CAMERA_SPEED_M_S: f32 = 4.0;
+
+// ---------------------------------------------------------------------------------------------
+// The gas past a shape, experiment_13
+// ---------------------------------------------------------------------------------------------
+//
+// The flow these numbers make: air at 15 °C and sea-level pressure (ν = 1.4607e-5 m²/s, the U.S.
+// Standard Atmosphere 1976's Table 10) at 0.1 m/s past a cylinder 2 cm across: Re = 137, inside
+// Roshko's stable range (40 < Re < 150, NACA Report 1191): a clean Kármán street, shedding at
+// Roshko's S = 0.212 (1 − 21.2/Re) = 0.179, 0.90 vortex pairs a second. At 16 nodes across the
+// cylinder a node is 1.25 mm, the lattice speed 0.05 makes a step 0.625 ms (1600 steps a
+// simulated second) and the gas's own relaxation time 0.518. The box, 20 × 8 × 3 diameters, is
+// 320 × 128 × 48 nodes (1.97 million): 0.9 ms a step on an RTX 4070 SUPER, so 16 steps a frame
+// run at about 0.6 of real time at sixty frames a second. Measured in the app (2026-12-22), with
+// the smoke and the slice drawn: about 35 frames a second, 0.35 of real time; C_D 1.54 and
+// St 0.194, Smagorinsky's model raising St above Roshko's (see GAS_SMAGORINSKY).
+
+/// The air's temperature, in degrees Celsius.
+///
+/// **Why this value.** The U.S. Standard Atmosphere's sea level, `288.15 K`.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** Warmer air is thinner and more viscous: a lower Reynolds number at the
+/// same wind.
+pub const GAS_TEMPERATURE_C: f64 = 15.0;
+
+/// The wind's speed, in metres per second.
+///
+/// **Why this value.** A draught you would hardly feel, slow enough round the `2 cm` cylinder for
+/// `Re = 137`: Roshko's stable range, a clean vortex street the grid resolves.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** Faster is a higher Reynolds number: the wake turns irregular above
+/// `Re ≈ 150` and turbulent beyond, where Smagorinsky's model carries what the grid cannot
+/// resolve. The step shortens with it, so the flow runs slower against real time.
+pub const GAS_WIND_M_S: f64 = 0.1;
+
+/// The shape's size, in metres: a cylinder's or a sphere's diameter, a block's side, a wing's
+/// chord, the car's length.
+///
+/// **Why this value.** A pencil-thick pole, `2 cm`: see [`GAS_WIND_M_S`].
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** The Reynolds number grows with it; the grid keeps
+/// [`GAS_CELLS_ACROSS`] nodes across it, so the box grows too.
+pub const GAS_SHAPE_SIZE_M: f64 = 0.02;
+
+/// How many nodes the shape's size spans.
+///
+/// **Why this value.** Sixteen: the 2D cylinder at `Re = 2000` stayed bounded at ten (with
+/// Smagorinsky's model), and sixteen resolve the street at `Re = 137` in two million nodes.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** The nodes grow as its cube, and the step's cost with them.
+pub const GAS_CELLS_ACROSS: f64 = 16.0;
+
+/// The box's length, width and height, in shape sizes.
+///
+/// **Why this value.** Five sizes upstream and fifteen of wake ([`GAS_UPSTREAM_SIZES`]), eight
+/// across for the street to swing in, three high: the cylinder spans it, periodic top and bottom,
+/// an endless pole.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** A sphere, a block, a wing or the car wants a taller box: four or more.
+pub const GAS_BOX_SIZES: [f64; 3] = [20.0, 8.0, 3.0];
+
+/// How far the shape stands from the inlet, in shape sizes.
+///
+/// **Why this value.** Five: the inlet's held velocity barely feels the shape there.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** Nearer, and the inlet holds the flow the shape would turn.
+pub const GAS_UPSTREAM_SIZES: f64 = 5.0;
+
+/// The wind's speed in lattice units, nodes per step.
+///
+/// **Why this value.** `0.05`, the speed every solver test runs at: a lattice Mach number of
+/// `0.087`, where the scheme's compressibility error is `Ma² ≈ 0.8 %`.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** Faster runs more simulated time a step, with a larger compressibility
+/// error and less margin before the scheme fails; slower, the opposite.
+pub const GAS_LATTICE_SPEED: f64 = 0.05;
+
+/// Smagorinsky's constant `C` (the square of the usual `C_s`).
+///
+/// **Why this value.** `0.02`, which keeps the under-resolved wake at `Re = 2000` bounded and moves
+/// a resolved flow's drag by under `1 %` (`lattice_boltzmann_tests.rs`).
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// It has a cost where the flow is resolved: at `Re = 100`, `16` nodes across and a box `8` wide,
+/// it raises the cylinder's Strouhal number from `0.182` to `0.195`
+/// (`tst/projects/fluids/gas_tests.rs`), as it thickens the shear layers that shed.
+///
+/// **If you change it.** `0` is no model, the most faithful street at a low Reynolds number; a fast
+/// wind then blows the scheme up.
+pub const GAS_SMAGORINSKY: f64 = 0.02;
+
+/// How many shape sizes before the outlet the gas is made more viscous.
+///
+/// **Why this value.** Two: the street's vortices die there instead of reflecting off the outlet.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** Shorter, and vortices reach the outlet and send pressure waves back.
+pub const GAS_SPONGE_SIZES: f64 = 2.0;
+
+/// How many steps the gas takes a frame.
+///
+/// **Why this value.** Sixteen: `15 ms` of an RTX 4070 SUPER for the shipped box, `0.6×` real
+/// time at sixty frames a second (`0.35×` measured in the app, drawing at about 35), and a
+/// submission far under the two seconds Windows allows a GPU.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** More runs faster against real time at fewer frames a second.
+pub const GAS_STEPS_PER_FRAME: u32 = 16;
+
+/// The most nodes the box may have.
+///
+/// **Why this value.** Sixteen million: `2.4 GB` of populations, `7 ms` a step on an RTX 4070
+/// SUPER.
+///
+/// **Used by.** [`GasSettings::check`](crate::projects::fluids::gas::GasSettings::check).
+///
+/// **If you change it.** A device may hold fewer: the experiment says so rather than start.
+pub const GAS_MAX_NODES: usize = 16_000_000;
+
+/// The smoke particles the rake releases, and the flow lines drawn.
+///
+/// **Why this value.** Forty thousand particles draw the streaklines densely; forty-eight flow
+/// lines, sixteen across at three heights.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** Each particle is a streak drawn every frame.
+pub const GAS_SMOKE: (u32, u32) = (40_000, 48);
+
+/// The wing's section and angle of attack, in degrees, and its span in chords.
+///
+/// **Why this value.** A NACA 0012, the symmetric test section, at `6°`, four chords across: a
+/// finite wing, with vortices off its tips.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** A span as wide as the box, with its sides periodic, is an endless wing.
+pub const GAS_WING: (&str, f64, f64) = ("0012", 6.0, 4.0);
+
+/// The car's slant, in degrees.
+///
+/// **Why this value.** `25°`, one of the two slants ERCOFTAC's case AC1-05 measured the wake of
+/// (Lienhart & Becker's `25°` and `35°`).
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** Ahmed's studies run `0°` to `40°`.
+pub const GAS_CAR_SLANT_DEG: f64 = 25.0;
+
+/// The free-fly camera's speed round the gas, in metres per second.
+///
+/// **Why this value.** About a quarter of the box's length a second.
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** The shift key still multiplies it.
+pub const GAS_CAMERA_SPEED_M_S: f32 = 0.1;
