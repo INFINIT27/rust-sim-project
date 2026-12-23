@@ -40,6 +40,7 @@ use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings, Sk
 use crate::projects::catalog::{CatalogEntry, Project};
 use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::creek::CreekSettings;
+use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
 use crate::projects::fluids::stream::StreamSettings;
 use crate::projects::interstellar::catalog::ExperimentId;
 use crate::projects::interstellar::constants::{
@@ -99,6 +100,11 @@ pub fn creek(entry: CatalogEntry) -> bool {
     entry == CatalogEntry::Fluids(FluidExperimentId::Creek)
 }
 
+/// The gas, `experiment_13`.
+pub fn gas(entry: CatalogEntry) -> bool {
+    entry == CatalogEntry::Fluids(FluidExperimentId::Gas)
+}
+
 /// Whether a setting that `uses` marks is in use while `running` runs. With nothing running (the
 /// picker) every setting is drawn as in use: there is nothing to compare against.
 pub fn in_use(uses: Uses, running: Option<CatalogEntry>) -> bool {
@@ -130,7 +136,7 @@ pub fn tab_project(tab: SettingsTab) -> Option<Project> {
         | SettingsTab::Collisions
         | SettingsTab::Wormhole
         | SettingsTab::Spacecraft => Some(Project::Interstellar),
-        SettingsTab::Stream | SettingsTab::Creek => Some(Project::Fluids),
+        SettingsTab::Stream | SettingsTab::Creek | SettingsTab::Gas => Some(Project::Fluids),
     }
 }
 
@@ -147,6 +153,7 @@ pub fn tab_title(tab: SettingsTab) -> &'static str {
         SettingsTab::Spacecraft => "Spacecraft",
         SettingsTab::Stream => "Stream",
         SettingsTab::Creek => "Creek",
+        SettingsTab::Gas => "Gas",
     }
 }
 
@@ -163,6 +170,7 @@ pub fn tab_file(tab: SettingsTab) -> &'static str {
         SettingsTab::Spacecraft => "spacecraft.toml",
         SettingsTab::Stream => "stream.toml",
         SettingsTab::Creek => "creek.toml",
+        SettingsTab::Gas => "gas.toml",
     }
 }
 
@@ -175,6 +183,7 @@ pub fn tab_uses(tab: SettingsTab) -> Uses {
         SettingsTab::Spacecraft => spacecraft,
         SettingsTab::Stream => stream,
         SettingsTab::Creek => creek,
+        SettingsTab::Gas => gas,
     }
 }
 
@@ -190,6 +199,9 @@ pub type ChoiceSet<T> = Box<dyn Fn(&mut T, usize) + Send + Sync>;
 
 /// The check an edit to a group must pass: `Err` names the setting at fault.
 pub type Check<T> = fn(&T) -> Result<(), String>;
+
+/// A caution about a group's settings that does not stop them applying: `Some` while it holds.
+pub type Warning<T> = fn(&T) -> Option<String>;
 
 /// When a change to a setting takes effect.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -441,6 +453,8 @@ pub struct Group<T> {
     pub notes: Vec<&'static str>,
     /// The check an edit must pass to apply; `None` when the fields' ranges are enough.
     pub check: Option<Check<T>>,
+    /// A caution drawn under it while it holds; `None` for none.
+    pub warning: Option<Warning<T>>,
 }
 
 impl<T> Group<T> {
@@ -451,6 +465,7 @@ impl<T> Group<T> {
             fields,
             notes: Vec::new(),
             check: None,
+            warning: None,
         }
     }
 
@@ -463,6 +478,12 @@ impl<T> Group<T> {
     /// Checked by `check` before an edit applies.
     pub fn checked(mut self, check: Check<T>) -> Self {
         self.check = Some(check);
+        self
+    }
+
+    /// Cautioned by `warning`, drawn under it while it holds.
+    pub fn warned(mut self, warning: Warning<T>) -> Self {
+        self.warning = Some(warning);
         self
     }
 }
@@ -597,6 +618,9 @@ pub fn draw_group<T: Resource + Clone + PartialEq>(
                 ui.colored_label(ui.visuals().warn_fg_color, format!("Not applied: {error}"));
             }
         }
+    }
+    if let Some(caution) = group.warning.and_then(|warning| warning(&**value)) {
+        ui.colored_label(ui.visuals().warn_fg_color, caution);
     }
     for note in &group.notes {
         ui.label(egui::RichText::new(*note).weak());
@@ -1426,6 +1450,297 @@ pub fn creek_groups() -> Vec<Group<CreekSettings>> {
         )
         .checked(CreekSettings::check)
         .notes(&["The steps in the bed are listed in creek.toml, as [[steps]]."]),
+    ]
+}
+
+/// The NACA sections the menu offers; `gas.toml` takes any four digits.
+pub const NACA_CHOICES: [&str; 10] = [
+    "0006", "0009", "0012", "0015", "0018", "2412", "2415", "4412", "4415", "6412",
+];
+
+/// Settings > Gas: `gas.toml`, the wind past a shape of `experiment_13`, in groups. The views
+/// apply at once; the rest when the experiment next starts.
+pub fn gas_groups() -> Vec<Group<GasSettings>> {
+    let restart = Applies::OnRestart;
+    let check: Check<GasSettings> = GasSettings::check;
+    vec![
+        Group::<GasSettings>::new(
+            "Air and wind",
+            vec![
+                Field::<GasSettings>::number(
+                    "Temperature (°C)",
+                    |g: &GasSettings| g.temperature_c,
+                    |g, v| g.temperature_c = v,
+                    -100.0..=300.0,
+                    0.5,
+                )
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Pressure (Pa)",
+                    |g| g.pressure_pa,
+                    |g, v| g.pressure_pa = v,
+                    1e3..=1e7,
+                    100.0,
+                )
+                .hint("101 325 Pa is sea level.")
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Wind (m/s)",
+                    |g| g.wind_m_s,
+                    |g, v| g.wind_m_s = v,
+                    1e-4..=300.0,
+                    0.01,
+                )
+                .hint("With the shape's size and the air's viscosity, the Reynolds number.")
+                .applies(restart),
+            ],
+        )
+        .checked(check)
+        .warned(GasSettings::mach_warning),
+        Group::<GasSettings>::new(
+            "Shape",
+            vec![
+                Field::<GasSettings>::choice(
+                    "Shape",
+                    &GasShapeKind::ALL,
+                    |kind| kind.label().to_string(),
+                    |g| g.shape,
+                    |g, kind| {
+                        g.shape = kind;
+                        let fit = kind.fit();
+                        g.box_sizes = fit.box_sizes;
+                        g.upstream_sizes = fit.upstream_sizes;
+                        g.cells_across = fit.cells_across;
+                    },
+                )
+                .hint("Choosing one sets a box, a distance from the inlet and nodes across that fit it.")
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Size (m)",
+                    |g| g.size_m,
+                    |g, v| g.size_m = v,
+                    1e-4..=100.0,
+                    0.001,
+                )
+                .hint(
+                    "A diameter, a side, a chord, a length, the airliner's span, the building's height, \
+                     the turbine's rotor or the deck's depth.",
+                )
+                .applies(restart),
+                Field::<GasSettings>::choice(
+                    "Wing section (NACA)",
+                    &NACA_CHOICES,
+                    |code| code.to_string(),
+                    |g| {
+                        NACA_CHOICES
+                            .iter()
+                            .copied()
+                            .find(|code| *code == g.wing_naca)
+                            .unwrap_or(NACA_CHOICES[2])
+                    },
+                    |g, code| g.wing_naca = code.to_string(),
+                )
+                .hint("gas.toml takes any four digits.")
+                .enabled_when(|g| g.shape == GasShapeKind::Wing)
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Wing angle (°)",
+                    |g| g.wing_angle_deg,
+                    |g, v| g.wing_angle_deg = v,
+                    -30.0..=30.0,
+                    0.5,
+                )
+                .enabled_when(|g| g.shape == GasShapeKind::Wing)
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Wing span (chords)",
+                    |g| g.wing_span_sizes,
+                    |g, v| g.wing_span_sizes = v,
+                    0.1..=1000.0,
+                    0.1,
+                )
+                .hint("As wide as the box, with open sides, it is endless.")
+                .enabled_when(|g| g.shape == GasShapeKind::Wing)
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Car slant (°)",
+                    |g| g.car_slant_deg,
+                    |g, v| g.car_slant_deg = v,
+                    0.0..=40.0,
+                    0.5,
+                )
+                .enabled_when(|g| g.shape == GasShapeKind::Car)
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Pitch (°)",
+                    |g| g.pitch_deg,
+                    |g, v| g.pitch_deg = v,
+                    -30.0..=30.0,
+                    0.5,
+                )
+                .hint("The rocket's or the airliner's angle of attack, nose up.")
+                .enabled_when(|g| g.shape.pitches())
+                .applies(restart),
+                Field::<GasSettings>::toggle(
+                    "Model on the floor",
+                    "Stands on the floor",
+                    |g| g.model_on_ground,
+                    |g, v| g.model_on_ground = v,
+                )
+                .hint("gas.toml names the file (model_file) and its axes (model_nose, model_up).")
+                .enabled_when(|g| g.shape == GasShapeKind::Model)
+                .applies(restart),
+            ],
+        )
+        .checked(check),
+        Group::<GasSettings>::new(
+            "Box and lattice",
+            vec![
+                Field::<GasSettings>::number(
+                    "Nodes across the shape",
+                    |g| g.cells_across,
+                    |g, v| g.cells_across = v,
+                    4.0..=128.0,
+                    1.0,
+                )
+                .hint("Finer is more faithful; the nodes grow as its cube.")
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Box length (sizes)",
+                    |g| g.box_sizes[0],
+                    |g, v| g.box_sizes[0] = v,
+                    4.0..=200.0,
+                    0.5,
+                )
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Box width (sizes)",
+                    |g| g.box_sizes[1],
+                    |g, v| g.box_sizes[1] = v,
+                    0.5..=200.0,
+                    0.5,
+                )
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Box height (sizes)",
+                    |g| g.box_sizes[2],
+                    |g, v| g.box_sizes[2] = v,
+                    0.0..=200.0,
+                    0.5,
+                )
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Shape from inlet (sizes)",
+                    |g| g.upstream_sizes,
+                    |g, v| g.upstream_sizes = v,
+                    1.0..=199.0,
+                    0.5,
+                )
+                .applies(restart),
+                Field::<GasSettings>::toggle(
+                    "Tunnel walls",
+                    "Walls round the box",
+                    |g| g.tunnel_walls,
+                    |g, v| g.tunnel_walls = v,
+                )
+                .hint("Otherwise the sides are periodic, as open air.")
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Lattice speed",
+                    |g| g.lattice_speed,
+                    |g, v| g.lattice_speed = v,
+                    0.005..=0.15,
+                    0.005,
+                )
+                .hint("The wind in nodes a step: faster runs more time a step, less accurately.")
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Smagorinsky C",
+                    |g| g.smagorinsky,
+                    |g, v| g.smagorinsky = v,
+                    0.0..=0.2,
+                    0.005,
+                )
+                .hint("The eddy viscosity of what the grid cannot resolve; 0 for none.")
+                .applies(restart),
+                Field::<GasSettings>::number(
+                    "Outlet layer (sizes)",
+                    |g| g.sponge_sizes,
+                    |g, v| g.sponge_sizes = v,
+                    0.0..=100.0,
+                    0.5,
+                )
+                .applies(restart),
+                Field::<GasSettings>::count(
+                    "Steps a frame",
+                    |g| f64::from(g.steps_per_frame),
+                    |g, v| g.steps_per_frame = v as u32,
+                    1.0..=256.0,
+                )
+                .applies(restart),
+            ],
+        )
+        .checked(check),
+        Group::<GasSettings>::new(
+            "Views",
+            vec![
+                Field::<GasSettings>::toggle(
+                    "Smoke",
+                    "Draw the smoke",
+                    |g| g.show_smoke,
+                    |g, v| g.show_smoke = v,
+                ),
+                Field::<GasSettings>::count(
+                    "Smoke particles",
+                    |g| f64::from(g.smoke),
+                    |g, v| g.smoke = v as u32,
+                    0.0..=1_000_000.0,
+                )
+                .applies(restart),
+                Field::<GasSettings>::toggle(
+                    "Flow lines",
+                    "Draw the flow lines",
+                    |g| g.show_flow_lines,
+                    |g, v| g.show_flow_lines = v,
+                ),
+                Field::<GasSettings>::count(
+                    "Flow lines",
+                    |g| f64::from(g.flow_lines),
+                    |g, v| g.flow_lines = v as u32,
+                    0.0..=4096.0,
+                )
+                .applies(restart),
+                Field::<GasSettings>::toggle(
+                    "Slice",
+                    "Draw the coloured slice",
+                    |g| g.show_slice,
+                    |g, v| g.show_slice = v,
+                ),
+                Field::<GasSettings>::choice(
+                    "Slice shows",
+                    &SliceQuantity::ALL,
+                    |q| q.label().to_string(),
+                    |g| g.slice,
+                    |g, q| g.slice = q,
+                ),
+                Field::<GasSettings>::slider(
+                    "Slice height",
+                    |g| g.slice_height,
+                    |g, v| g.slice_height = v,
+                    0.0..=1.0,
+                    false,
+                ),
+                Field::<GasSettings>::number(
+                    "Camera speed (m/s)",
+                    |g| f64::from(g.camera_speed_m_s),
+                    |g, v| g.camera_speed_m_s = v as f32,
+                    1e-4..=1e3,
+                    0.01,
+                )
+                .applies(restart),
+            ],
+        )
+        .checked(check),
     ]
 }
 

@@ -99,3 +99,15 @@ fn the_powered_rockets_acceleration_is_178_g() {
     let g = 26.2e6 / 15_000.0 / STANDARD_GRAVITY_M_S2;
     assert!((g - 178.1).abs() < 0.1, "{g} g");
 }
+
+/// The Standard Atmosphere 1976's constants, as it prints them (pp. 3, 18–20).
+#[test]
+fn air_constants_are_the_standard_atmosphere_s() {
+    assert_eq!(UNIVERSAL_GAS_CONSTANT_J_KMOL_K, 8_314.32);
+    assert_eq!(AIR_MOLECULAR_WEIGHT_KG_KMOL, 28.9644);
+    assert_eq!(AIR_HEAT_CAPACITY_RATIO, 1.4);
+    assert_eq!(SUTHERLAND_BETA, 1.458e-6);
+    assert_eq!(SUTHERLAND_TEMPERATURE_K, 110.4);
+    assert_eq!(SEA_LEVEL_PRESSURE_PA, 101_325.0);
+    assert_eq!(SEA_LEVEL_TEMPERATURE_K, 288.15);
+}

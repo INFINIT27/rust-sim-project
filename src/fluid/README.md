@@ -1,11 +1,14 @@
 # `src/fluid/` — fluids on a grid
 
-> **Purpose:** Water (and, later, gas) on a grid, in SI `f64`. First, the shallow-water solver:
-> water over a bed, a depth and a velocity per cell, for a stream.
-> **Edit here to:** change the scheme, add a boundary kind or a friction law, or add an exact
-> solution to test against.
-> **Not here:** a stream's scene (its channel, rocks and inflow) is in
-> [`projects/fluids/`](../projects/fluids/README.md); drawing and stepping it are in `render/stream.rs`.
+> **Purpose:** Water and gas on a grid, in `f64`. The shallow-water solver: water over a bed, a
+> depth and a velocity per cell, for a stream, in SI. The lattice Boltzmann solver: gas past a
+> shape, in lattice units.
+> **Edit here to:** change a scheme, add a boundary kind, a friction law or a shape, or add an
+> exact solution to test against.
+> **Not here:** a stream's scene (its channel, rocks and inflow) and the gas's (its air, box and
+> shape in metres) are in [`projects/fluids/`](../projects/fluids/README.md); the GPU's solvers in
+> [`compute/`](../compute/README.md); drawing and stepping them in `render/stream.rs` and
+> `render/gas.rs`.
 
 The shallow-water (Saint-Venant) equations average a flow over its depth. That suits water much
 wider than it is deep, such as streams, rivers, floods and tides. It cannot show splashes or
@@ -23,6 +26,13 @@ comes first.
 | `analytic.rs` | Exact solutions from SWASHES (Delestre et al. 2013, arXiv:1110.0288): the critical depth, steady flow over a bump (`bernoulli_depth`), the hydraulic jump's Rankine–Hugoniot residual, Ritter's and Stoker's dam breaks. |
 | `twin.rs` | `ShallowWaterTwin`: the same scheme in `f32`, kernel for kernel as `compute/shallow_water.wgsl` runs it. Gathered (each cell computes its own four faces, as a GPU thread must), with the step planned from the fastest wave and the time left (`fastest`, `plan`). `Params`, the GPU's uniform (with each side's inflow span); `cells_of` and `write_cells`, a `ShallowWater`'s cells to the GPU's and back. Also what the GPU does beside the water: `Tracer` and `advect_tracer` (a midpoint step through `velocity_at`, bilinear between cell centres; a tracer whose path meets dry bed or leaves the grid stops), and `Stats` (`cell_stats`, `combine`, `stats`: the depth's sum, the outflow, the fastest water and the highest Froude number in water at least `TWIN_FIGURE_DEPTH_M` deep, which the GPU reduces per workgroup). |
 | `jet.rs` | A waterfall's falling sheet, after Chentanez & Müller (2010): the `Brink` the water leaves the grid at, its place on a grid (`JetParams`), and the `Parcel`s it falls as. They carry the solver's own flux over the brink into a dry cell, mass and momentum, which makes a critical flow leave at `3/2` of its speed (`launch_speed`), and the cells they land in take both. The parcels are flown on the GPU only, by `compute/shallow_water.wgsl`; the twin and the `f64` solver run the water down the face. |
+| `lattice_boltzmann.rs` | `GasFlow2d`: gas past a shape on a D2Q9 lattice, built from a `GasSetup` (grid, viscosity, Smagorinsky's `C`, `Ends`, `Banks`, `Shape`), stepped by `step` and `advance`, read by `density`, `velocity`, `force`, `mass`. One pass a step: each node pulls in what reached it and collides, by regularized BGK (Latt & Chopard, arXiv:physics/0506157) with Smagorinsky's eddy viscosity (Hou et al., arXiv:comp-gas/9401004, Eq. 26, solved in closed form in `relaxation_time`). Walls by half-way bounce-back; open ends by Zou & He (arXiv:comp-gas/9611001, Eqs. 18 and 22–23, turned to face west and east), with a viscous layer before the outlet (`sponge_relaxation_time`, after Wissocq et al., arXiv:1701.07734 §4); a curved shape by Bouzidi's quadratic interpolated bounce-back and its force by Wen et al.'s momentum exchange (both as Peng, Ayala & Wang give them, arXiv:1906.05445, Eqs. 10, 11a–b, 17a). Lattice units throughout. |
+| `lattice_boltzmann_3d.rs` | `GasFlow3d`: the same in three dimensions, on D3Q19 (Hecht & Harting, arXiv:0811.4593, Eqs. 3, 6, 7), built from a `GasSetup3d` (`Ends3d`; `Banks` for the sides along `y` and for the `lids` along `z`; any `Shape3d`). `GasLayout`: the gas nodes, the links into the shape and each column's relaxation time, which the twin and the GPU share. Open ends by Hecht & Harting's on-site condition with its transverse momentum corrections (Eqs. 13, 16–26, turned to face west and east in `open_end`). Collision, Smagorinsky, the viscous layer, Bouzidi and the force as in two dimensions, whose functions it reuses. |
+| `gas_shapes.rs` | `Shape3d`, the solids the gas flows past, each its signed `distance` (negative inside), with `contains`, `crossing` (Bouzidi's `q` along a link: a sphere's and a cylinder's exactly, any other shape's by bisection, `CROSSING_SAMPLES` and `CROSSING_HALVINGS`) and `bounds`. A sphere, an upright cylinder, a block with rounded edges (Quilez's `sdRoundBox`), a NACA four-digit wing (`naca_thickness`, `naca_mean_line`: Report 460, pp. 4–5) and Ahmed's car-like body (SAE 840300, proportions from ERCOFTAC AC1-05: the `AHMED_*` constants). `Body`, a composite body ([`gas_bodies`]) placed, scaled and pitched, and `Mesh`, a model's distance field ([`gas_mesh`]). The renderer meshes the same distance. |
+| `gas_bodies.rs` | `Body`, composite bodies built from exact solids (a solid of revolution, an extrusion, a rounded box, a capsule, a wing panel of NACA sections), each its own units and bounds, `per_size`, `reference_area`, `distance`: a generic rocket; an airliner whose wing is the NASA CRM's 21 stations (Vassberg et al., AIAA 2008-6919, Table 2), with generic fuselage, tails and nacelles; a generic saloon of a DrivAer's frontal area for its wheelbase; a generic open-wheel racing car; the NREL 5-MW turbine (NREL/TP-500-38060, Tables 1-1, 3-1, 4-1), its tower and nacelle generic. Thin parts are thickened to `THINNEST_HALF_NODES`. `frontal_area` measures one. |
+| `gas_mesh.rs` | A model file's shape: `read_model` (cached while the file is unchanged), `parse_stl` (binary or ASCII), `parse_obj` (fans), and `MeshField`, its signed distance on a grid (Ericson's nearest point on a triangle within `BAND_SPACINGS`; the sign by rays along each axis, two of three to call a node inside), interpolated trilinearly; `frontal_area`. |
+| `gas_twin.rs` | `GasTwin`: the D3Q19 gas in `f32`, kernel for kernel as `compute/lattice_boltzmann.wgsl` runs it, built from a `GasLayout` and held to `GasFlow3d`. Its populations are stored shifted by their weights (`f − w`, Lehmann et al., arXiv:2112.08926 §2.2), in structure-of-arrays order; the force summed in `FORCE_CHUNK`s as the GPU's workgroups do. `GasParams` (the GPU's uniform, `SIDE_*` kinds), `GasLink` (a Bouzidi link as the shader reads it, `NO_NODE`), `rest_force`, and the step's parts: `shifted_moments`, `shifted_equilibrium`, `update_node`, `open_end`, `collide`. |
+| `air.rs` | Air from its temperature and pressure by the U.S. Standard Atmosphere 1976 (NASA TM-X-74335): `density_kg_m3` (Eq. 42), `viscosity_pa_s` (Sutherland, Eq. 51), `kinematic_viscosity_m2_s` (Eq. 52), `sound_speed_m_s` (Eq. 50), from `physics_utils`' constants. |
 | `constants.rs` | `DRY_DEPTH_M`, `TWIN_DRY_DEPTH_M`, `TWIN_FIGURE_DEPTH_M`, `SHALLOW_WATER_COURANT`, `JET_SLOTS` and `JET_LANDED_SCALE`. |
 
 ## Constants
@@ -58,6 +68,22 @@ comes first.
 - **The falling sheet has no twin.** It is the one part of `shallow_water.wgsl` that is the GPU's alone,
   and it is compiled in only where there is a brink (`JET`), so that elsewhere the shader rounds as
   it did without it. GPU tests hold it to ballistics and to conservation.
+- **The gas is in lattice units and slow.** The node spacing, the step and the density at rest are
+  `1`; the speed of sound is `1/√3`. Its error has a part that goes as the square of the flow's
+  speed (the gas is slightly compressible: about `+2%` on the DFG drag at a mean flow of `0.05`, a
+  quarter of that at `0.025`), so a scene keeps the flow at a few hundredths per step and pays in
+  steps.
+- **Every gas node is written by itself only.** A step reads the last step's populations and writes
+  the next, so it splits into bands of rows on the CPU and is one kernel on the GPU.
+- **The gas's twin is its shader too.** A change to the gas goes into `lattice_boltzmann_3d.rs`,
+  then `gas_twin.rs`, then `compute/lattice_boltzmann.wgsl`. The twin keeps the `f64` solver's
+  force to `1e-3` of it round a cylinder and on a tilted wing; the GPU keeps the twin's to round-off.
+- **A shape is its distance.** A new shape is a `Shape3d` arm with a signed distance (exact at
+  least in sign) and `bounds`; the links, the mesh and the tests' checks follow from it. A new composite is a `Body`
+  arm in `gas_bodies.rs`, built of its solids, with bounds that it fills (a test checks both).
+- **A wake needs the viscous layer before the outlet.** Zou & He's outlet holds the pressure even
+  across a passing eddy; at small viscosity (`τ = 0.515`) the DFG wake blew the gas up there
+  without it.
 - **The twin is the shader.** A change to the scheme goes into `shallow_water.rs`, then `twin.rs`,
   then `compute/shallow_water.wgsl`, in that order, each held to the one before by its tests.
 

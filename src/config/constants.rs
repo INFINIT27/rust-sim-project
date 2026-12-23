@@ -112,6 +112,15 @@ pub const STREAM_FILE: &str = "stream.toml";
 /// **If you change it.** Rename the shipped file, or the built-in creek is used.
 pub const CREEK_FILE: &str = "creek.toml";
 
+/// The gas file: `experiment_13`'s air, wind, shape, box and views.
+///
+/// **Why this value.** Named for what it sets, as the other files are.
+///
+/// **Used by.** [`crate::config::Config::load`], and the menu's Gas page, which saves to it.
+///
+/// **If you change it.** Rename the shipped file, or the built-in gas is used.
+pub const GAS_FILE: &str = "gas.toml";
+
 /// The directory inside `config/` the menu saves to.
 ///
 /// **Why this value.** The user's own settings, apart from the shipped ones. `.gitignore` names it,

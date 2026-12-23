@@ -827,3 +827,38 @@ fn saved_settings_go_where_git_does_not_look() {
     let line = format!("/{CONFIG_DIR_NAME}/{SAVED_DIR_NAME}/");
     assert!(ignored.lines().any(|found| found.trim() == line));
 }
+
+#[test]
+fn a_gas_file_naming_a_shape_but_no_box_gets_the_box_that_fits_it() {
+    use crate::config::files::GasFile;
+    use crate::projects::fluids::gas::GasShapeKind;
+
+    let base = "wind_m_s = 10.0\nsize_m = 1.0\n";
+    let rocket = parse(&format!("{base}shape = \"rocket\""), GasFile::into_runtime).unwrap();
+    let fit = GasShapeKind::Rocket.fit();
+    assert_eq!(
+        (rocket.box_sizes, rocket.upstream_sizes, rocket.cells_across),
+        (fit.box_sizes, fit.upstream_sizes, fit.cells_across)
+    );
+    // Given, they are kept.
+    let given = parse(
+        &format!("{base}shape = \"rocket\"\nbox_sizes = [5.0, 0.8, 0.8]\nupstream_sizes = 1.5"),
+        GasFile::into_runtime,
+    )
+    .unwrap();
+    assert_eq!(
+        (given.box_sizes, given.upstream_sizes),
+        ([5.0, 0.8, 0.8], 1.5)
+    );
+    // A shape it does not know is named with every one it does.
+    let error = parse(&format!("{base}shape = \"plane\""), GasFile::into_runtime).unwrap_err();
+    assert!(
+        error.contains("airliner") && error.contains("or model"),
+        "{error}"
+    );
+    // A saved file says its box, and loads back as it was.
+    let mut saved = rocket.clone();
+    saved.pitch_deg = 5.0;
+    let reloaded = save_and_reload(GAS_FILE, &GasFile::from_runtime(&saved));
+    assert_eq!(reloaded.gas, saved);
+}

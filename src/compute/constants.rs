@@ -253,3 +253,18 @@ pub const MAX_GRAVITY_INTERVAL: u32 = 16;
 /// **If you change it.** Change the shader's `WORKGROUP` and every `@workgroup_size` with it. Keep
 /// it a power of two, which the reduction assumes.
 pub const SHALLOW_WATER_WORKGROUP: u32 = 256;
+
+/// Threads per workgroup of the gas kernels (`lattice_boltzmann.wgsl`).
+///
+/// **Why this value.** `256`, the most WebGPU guarantees, as for the water. Each thread is one node
+/// and does its whole step alone; the workgroup shares only the sum of its links' force, so a
+/// wider one leaves fewer partial sums for the one-workgroup pass that adds them (a `256 × 96 × 96`
+/// box is `9216` workgroups).
+///
+/// **Used by.** [`crate::compute::lattice_boltzmann`], to size the dispatch; the shader's
+/// `WORKGROUP`, which must equal it (`GpuGas::new` checks); and the twin's force chunks
+/// (`fluid::gas_twin::FORCE_CHUNK`), which mirror the workgroups.
+///
+/// **If you change it.** Change the shader's `WORKGROUP` and the twin's `FORCE_CHUNK` with it. Keep
+/// it a power of two, which the reduction assumes.
+pub const GAS_WORKGROUP: u32 = 256;

@@ -12,11 +12,13 @@ pub enum FluidExperimentId {
     Stream,
     /// A shallow creek over gravel: pools and riffles, bars, a rock step, a narrows, boulders.
     Creek,
+    /// Wind past a shape: air through a box round a cylinder, sphere, block, wing or car.
+    Gas,
 }
 
 impl FluidExperimentId {
     /// Every fluid experiment, in catalog order.
-    pub const ALL: [Self; 2] = [Self::Stream, Self::Creek];
+    pub const ALL: [Self; 3] = [Self::Stream, Self::Creek, Self::Gas];
 
     /// The canonical slug, numbered after the interstellar experiments.
     #[inline]
@@ -24,6 +26,7 @@ impl FluidExperimentId {
         match self {
             Self::Stream => "experiment_11",
             Self::Creek => "experiment_12",
+            Self::Gas => "experiment_13",
         }
     }
 
@@ -33,6 +36,7 @@ impl FluidExperimentId {
         match self {
             Self::Stream => "Water in a stream",
             Self::Creek => "A shallow creek",
+            Self::Gas => "Gas past a shape",
         }
     }
 
@@ -50,6 +54,11 @@ impl FluidExperimentId {
                  stones, chokes on each riffle and jumps in the pool below, leaves bars dry inside \
                  its bends, and spills over a rock step and through a narrows."
             }
+            Self::Gas => {
+                "Air blowing through a box past a shape, by the lattice Boltzmann method on the \
+                 GPU: a cylinder sheds a Kármán vortex street, and the drag, the lift and the \
+                 shedding frequency are measured. Also a sphere, a block, a wing and a car."
+            }
         }
     }
 
@@ -59,6 +68,7 @@ impl FluidExperimentId {
         match self {
             Self::Stream => &["11", "stream", "water"],
             Self::Creek => &["12", "creek", "brook"],
+            Self::Gas => &["13", "gas", "wind"],
         }
     }
 

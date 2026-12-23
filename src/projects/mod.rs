@@ -7,7 +7,7 @@
 //! | Project | What it holds |
 //! | --- | --- |
 //! | [`interstellar`] | Gravity at astronomical scale: two- and three-body runs, the solar system, Jupiter's moons, the size ruler, Sgr A*, and the Earth and Moon. It also holds the experiment catalog and the command-line parsing that picks one. |
-//! | [`fluids`] | Water at the scale you could stand in, in metres: `experiment_11`, a stream. Its worlds are grids of [`crate::fluid`], not scenes. |
+//! | [`fluids`] | Water and air at the scale you could stand in, in metres: `experiment_11` on, streams, a creek, and wind past a shape. Its worlds are grids of [`crate::fluid`], not scenes. |
 //!
 //! [`launch`] sits above both: it picks an experiment of either project from the command line,
 //! and is what the menu relaunches. [`catalog`] lists every project's experiments together,

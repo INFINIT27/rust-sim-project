@@ -8,8 +8,8 @@ use std::fmt::Debug;
 
 use super::*;
 use crate::config::constants::{
-    CAMERA_FILE, COLLISION_FILE, CONTROLS_FILE, CREEK_FILE, PERFORMANCE_FILE, SPACECRAFT_FILE,
-    STREAM_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
+    CAMERA_FILE, COLLISION_FILE, CONTROLS_FILE, CREEK_FILE, GAS_FILE, PERFORMANCE_FILE,
+    SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
 };
 use crate::ui::menu::SaveTarget;
 
@@ -339,6 +339,7 @@ fn every_tab_has_a_title_a_file_and_a_save_target_of_its_own() {
         SPACECRAFT_FILE,
         STREAM_FILE,
         CREEK_FILE,
+        GAS_FILE,
     ]
     .into_iter()
     .collect();

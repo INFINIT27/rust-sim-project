@@ -7,6 +7,178 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-23
+
+### Added
+
+- **Seven new shapes for the gas** (`GasShapeKind`, `fluid::gas_bodies`): a generic rocket; an
+  airliner whose wing is the NASA Common Research Model's, all 21 stations of Vassberg et al.'s
+  Table 2 (AIAA 2008-6919), on a generic fuselage with generic tails and nacelles; a generic
+  saloon whose frontal area for its wheelbase is the DrivAer notchback's (`2.17 m²`, `2.7862 m`,
+  AutoCFD5 Case 2's introduction); a generic open-wheel racing car; the NREL 5-MW wind turbine
+  (NREL/TP-500-38060: rotor `126 m`, hub `90 m` up from Table 4-1's yaw bearing and shaft, tilt
+  `5°`, precone `2.5°`, the blade's 17 stations of Table 3-1), its tower and nacelle generic; the
+  CAARC tall building (`30 × 45 × 180 m`, arXiv:2202.02795); the BARC `5:1` bridge deck. Each body
+  is built of exact solids (solids of revolution, extrusions, rounded boxes, capsules, wing
+  panels of NACA sections), its thin parts thickened to `THINNEST_HALF_NODES` so the lattice sees
+  them. The rocket and the airliner can be pitched (`pitch_deg`).
+- **A model of your own** (`shape = "model"`, `fluid::gas_mesh`): an STL (binary or ASCII) or OBJ
+  file, turned by `model_nose` and `model_up`, scaled to `size_m` along the wind, standing on the
+  floor or floating (`model_on_ground`), its signed distance sampled on a grid (Ericson's nearest
+  point on a triangle; the sign by rays along three axes, two of three to call a node inside, so
+  a small hole is forgiven).
+- **Each shape's fit** (`GasShapeKind::fit`): a box, a distance from the inlet and nodes across
+  that hold it, in at most `10.2` million nodes. Choosing a shape in the menu sets them, and
+  `gas.toml` takes them when it leaves them out.
+- **A caution past Mach 0.3** in the menu (`Group::warned`, a note that does not stop an edit) and
+  the panel: the air is then `4.6 %` denser where it stops (`stagnation_density_rise`), which the
+  solver leaves out. The solver runs at any wind, its own Mach number fixed by `lattice_speed`;
+  measured up to `100 m/s` (`Re 137 000`), the cylinder's `C_D` is `1.21` at `32` nodes across
+  against Wieselsberger's `1.2` (NACA TN 84, 1922, p. 7).
+- **Tests**: `tst/fluid/{gas_bodies,gas_mesh}_tests.rs`; links meeting a pitched rocket's, a
+  saloon's and a meshed sphere's surfaces; each shape's fit, extent, pitch and model file; the
+  Mach caution; a `gas.toml` naming only a shape; and (heavy, on a GPU) the BARC deck at
+  `Re 10 000`, its drag `C_D 1.022` within the wind tunnels' `1.0` to `1.029`.
+- Re-exported from the crate root: `GasBody`, `MeshField`, `MeshTriangle`, `read_model`,
+  `parse_stl`, `parse_obj`, `closest_on_triangle`, `frontal_area`, `turbine_hub`,
+  `turbine_blade`, `try_build_gas`, `mach_warning`, `stagnation_density_rise`, `ShapeFit`, and
+  the shapes' constants.
+
+### Changed
+
+- **`Shape3d` is `Clone`, no longer `Copy`**: a model's distance field is shared in an `Arc`.
+- **`gas.toml`'s `box_sizes`, `upstream_sizes` and `cells_across` are optional**, the shape's
+  fit when left out; `pitch_deg`, `model_file`, `model_nose`, `model_up` and `model_on_ground`
+  are new keys.
+- **The box's checks follow the shape's extent**: at least twice its width and height, half a
+  size of gas before and behind it.
+
+### Known
+
+- **The BARC deck sheds too fast**: `St 0.171` against the tunnels' `0.105` to `0.132` (and the
+  simulations' `0.073` to `0.16`); a slab of it in two dimensions read `0.162` at `16` nodes deep
+  and `0.163` at `24`. The heavy test holds its drag and prints its Strouhal number. Why is open.
+
+## 2026-12-22
+
+### Added
+
+- **Gas past a shape, on the CPU in two dimensions** (`fluid::lattice_boltzmann`, `GasFlow2d`):
+  the first step of the gas plan (wind past a body, its wake, drag and lift). A D2Q9 lattice
+  Boltzmann solver in lattice units: regularized BGK collision (Latt & Chopard,
+  arXiv:physics/0506157) with Smagorinsky's eddy viscosity (Hou et al., arXiv:comp-gas/9401004,
+  Eq. 26, solved in closed form); half-way bounce-back walls; Zou & He's velocity inlet and
+  pressure outlet (arXiv:comp-gas/9611001, Eqs. 18, 22–23, turned to face west and east); a
+  curved shape by Bouzidi's quadratic interpolated bounce-back, and the force on it by Wen et al.'s
+  momentum exchange (as Peng, Ayala & Wang give both, arXiv:1906.05445). The ends may be walls,
+  periodic or open, the sides walls or periodic; the shape a circle for now. One pass a step,
+  each node written by itself only, in bands of rows on all cores: the form the GPU kernel will
+  take.
+- **A viscous layer before the outlet** (`Ends::Open { sponge }`, `sponge_relaxation_time`): the
+  relaxation time rises as `sin²` to `1` over the last columns, after Wissocq et al.
+  (arXiv:1701.07734, §4). Without it Zou & He's outlet turned the DFG cylinder's wake back into
+  the grid at `τ = 0.515` and the gas blew up there.
+- **Tests** (`tst/fluid/lattice_boltzmann_tests.rs`): rest, mass in a closed box, uniform flow;
+  a decaying shear wave and Poiseuille flow, each second order in the grid; and Schäfer & Turek's
+  DFG cylinder benchmark against FeatFlow's values: 2D-1 (`Re 20`) at 10 nodes across in the
+  normal run, and with `heavy-tests` 2D-1 at 20 nodes (`C_D +0.7%`, `C_L −0.8%`, `Δp +1.7%`) and
+  2D-2 (`Re 100`: `C_D max +1.3%`, `C_L max −2.3%`, `St +0.2%` against its level-6 run).
+- Re-exported from the crate root: `GasFlow2d`, `GasSetup`, `Ends`, `Banks`, `GasShape`,
+  `gas_equilibrium`, `smagorinsky_relaxation_time`, `relaxation_time_of`,
+  `sponge_relaxation_time`.
+- **Gas past a shape in three dimensions, on the CPU** (`fluid::lattice_boltzmann_3d`,
+  `GasFlow3d`): step 2 of the gas plan. D3Q19 (Hecht & Harting, arXiv:0811.4593, Eqs. 3, 6, 7)
+  with the two-dimensional solver's collision, Smagorinsky model, viscous outlet layer, Bouzidi
+  bounce-back and momentum-exchange force; open ends by Hecht & Harting's on-site condition with
+  its transverse momentum corrections (Eqs. 13, 16–26, turned to face west and east). Ends walls,
+  periodic or open; the sides along `y` and `z` walls or periodic; a sphere, or a cylinder along
+  `z`. About 80 million node updates a second on this machine's CPU, all cores.
+- **Tests** (`tst/fluid/lattice_boltzmann_3d_tests.rs`, 14): the lattice's moments, the collision,
+  the open ends from any populations, rest, mass, uniform flow, shear waves along all three axes,
+  Poiseuille; a flow uniform along `z` against the two-dimensional solver (drag within `0.02%`);
+  with `heavy-tests`, the DFG 3D-1Z cylinder (`C_D +2.8%`, `C_L +23%`, `Δp +4.9%` at 10 nodes
+  across, against the reference Teleaga & Lang quote) and a sphere at `Re 50` against Clift,
+  Grace & Weber's correlation (`+5.8%`).
+- **Smagorinsky's model in a flow** (two heavy tests in `lattice_boltzmann_tests.rs`): at
+  `Re 2000` the DFG channel blows up without it and stays a wind with `C = 0.02`; at `Re 20` it
+  adds `0.7%` to the drag.
+- Re-exported from the crate root: `GasFlow3d`, `GasSetup3d`, `Ends3d`, `GasShape3d`,
+  `gas_equilibrium_3d`.
+- **The gas on the GPU** (`compute::lattice_boltzmann`, `GpuGas`, `lattice_boltzmann.wgsl`):
+  step 3 of the gas plan. Twin-first: `fluid::gas_twin` (`GasTwin`) is the D3Q19 scheme in `f32`,
+  kernel for kernel as the shader runs it, its populations stored shifted by their weights
+  (`f − w`, Lehmann et al., arXiv:2112.08926 §2.2) in structure-of-arrays order, held to
+  `GasFlow3d` (to `1e-3` of the force round a cylinder and on a tilted wing); the shader is its
+  transcription, held to it to round-off. One thread a node, two buffers swapping each step, the
+  force summed per workgroup (`GAS_WORKGROUP`, `256`) and appended to a history; nothing else
+  comes back. `1,950` to `2,330` million node updates a second on an RTX 4070 SUPER. `GasLayout`
+  (the gas nodes, the shape's links, each column's relaxation time) is shared by the `f64`
+  solver, the twin and the GPU.
+- **Smoke and flow lines on the GPU** (`compute::gas_tracers`, `GpuGasTracers`,
+  `gas_tracers.wgsl`): particles released from a rake upstream ride the gas by the midpoint rule
+  and leave streaks; flow lines are traced afresh each frame from the same rake. Held to a uniform
+  wind and to a shape they must not enter.
+- **Shapes by their signed distance** (`fluid::gas_shapes`, `Shape3d`): step 5. A sphere, an
+  upright cylinder, a block with rounded edges (Quilez's `sdRoundBox`), a NACA four-digit wing
+  (Report 460's thickness and mean line; `naca_thickness`, `naca_mean_line`) and Ahmed's car-like
+  body (SAE 840300, with ERCOFTAC case AC1-05's proportions). A link's crossing is exact for the
+  sphere and the cylinder and found by bisection for the rest, so a new shape is its distance
+  function. The solver's wing lifts only when tilted or cambered (`C_L 0.20` at `4°`, `0.36` at
+  `8°`, `Re 100`).
+- **Air** (`fluid::air`): density, viscosity, kinematic viscosity and speed of sound from the
+  temperature and pressure by the U.S. Standard Atmosphere 1976's equations (Eqs. 42, 50–52),
+  reproducing its sea-level Table 10; its constants (`UNIVERSAL_GAS_CONSTANT_J_KMOL_K`,
+  `AIR_MOLECULAR_WEIGHT_KG_KMOL`, `AIR_HEAT_CAPACITY_RATIO`, `SUTHERLAND_BETA`,
+  `SUTHERLAND_TEMPERATURE_K`, `SEA_LEVEL_PRESSURE_PA`, `SEA_LEVEL_TEMPERATURE_K`) in
+  `physics_utils::physics_constants`.
+- **`experiment_13`, gas past a shape** (aliases `13`, `gas`, `wind`): step 4. Real air past a
+  shape in a box, on the GPU, in the in-place app beside the stream and the creek.
+  `projects::fluids::gas` turns `GasSettings` (`config/gas.toml`, `GasFile`; `Esc` > Settings >
+  Gas) into a `GasRun`: the lattice, the air, and the `LatticeUnits` that scale it to metres,
+  seconds, newtons and pascals at the air's Reynolds number. `render::gas` (`GasViewPlugin`) draws
+  the shape (Gibson's surface nets over its distance), a slice coloured by speed, pressure
+  coefficient or vorticity (`assets/shaders/gas_slice.wgsl`), and the smoke and flow lines as
+  camera-facing ribbons (`assets/shaders/gas_segments.wgsl`); `ui::gas_hud` (`GasHudPlugin`) shows
+  the air, Re and Mach, drag and lift in newtons and as coefficients, the shedding's Strouhal
+  number beside Roshko's (NACA Report 1191, Eqs. 2a and 2b) for a cylinder, and the GPU's pace.
+  Shipped: air at `15 °C` at `0.1 m/s` past a `2 cm` cylinder, `Re 137`, `320 × 128 × 48` nodes;
+  measured in the app, `C_D 1.54`, `St 0.194` against Roshko's `0.179` (Smagorinsky's model
+  raises it at this resolution).
+- **Reading the shedding** (`shedding_frequency`, `force_figures`): the strongest peak of the
+  lift's spectrum (block-averaged to at most `SPECTRUM_SAMPLES`, Hann-windowed, refined between
+  bins by golden-section search), named only if it stands `PEAK_OVER_MEDIAN` (`20`) times above
+  the band's median and holds `MIN_PERIODS` (`2`) periods. It replaced a count of the lift's
+  crossings of its mean, which a turbulent wake crosses many times a period (measured: `St 0.58`
+  and `0.70` for a cylinder at `Re 1400` and `137 000`, whose street sheds near `0.2`). The lift
+  is averaged over each two steps, which takes out a step-to-step swing measured on the car, and
+  no shedding is shown whose period is under twice the time sound takes round the box sideways
+  (`SHEDDING_OVER_SOUND`, `sound_round_steps`): the sphere, block, wing and car at `Re 137` do not
+  shed, and their lifts swung at the box's sound (`172` to `223` steps against `222`), which the
+  panel had shown as `St 1.4–1.9`.
+- **Tests**: `tst/fluid/{gas_twin,gas_shapes,air}_tests.rs`;
+  `tst/compute/{lattice_boltzmann,gas_tracers}{,_gpu}_tests.rs`, among them the GPU's force on a
+  tilted wing in a box that wraps; `tst/projects/fluids/gas_tests.rs`, among them (heavy, on a
+  GPU) the cylinder at `Re 100` shedding at `St 0.1710` against Roshko's `0.1671`;
+  `tst/render/gas_tests.rs`; `tst/ui/gas_hud_tests.rs`.
+- Re-exported from the crate root: `GpuGas`, `GAS_SHADER`, `GpuGasTracers`, `TracerSetup`,
+  `Rake`, `TRACER_SHADER`, `GAS_WORKGROUP`, `GAS_FILE`, the air's constants and functions,
+  `GasTwin`, `GasParams`, `GasLink`, `GasLayout`, `naca_thickness`, `naca_mean_line`, the
+  experiment's settings and run types, `GasViewPlugin`, `GasHudPlugin`, `force_figures`,
+  `sound_round_steps`, and the renderer's `GAS_*` constants.
+
+### Changed
+
+- **The fluids project is water and air**: its catalog description and docs include the gas;
+  the settings menu has a Gas tab (eleven tabs, one a file).
+
+### Fixed
+
+- **The GPU's periodic wrap** (`wrap` in `lattice_boltzmann.wgsl`, `node` in `gas_tracers.wgsl`):
+  `%` of a negative number behaved as unsigned on this machine's GPU, so a node at the edge of a
+  periodic box read from the wrong row unless the box was a power of two nodes across (the tilted
+  wing's lift came out negative). Found and fixed before the experiment shipped; the shaders now
+  add or subtract the size.
+
 ## 2026-12-21
 
 ### Added
