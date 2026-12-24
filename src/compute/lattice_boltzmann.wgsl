@@ -6,7 +6,7 @@
 //   1. `step`: one thread a node. It pulls what its neighbours sent, closes its links into the
 //      shape (Bouzidi), takes the open-end condition, collides, writes its populations to `f_out`
 //      and its `[u, ρ]` to `fields`, and its workgroup sums the force of its links into `partial`.
-//   2. `sum_force`: one workgroup sums `partial`, adds the rest force, and appends the step's
+//   2. `sum_force`: one workgroup sums `partial` and appends the step's
 //      force to `history` (whose first entry counts them).
 // The two population buffers swap each step (bind group a reads `f_a`, b reads `f_b`).
 //
@@ -30,8 +30,6 @@ struct Params {
     kinds: vec4<u32>,
     // Smagorinsky's constant, the outlet's density, unused, unused
     values: vec4<f32>,
-    // Σ 2w c over the links (the twin's `rest_force`)
-    rest_force: vec4<f32>,
 }
 
 struct Link {
@@ -39,6 +37,10 @@ struct Link {
     q: f32,
     next: u32,
     after: u32,
+    // what a jet's face adds to what comes back; 0 on the shape
+    blow: f32,
+    // 1 if its force counts as the shape's, 0 on a jet's face and lip
+    felt: f32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -115,8 +117,9 @@ fn bounce_off_shape(k: u32, f: ptr<function, array<f32, 19>>) -> vec3<f32> {
             returned = reached / (q * (2.0 * q + 1.0)) + (2.0 * q - 1.0) / q * f_in[back * n + k]
                 - (2.0 * q - 1.0) / (2.0 * q + 1.0) * f_in[back * n + link.next];
         }
-        (*f)[back] = returned;
-        let exchanged = reached + returned;
+        (*f)[back] = returned + link.blow;
+        // Not on a jet's face or lip: its thrust is not the shape's drag.
+        let exchanged = link.felt * (reached + returned);
         force += exchanged * vec3<f32>(f32(CX[into]), f32(CY[into]), f32(CZ[into]));
     }
     return force;
@@ -281,7 +284,7 @@ fn sum_force(@builtin(local_invocation_index) lid: u32) {
     reduce(lid);
     if (lid == 0u) {
         let count = bitcast<u32>(history[0].x);
-        history[1u + count] = shared_force[0] + params.rest_force;
+        history[1u + count] = shared_force[0];
         history[0].x = bitcast<f32>(count + 1u);
     }
 }

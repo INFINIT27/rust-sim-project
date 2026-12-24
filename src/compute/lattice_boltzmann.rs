@@ -34,11 +34,11 @@ use crate::fluid::lattice_boltzmann_3d::DIRECTIONS;
 pub const GAS_SHADER: &str = include_str!("lattice_boltzmann.wgsl");
 
 /// The uniform's size: `Params` in the shader.
-const PARAMS_BYTES: u64 = 64;
+const PARAMS_BYTES: u64 = 48;
 /// A `vec4<f32>`.
 const VEC4_BYTES: u64 = 16;
 /// A link: `Link` in the shader.
-const LINK_BYTES: u64 = 16;
+const LINK_BYTES: u64 = 24;
 /// The top bit of a node's word: the node is solid.
 const SOLID_BIT: u32 = 0x8000_0000;
 /// The most workgroups a dispatch may have along one dimension (WebGPU's guaranteed minimum).
@@ -187,16 +187,7 @@ impl GpuGas {
             dispatch[0],
         ];
         params.extend(bytes_of(&words, u32::to_le_bytes));
-        let values = [
-            p.smagorinsky,
-            p.outflow_density,
-            0.0,
-            0.0,
-            p.rest_force[0],
-            p.rest_force[1],
-            p.rest_force[2],
-            0.0,
-        ];
+        let values = [p.smagorinsky, p.outflow_density, 0.0, 0.0];
         params.extend(bytes_of(&values, f32::to_le_bytes));
         debug_assert_eq!(params.len() as u64, PARAMS_BYTES);
         let params_buffer = made(
@@ -233,6 +224,8 @@ impl GpuGas {
                 b.extend(link.q.to_le_bytes());
                 b.extend(link.next.to_le_bytes());
                 b.extend(link.after.to_le_bytes());
+                b.extend(link.blow.to_le_bytes());
+                b.extend(link.felt.to_le_bytes());
                 b
             })
             .collect();

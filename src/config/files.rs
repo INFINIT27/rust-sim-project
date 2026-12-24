@@ -845,6 +845,8 @@ pub struct GasFile {
     pub car_slant_deg: f64,
     /// The rocket's or the airliner's pitch, nose up, degrees.
     pub pitch_deg: f64,
+    /// How fast the rocket's engines blow, in winds; `0` for off.
+    pub exhaust_winds: f64,
     /// The model's `.stl` or `.obj` file.
     pub model_file: String,
     /// Which of the model's axes points into the wind: `x`, `-x`, `y`, `-y`, `z` or `-z`.
@@ -869,6 +871,8 @@ pub struct GasFile {
     pub show_smoke: bool,
     /// Whether the flow lines are drawn.
     pub show_flow_lines: bool,
+    /// Whether the flow lines follow the flow averaged over time, rather than the gas as it is now.
+    pub average_flow_lines: bool,
     /// Whether the coloured slice is drawn.
     pub show_slice: bool,
     /// `speed`, `pressure` or `vorticity`.
@@ -910,6 +914,7 @@ impl GasFile {
             wing_span_sizes: settings.wing_span_sizes,
             car_slant_deg: settings.car_slant_deg,
             pitch_deg: settings.pitch_deg,
+            exhaust_winds: settings.exhaust_winds,
             model_file: settings.model_file.clone(),
             model_nose: settings.model_nose.clone(),
             model_up: settings.model_up.clone(),
@@ -922,6 +927,7 @@ impl GasFile {
             flow_lines: settings.flow_lines,
             show_smoke: settings.show_smoke,
             show_flow_lines: settings.show_flow_lines,
+            average_flow_lines: settings.average_flow_lines,
             show_slice: settings.show_slice,
             slice: settings.slice.key().to_string(),
             slice_height: settings.slice_height,
@@ -961,6 +967,7 @@ impl GasFile {
             wing_span_sizes: self.wing_span_sizes,
             car_slant_deg: self.car_slant_deg,
             pitch_deg: self.pitch_deg,
+            exhaust_winds: self.exhaust_winds,
             model_file: self.model_file,
             model_nose: self.model_nose,
             model_up: self.model_up,
@@ -973,6 +980,7 @@ impl GasFile {
             flow_lines: self.flow_lines,
             show_smoke: self.show_smoke,
             show_flow_lines: self.show_flow_lines,
+            average_flow_lines: self.average_flow_lines,
             show_slice: self.show_slice,
             slice,
             slice_height: self.slice_height,

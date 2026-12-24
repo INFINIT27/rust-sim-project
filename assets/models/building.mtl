@@ -1,0 +1,9 @@
+# Linear base colour (Kd), roughness (Pr) and metalness (Pm).
+newmtl glass
+Kd 0.012 0.016 0.022
+Pr 0.06
+Pm 0.0
+newmtl concrete
+Kd 0.36 0.35 0.33
+Pr 0.85
+Pm 0.0

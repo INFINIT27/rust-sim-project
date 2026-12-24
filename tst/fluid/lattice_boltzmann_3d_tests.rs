@@ -22,7 +22,95 @@ fn gas(n: [usize; 3], viscosity: f64, ends: Ends3d, banks: Banks, lids: Banks) -
         banks,
         lids,
         shape: None,
+        jets: Vec::new(),
     }
+}
+
+/// A jet gives the gas `ρ u` a step for each node of its exit's face, blows the way it points, and puts
+/// no force on the shape: a closed box of still gas gains exactly that each step.
+#[test]
+fn a_jet_blows_in_the_gas_its_exit_passes() {
+    let mut setup = gas(
+        [24, 13, 13],
+        0.05,
+        Ends3d::Walls,
+        Banks::Walls,
+        Banks::Walls,
+    );
+    let jet = Jet {
+        exit: [6.5, 6.0, 6.0],
+        along: [1.0, 0.0, 0.0],
+        radius: 2.1,
+        speed: 0.04,
+    };
+    setup.jets = vec![jet];
+    let layout = GasLayout::new(&setup);
+    let solid = layout.solid.iter().filter(|&&s| s).count();
+    // The 13 nodes within 2.1 of the axis, two deep.
+    assert_eq!(solid, 26);
+    let mut flow = GasFlow3d::new(setup);
+    let mass = |flow: &GasFlow3d| {
+        (0..24 * 13 * 13)
+            .filter(|&k| !layout.solid[k])
+            .map(|k| flow.populations(k).iter().sum::<f64>())
+            .sum::<f64>()
+    };
+    let mut before = mass(&flow);
+    for step in 0..60 {
+        flow.advance(1);
+        let after = mass(&flow);
+        assert!((after - before - 13.0 * 0.04).abs() < 1e-9, "step {step}");
+        before = after;
+    }
+    // Out of the exit at its speed; a gas node beside the disc is not blown.
+    let out = flow.velocity(7, 6, 6);
+    assert!((out[0] - 0.04).abs() < 0.2 * 0.04, "{out:?}");
+    assert!(out[1].abs() < 1e-9 && out[2].abs() < 1e-9, "{out:?}");
+    // Five links into each of the face's nodes blow, and none of them counts as the shape's force.
+    let blown: Vec<_> = layout.links.iter().filter(|l| l.blow != 0.0).collect();
+    assert_eq!(blown.len(), 5 * 13);
+    assert!(blown.iter().all(|l| l.blow > 0.0 && !l.felt));
+}
+
+/// Gas shut in behind a jet's disc is made solid, and none is without a jet.
+#[test]
+fn the_gas_shut_in_a_nozzle_is_solid() {
+    let block = Shape3d::Block {
+        centre: [12.0, 9.0, 9.0],
+        half: [5.0, 5.0, 5.0],
+        rounding: 0.0,
+    };
+    let mut setup = gas(
+        [30, 19, 19],
+        0.05,
+        Ends3d::Walls,
+        Banks::Walls,
+        Banks::Walls,
+    );
+    setup.shape = Some(block);
+    let bare = GasLayout::new(&setup);
+    // The jet opens a node before the block's face at x = 17 and its mouth is gas; the
+    // block round and behind it stays solid.
+    setup.jets = vec![Jet {
+        exit: [16.4, 9.0, 9.0],
+        along: [1.0, 0.0, 0.0],
+        radius: 2.6,
+        speed: 0.05,
+    }];
+    let blown = GasLayout::new(&setup);
+    let node = |x: usize, y: usize, z: usize| (z * 19 + y) * 30 + x;
+    assert!(bare.solid[node(17, 9, 9)] && !blown.solid[node(17, 9, 9)]);
+    assert!(blown.solid[node(16, 9, 9)] && blown.solid[node(17, 13, 9)]);
+    // No gas is cut off from the inlet's side.
+    let grid = Grid {
+        size: [30, 19, 19],
+        periodic: [false; 3],
+    };
+    assert_eq!(grid.sealed(blown.solid.clone()), blown.solid);
+    // A hollow in the block is.
+    let mut hollow = bare.solid.clone();
+    hollow[node(12, 9, 9)] = false;
+    assert_eq!(grid.sealed(hollow), bare.solid);
 }
 
 fn speed(v: [f64; 3]) -> f64 {
@@ -434,12 +522,7 @@ fn a_block_s_a_wing_s_and_a_car_s_links_meet_them_on_their_surfaces() {
         thickness: 0.15,
         angle: 0.15,
     };
-    let car = Shape3d::Ahmed {
-        nose: [3.2, 10.3, 1.4],
-        length: 17.0,
-        slant: 25f64.to_radians(),
-    };
-    for shape in [block, wing, car] {
+    for shape in [block, wing] {
         let mut setup = gas(
             [24, 21, 16],
             0.05,
@@ -453,19 +536,7 @@ fn a_block_s_a_wing_s_and_a_car_s_links_meet_them_on_their_surfaces() {
 }
 
 #[test]
-fn a_composite_body_s_and_a_model_s_links_meet_them_on_their_surfaces() {
-    let rocket = Shape3d::Body {
-        body: crate::fluid::gas_bodies::Body::Rocket,
-        centre: [17.3, 10.2, 9.6],
-        size: 26.0,
-        pitch: 10f64.to_radians(),
-    };
-    let sedan = Shape3d::Body {
-        body: crate::fluid::gas_bodies::Body::Sedan,
-        centre: [16.1, 10.4, 3.2],
-        size: 22.0,
-        pitch: 0.0,
-    };
+fn a_model_s_links_meet_it_on_its_surface() {
     // A sphere as a model: a UV mesh of it, its field on a grid of half a node.
     let (centre, radius) = ([16.4, 10.3, 9.1], 5.2);
     let corner = |ring: usize, segment: usize| {
@@ -487,18 +558,37 @@ fn a_composite_body_s_and_a_model_s_links_meet_them_on_their_surfaces() {
         }
     }
     let model = Shape3d::Mesh(std::sync::Arc::new(crate::fluid::gas_mesh::MeshField::new(
-        &triangles, 0.5,
+        &triangles, 0.5, 0.0,
     )));
-    for shape in [rocket, sedan, model] {
-        let mut setup = gas(
-            [34, 21, 19],
-            0.05,
-            Ends3d::Walls,
-            Banks::Walls,
-            Banks::Walls,
-        );
-        setup.shape = Some(shape.clone());
-        links_meet_the_surface(&GasFlow3d::new(setup), shape);
+    let mut setup = gas(
+        [34, 21, 19],
+        0.05,
+        Ends3d::Walls,
+        Banks::Walls,
+        Banks::Walls,
+    );
+    setup.shape = Some(model.clone());
+    links_meet_the_surface(&GasFlow3d::new(setup), model);
+}
+
+#[test]
+fn still_air_puts_no_force_on_a_block_standing_on_the_floor() {
+    let mut setup = gas(
+        [16, 14, 12],
+        0.05,
+        Ends3d::Walls,
+        Banks::Walls,
+        Banks::Walls,
+    );
+    setup.shape = Some(Shape3d::Block {
+        centre: [7.5, 6.5, 2.0],
+        half: [3.0, 2.0, 2.5],
+        rounding: 0.0,
+    });
+    let mut flow = GasFlow3d::new(setup);
+    flow.step();
+    for f in flow.force() {
+        assert!(f.abs() < 1e-12, "{:?}", flow.force());
     }
 }
 
@@ -530,6 +620,7 @@ fn wing_forces(section: [f64; 3], angle: f64, steps: u64) -> [f64; 2] {
             thickness: section[2],
             angle: angle.to_radians(),
         }),
+        jets: Vec::new(),
     });
     flow.fill(|_, _, _| (1.0, [speed, 0.0, 0.0]));
     flow.advance(steps);
@@ -611,6 +702,7 @@ fn dfg_channels(diameter: usize, mean: f64, nz: usize) -> (GasFlow2d, GasFlow3d)
             axis: [centre, centre],
             radius,
         }),
+        jets: Vec::new(),
     });
     deep.fill(|_, y, _| (1.0, [parabola(y), 0.0, 0.0]));
     (flat, deep)
@@ -689,6 +781,7 @@ fn dfg_3d_steady(diameter: usize, mean: f64) -> [f64; 3] {
             axis: [0.5 * per_metre - 0.5, 0.2 * per_metre - 0.5],
             radius: diameter as f64 / 2.0,
         }),
+        jets: Vec::new(),
     });
     flow.fill(|_, y, z| (1.0, [profile(z * n + y), 0.0, 0.0]));
     let scale = 2.0 / (mean * mean * diameter as f64 * h);
@@ -798,6 +891,7 @@ fn a_sphere_has_the_drag_of_clift_grace_and_weber_s_correlation() {
             centre: [5.0 * d, n as f64 / 2.0 - 0.5, n as f64 / 2.0 - 0.5],
             radius: d / 2.0,
         }),
+        jets: Vec::new(),
     });
     flow.fill(|_, _, _| (1.0, [speed, 0.0, 0.0]));
     let scale = 1.0 / (0.5 * speed * speed * PI * d * d / 4.0);

@@ -1946,12 +1946,13 @@ pub const GAS_LINE_WIDTH_CELLS: f32 = 0.25;
 /// **If you change it.** Shorter answers sooner and less steadily.
 pub const GAS_FORCE_HISTORY_STEPS: usize = 65_536;
 
-/// The spacing the shape's mesh samples its distance at, in nodes.
+/// How sharply two faces of a shape's model may meet and still be shaded as one smooth surface,
+/// degrees.
 ///
-/// **Why this value.** Half a node: smoother than the grid the gas sees, so the mesh shows the shape
-/// as meant; the cylinder's `34 × 34 × 97` samples take milliseconds.
+/// **Why this value.** `35`: the models' round parts turn a few degrees a face and their edges `60`
+/// or more, the Ahmed body's slant (at most `40`) shown as an edge from `35` up.
 ///
-/// **Used by.** [`crate::render::gas::shape_mesh`].
+/// **Used by.** [`crate::render::gas::shape_parts`].
 ///
-/// **If you change it.** Finer is smoother and slower to build, up to four million samples.
-pub const GAS_SHAPE_MESH_SPACING: f64 = 0.5;
+/// **If you change it.** Smaller shows a coarse model's facets; larger rounds off its edges.
+pub const GAS_SMOOTH_EDGE_DEG: f64 = 35.0;

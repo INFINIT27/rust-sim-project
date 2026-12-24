@@ -9,7 +9,7 @@
 use super::*;
 use crate::fluid::gas_twin::GasTwin;
 use crate::fluid::lattice_boltzmann::Banks;
-use crate::fluid::lattice_boltzmann_3d::{Ends3d, GasFlow3d, GasLayout, GasSetup3d, Shape3d};
+use crate::fluid::lattice_boltzmann_3d::{Ends3d, GasFlow3d, GasLayout, GasSetup3d, Jet, Shape3d};
 
 fn device() -> GpuDevice {
     GpuDevice::request().expect("no GPU found: these tests need one (lavapipe will do)")
@@ -39,6 +39,12 @@ fn channel() -> GasTwin {
             axis: [12.3, 9.1],
             radius: 3.6,
         }),
+        jets: vec![Jet {
+            exit: [16.2, 9.1, 3.0],
+            along: [0.8, 0.6, 0.0],
+            radius: 1.6,
+            speed: 0.1,
+        }],
     });
     flow.fill(|_, y, _| (1.0, [profile(y), 0.0, 0.0]));
     GasTwin::of(&flow)
@@ -104,6 +110,7 @@ fn a_gas_at_rest_stays_at_rest_on_the_gpu() {
             centre: [9.4, 7.7, 5.9],
             radius: 3.8,
         }),
+        jets: Vec::new(),
     }));
     let mut gpu = GpuGas::new(device(), &twin, 16);
     let forces = gpu.advance(16);
@@ -141,6 +148,7 @@ fn the_gpu_s_speed_is_measured() {
                 centre: [64.0, ny as f64 / 2.0, nz as f64 / 2.0],
                 radius: 12.0_f64.min(nz as f64 / 2.0 - 0.6).max(0.9),
             }),
+            jets: Vec::new(),
         });
         let mut twin = GasTwin::new(&layout);
         twin.fill(|_, _, _| (1.0, [speed, 0.0, 0.0]));
@@ -187,6 +195,7 @@ fn the_gpu_s_force_on_a_tilted_wing_is_its_twin_s() {
             thickness: 0.12,
             angle: 8f64.to_radians(),
         }),
+        jets: Vec::new(),
     }));
     twin.fill(|_, _, _| (1.0, [0.05, 0.0, 0.0]));
     let mut gpu = GpuGas::new(device(), &twin, 64);

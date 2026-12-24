@@ -2,7 +2,7 @@
 //! `f64` solver it transcribes, [`GasFlow3d`]. Every setting is given in the test.
 
 use super::*;
-use crate::fluid::lattice_boltzmann_3d::{equilibrium, GasSetup3d, Shape3d};
+use crate::fluid::lattice_boltzmann_3d::{equilibrium, GasSetup3d, Jet, Shape3d};
 
 /// Populations a little off equilibrium, different at every direction, shifted.
 fn ruffled(seed: f32) -> [f32; DIRECTIONS] {
@@ -89,6 +89,12 @@ fn channel() -> GasFlow3d {
             axis: [12.3, 9.1],
             radius: 3.6,
         }),
+        jets: vec![Jet {
+            exit: [16.2, 9.1, 3.0],
+            along: [0.8, 0.6, 0.0],
+            radius: 1.6,
+            speed: 0.1,
+        }],
     });
     flow.fill(|_, y, _| (1.0, [profile(y), 0.0, 0.0]));
     flow
@@ -142,6 +148,7 @@ fn a_gas_at_rest_stays_exactly_at_rest_in_f32() {
             centre: [5.6, 4.7, 4.1],
             radius: 2.9,
         }),
+        jets: Vec::new(),
     }));
     twin.advance(50);
     // At rest every shifted population is 0, and stays 0: no round-off at all.
@@ -185,6 +192,7 @@ fn the_twin_s_drag_is_the_f64_solver_s() {
             axis: [centre, centre],
             radius: diameter as f64 / 2.0,
         }),
+        jets: Vec::new(),
     });
     flow.fill(|_, y, _| (1.0, [parabola(y), 0.0, 0.0]));
     let mut twin = GasTwin::of(&flow);
@@ -222,6 +230,7 @@ fn the_twin_s_force_on_a_tilted_wing_is_the_f64_solver_s() {
             thickness: 0.12,
             angle: 8f64.to_radians(),
         }),
+        jets: Vec::new(),
     });
     flow.fill(|_, _, _| (1.0, [0.05, 0.0, 0.0]));
     let mut twin = GasTwin::of(&flow);

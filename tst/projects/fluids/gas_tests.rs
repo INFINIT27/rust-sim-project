@@ -2,6 +2,7 @@
 //! written out in [`settings`], not taken from the shipped defaults.
 
 use super::*;
+use crate::fluid::gas_mesh::ModelMaterial;
 
 /// Air at `20 °C` and sea-level pressure, `0.3 m/s` past a `1 cm` cylinder, `10` nodes across it,
 /// in a box `12 × 6 × 2` diameters, open sides.
@@ -21,6 +22,7 @@ fn settings(shape: GasShapeKind) -> GasSettings {
         wing_span_sizes: 3.0,
         car_slant_deg: 30.0,
         pitch_deg: 4.0,
+        exhaust_winds: 2.5,
         model_file: String::new(),
         model_nose: "-x".to_string(),
         model_up: "z".to_string(),
@@ -33,6 +35,7 @@ fn settings(shape: GasShapeKind) -> GasSettings {
         flow_lines: 12,
         show_smoke: true,
         show_flow_lines: true,
+        average_flow_lines: true,
         show_slice: true,
         slice: SliceQuantity::Speed,
         slice_height: 0.5,
@@ -99,16 +102,23 @@ fn each_shape_stands_where_the_settings_put_it() {
 
     // The car stands on the floor, half a node below the first row, at its clearance.
     let mut car_settings = settings(GasShapeKind::Car);
+    car_settings.cells_across = 40.0;
     car_settings.box_sizes = [12.0, 6.0, 2.0];
     let car = build_gas(&car_settings);
     assert_eq!(car.setup.lids, Banks::Walls);
     assert_eq!(car.lift_axis, 2);
     let shape = car.setup.shape.unwrap();
-    let (low, high) = shape.bounds();
-    assert!((low[2] - (-0.5 + AHMED_CLEARANCE * 10.0)).abs() < 1e-12);
-    assert!((high[0] - low[0] - 10.0).abs() < 1e-12);
-    assert!(shape.contains([30.0, 29.5, low[2] + 1.0]));
-    assert!(!shape.contains([30.0, 29.5, low[2] - 0.1]));
+    let (low, high) = car.drawn.bounds();
+    let under = -0.5 + AHMED_CLEARANCE * 40.0;
+    assert!(
+        (low[2] + 0.5).abs() < 1e-4,
+        "its stilts' feet at {}",
+        low[2]
+    );
+    assert!((high[0] - low[0] - 40.0).abs() < 1e-4);
+    let middle = [120.0, 119.5];
+    assert!(shape.contains([middle[0], middle[1], under + 1.0]));
+    assert!(!shape.contains([middle[0], middle[1], under - 0.3]));
 
     // A wing three chords wide is finite; as wide as the open box, endless.
     let wing = build_gas(&settings(GasShapeKind::Wing));
@@ -288,33 +298,22 @@ fn every_shape_s_fit_holds_it_where_it_should_stand() {
         s.pitch_deg = 0.0;
         assert_eq!(s.check(), Ok(()), "{kind:?}");
         let run = build_gas(&s);
-        let shape = run.setup.shape.clone().unwrap();
-        let (low, high) = shape.bounds();
+        let (low, high) = run.drawn.bounds();
         let [nx, ny, nz] = s.nodes();
         assert!(
             low[0] > 0.0 && high[0] < nx as f64 - 1.0,
             "{kind:?} along the wind"
         );
         assert!(
-            low[1] > -0.5 && high[1] < ny as f64 - 0.5,
+            low[1] > -0.5 - 1e-3 && high[1] < ny as f64 - 0.5 + 1e-3,
             "{kind:?} across"
         );
         if s.on_ground() {
             assert_eq!(run.setup.lids, Banks::Walls, "{kind:?}");
-            assert!(
-                low[2] >= -0.5 - 1e-9 && low[2] < 0.1 * s.cells_across,
-                "{kind:?} on the floor"
-            );
+            assert!((low[2] + 0.5).abs() < 1e-3, "{kind:?} on the floor");
         }
-        if high[2].is_finite() {
-            assert!(high[2] < nz as f64 - 0.5, "{kind:?} under the lid");
-        }
+        assert!(high[2] < nz as f64 - 0.5 + 1e-3, "{kind:?} under the lid");
         assert!(run.reference_area_nodes > 0.0, "{kind:?}");
-        // A body's reference area is its own, scaled by the nodes across its size.
-        if let Some(body) = kind.body() {
-            let n = s.cells_across;
-            assert!((run.reference_area_nodes - body.reference_area() * n * n).abs() < 1e-9);
-        }
     }
     // The building's frontal area is its breadth by its height; the deck's its depth by the box.
     let mut s = settings(GasShapeKind::Building);
@@ -447,9 +446,9 @@ fn a_model_file_is_turned_scaled_and_stood_on_the_floor() {
     }
     assert!((low[2] + 0.5).abs() < 1e-9, "its foot at {}", low[2]);
     assert!(shape.contains(run.centre));
-    // Its frontal area, 8 nodes wide and 4 high, to the field's half-node grid.
+    // Its frontal area, 8 nodes wide and 4 high.
     assert!(
-        (run.reference_area_nodes / 32.0 - 1.0).abs() < 0.3,
+        (run.reference_area_nodes / 32.0 - 1.0).abs() < 0.01,
         "{}",
         run.reference_area_nodes
     );
@@ -460,6 +459,241 @@ fn a_model_file_is_turned_scaled_and_stood_on_the_floor() {
     s.model_file = dir.join("missing.stl").to_string_lossy().into_owned();
     assert!(s.check().unwrap_err().contains("cannot read"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Settings for `kind` with its own fit, unpitched, the car's slant as published.
+fn fitted(kind: GasShapeKind) -> GasSettings {
+    let mut s = settings(kind);
+    let fit = kind.fit();
+    s.box_sizes = fit.box_sizes;
+    s.upstream_sizes = fit.upstream_sizes;
+    s.cells_across = fit.cells_across;
+    s.pitch_deg = 0.0;
+    s.car_slant_deg = 25.0;
+    s
+}
+
+#[test]
+fn every_shipped_model_is_closed_and_wound_outwards() {
+    for kind in GasShapeKind::ALL {
+        if kind == GasShapeKind::Model {
+            continue;
+        }
+        let model = settings(kind).model().unwrap();
+        let triangles = model.placed_triangles();
+        assert!(crate::fluid::gas_mesh::is_closed(&triangles), "{kind:?}");
+        let volume: f64 = triangles
+            .iter()
+            .map(|[a, b, c]| {
+                a[0] * (b[1] * c[2] - b[2] * c[1])
+                    + a[1] * (b[2] * c[0] - b[0] * c[2])
+                    + a[2] * (b[0] * c[1] - b[1] * c[0])
+            })
+            .sum();
+        assert!(volume > 0.0, "{kind:?}");
+        assert!(
+            model
+                .materials
+                .iter()
+                .all(|m| *m != ModelMaterial::plain(&m.name)),
+            "{kind:?} has a material its library does not describe"
+        );
+    }
+}
+
+#[test]
+fn a_model_drawn_for_a_formula_lies_on_its_surface() {
+    // The wing cambered and tilted, its span finite; the rest as they come.
+    for (kind, off) in [
+        (GasShapeKind::Cylinder, 1e-3),
+        (GasShapeKind::Sphere, 1e-3),
+        (GasShapeKind::Block, 1e-3),
+        (GasShapeKind::Wing, 2e-2),
+        (GasShapeKind::Building, 1e-3),
+        (GasShapeKind::Bridge, 1e-3),
+    ] {
+        let mut s = fitted(kind);
+        s.cells_across = 20.0;
+        s.wing_naca = "4412".to_string();
+        s.wing_angle_deg = 8.0;
+        s.wing_span_sizes = 1.0;
+        let run = build_gas(&s);
+        let shape = run.setup.shape.as_ref().unwrap();
+        for &c in &run.drawn.corners {
+            let d = shape.distance(c);
+            // The cylinder's and the deck's ends are the box's, and their middles inside.
+            let end = (c[2] + 0.5).min(run.setup.nz as f64 - 0.5 - c[2]).abs() < 1e-3;
+            let through = matches!(kind, GasShapeKind::Cylinder | GasShapeKind::Bridge) && end;
+            assert!(d < off && (through || d > -off), "{kind:?}: {d} at {c:?}");
+        }
+        // And its volume's extent is the formula's.
+        let (low, high) = run.drawn.bounds();
+        let (from, to) = shape.bounds();
+        if kind != GasShapeKind::Wing {
+            for a in 0..2 {
+                assert!((low[a] - from[a]).abs() < 1e-3 && (high[a] - to[a]).abs() < 1e-3);
+            }
+        }
+    }
+}
+
+#[test]
+fn ahmed_s_body_has_its_published_proportions_at_any_slant() {
+    let mm = 128.0 / 1044.0;
+    for degrees in [0.0_f64, 12.5, 25.0, 35.0] {
+        let mut s = fitted(GasShapeKind::Car);
+        s.box_sizes = [4.0, 1.0, 1.0];
+        s.upstream_sizes = 1.5;
+        s.cells_across = 128.0;
+        s.car_slant_deg = degrees;
+        let run = build_gas(&s);
+        let (low, high) = run.drawn.bounds();
+        assert!((high[0] - low[0] - 1044.0 * mm).abs() < 1e-3);
+        assert!((high[1] - low[1] - 389.0 * mm).abs() < 1e-3);
+        assert!((high[2] - low[2] - 338.0 * mm).abs() < 1e-3);
+        let shape = run.setup.shape.as_ref().unwrap();
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        // `along` back from the nose and `up` from the floor, in millimetres, in the mid-plane.
+        let inside = |along: f64, up: f64| {
+            shape.contains([low[0] + along * mm, run.centre[1], low[2] + up * mm])
+        };
+        // The roof runs to the slant's edge, `222 mm` along it from the back's top.
+        let (edge, top) = (1044.0 - 222.0 * cos, 338.0 - 222.0 * sin);
+        assert!(inside(edge - 10.0, 330.0) && !inside(edge - 10.0, 346.0));
+        assert!(inside(1036.0, top - 10.0) && !inside(1036.0, top + 12.0));
+        // Half way down the slant, just under it and just over.
+        let (x, z) = (1044.0 - 111.0 * cos, 338.0 - 111.0 * sin);
+        assert!(inside(x - 8.0 * sin, z - 8.0 * cos) && !inside(x + 8.0 * sin, z + 8.0 * cos));
+        // Clear of the ground, its nose rounded.
+        assert!(!inside(500.0, 40.0) && inside(500.0, 60.0));
+        assert!(!inside(8.0, 330.0) && inside(8.0, 194.0));
+    }
+}
+
+#[test]
+fn the_airliner_s_wing_is_the_crm_s_and_the_turbine_s_rotor_nrel_s() {
+    let model = settings(GasShapeKind::Airliner).model().unwrap();
+    // Vassberg et al., Table 2: `(yle, xle, zle, chord, twist)` in inches and degrees.
+    for (y, lead, rise, chord, twist) in [
+        (
+            289.188_f64,
+            1120.128_f64,
+            177.912_f64,
+            366.996_f64,
+            2.2419_f64,
+        ),
+        (578.377, 1340.329, 188.389, 248.973, -0.6782),
+        (867.565, 1560.544, 217.084, 178.186, -1.8158),
+    ] {
+        let section: Vec<[f64; 3]> = model
+            .corners
+            .iter()
+            .copied()
+            // The wing's own corners, below the cabin and clear of the tail.
+            .filter(|c| (c[1] - y).abs() < 1e-2 && c[0] < 1950.0 && c[2] < 260.0)
+            .collect();
+        assert!(section.len() >= 60, "{} corners at {y}", section.len());
+        let reach =
+            |pick: fn(f64, f64) -> f64, from: f64| section.iter().map(|c| c[0]).fold(from, pick);
+        let (front, back) = (
+            reach(f64::min, f64::INFINITY),
+            reach(f64::max, f64::NEG_INFINITY),
+        );
+        assert!((front - lead).abs() < 0.01 * chord, "{front} at {y}");
+        let along = chord * twist.to_radians().cos();
+        assert!((back - front - along).abs() < 0.01 * chord, "{back} at {y}");
+        let middle = section.iter().map(|c| c[2]).sum::<f64>() / section.len() as f64;
+        assert!((middle - rise).abs() < 0.05 * chord, "{middle} at {y}");
+    }
+    let (low, high) = model.bounds();
+    assert!((high[1] - low[1] - CRM_SPAN_IN).abs() < 0.1);
+
+    // One blade up: its tip `63 m` along a blade coned `2.5°` upwind of a rotor plane tilted `5°`,
+    // from a hub `90 m` up (`87.6 + 1.96256 + 5.01910 sin 5°`; NREL's Table 1-1 has `90`).
+    let (_, high) = settings(GasShapeKind::Turbine).model().unwrap().bounds();
+    let hub = 87.6 + 1.96256 + 5.01910 * 5f64.to_radians().sin();
+    let tip = hub + 63.0 * 2.5f64.to_radians().cos();
+    assert!((high[2] - tip).abs() < 0.1, "{} against {tip}", high[2]);
+}
+
+/// The Saturn V is as long as NASA's table says (SP-4029, "Launch Vehicle/Spacecraft Key Facts",
+/// total vehicle height: `363.013` ft), and its fins reach where MSFC's Air Load Manual puts their
+/// tips (NASA TP-3615, Figure 42: `0.9500` calibres of `396` in from the axis).
+#[test]
+fn the_rocket_has_the_saturn_v_s_length_and_fins() {
+    let (low, high) = settings(GasShapeKind::Rocket).model().unwrap().bounds();
+    let length = high[0] - low[0];
+    assert!((length - 363.013 * 12.0).abs() < 1.0, "{length} in");
+    assert!((length / 396.0 - ROCKET_FINENESS).abs() < 1e-3);
+    for axis in [1, 2] {
+        assert!((high[axis] - 0.95 * 396.0).abs() < 0.1 && (low[axis] + 0.95 * 396.0).abs() < 0.1);
+    }
+}
+
+/// The rocket's engines blow aft from the model's five nozzle exits, turn with its pitch, and are off
+/// at `0`; no other shape has any; and a jet too fast for the lattice is refused by name.
+#[test]
+fn the_rocket_s_engines_blow_from_its_nozzles() {
+    let mut s = settings(GasShapeKind::Rocket);
+    s.cells_across = 100.0;
+    s.box_sizes = [4.0, 0.6, 0.6];
+    s.upstream_sizes = 1.0;
+    s.pitch_deg = 0.0;
+    s.lattice_speed = 0.04;
+    s.exhaust_winds = 3.0;
+    s.check().unwrap();
+    let run = build_gas(&s);
+    let jets = &run.setup.jets;
+    assert_eq!(jets.len(), 5);
+    let aft = run.drawn.bounds().1[0];
+    for jet in jets {
+        assert!((jet.speed - 0.12).abs() < 1e-12 && jet.along == [1.0, 0.0, 0.0]);
+        assert!((jet.exit[0] - aft).abs() < 1e-9);
+        // The model's bell ends in a rim round the exit, at its radius.
+        let off = |c: &[f64; 3]| (c[1] - jet.exit[1]).hypot(c[2] - jet.exit[2]);
+        let rim = run
+            .drawn
+            .corners
+            .iter()
+            .filter(|c| (c[0] - aft).abs() < 1e-6)
+            .filter(|c| (off(c) - jet.radius).abs() < 1e-3 * jet.radius)
+            .count();
+        assert!(rim >= 60, "{rim} corners round {:?}", jet.exit);
+    }
+    // Every nozzle is open: the lattice has links that blow, from each.
+    let layout = crate::fluid::lattice_boltzmann_3d::GasLayout::new(&run.setup);
+    for jet in jets {
+        let near = layout.links.iter().filter(|l| l.blow > 0.0).filter(|l| {
+            let [nx, ny, _] = layout.size;
+            let (y, z) = ((l.node / nx) % ny, l.node / (nx * ny));
+            (y as f64 - jet.exit[1]).hypot(z as f64 - jet.exit[2]) <= jet.radius
+        });
+        assert!(near.count() > 20);
+    }
+    s.pitch_deg = 15.0;
+    s.box_sizes = [4.0, 0.6, 1.0];
+    let (sin, cos) = 15f64.to_radians().sin_cos();
+    for jet in &build_gas(&s).setup.jets {
+        assert!((jet.along[0] - cos).abs() < 1e-12 && (jet.along[2] + sin).abs() < 1e-12);
+    }
+    s.exhaust_winds = 0.0;
+    assert!(build_gas(&s).setup.jets.is_empty());
+    s.exhaust_winds = 4.0;
+    assert!(s.check().unwrap_err().contains("exhaust_winds"));
+    let mut wing = settings(GasShapeKind::Wing);
+    wing.exhaust_winds = 3.0;
+    assert!(build_gas(&wing).setup.jets.is_empty());
+}
+
+/// The saloon's frontal area over its wheelbase squared is the DrivAer notchback's: `2.17 m²` over
+/// `(2.7862 m)²`, the reference values of AutoCFD5's Case 2.
+#[test]
+fn the_saloon_is_of_a_drivaer_s_frontal_area() {
+    let area = settings(GasShapeKind::Sedan)
+        .model()
+        .unwrap()
+        .frontal_area();
+    assert!((area / 2.17 - 1.0).abs() < 0.10, "{area} m²");
 }
 
 #[test]

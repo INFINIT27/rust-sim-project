@@ -78,36 +78,6 @@ fn a_wing_s_surface_is_its_section_turned_by_its_angle() {
 }
 
 #[test]
-fn ahmed_s_body_has_its_published_proportions() {
-    let length = 104.4;
-    let slant = 25f64.to_radians();
-    let car = Shape3d::Ahmed {
-        nose: [0.0, 0.0, 5.0],
-        length,
-        slant,
-    };
-    let (width, height) = (38.9, 28.8);
-    // Inside in the middle; its faces where the published sizes put them.
-    assert!(car.contains([50.0, 0.0, 5.0 + 14.4]));
-    assert!((car.distance([50.0, 0.5 * width + 2.0, 19.4]) - 2.0).abs() < 1e-9);
-    assert!((car.distance([50.0, 0.0, 5.0 + height + 2.0]) - 2.0).abs() < 1e-9);
-    assert!((car.distance([50.0, 0.0, 3.0]) - 2.0).abs() < 1e-9);
-    assert!((car.distance([length + 2.0, 0.0, 10.0]) - 2.0).abs() < 1e-9);
-    // Its nose is rounded by `100 mm`: a point just ahead of the front face's middle is outside,
-    // and the corner where the front, the roof and a side would meet is cut away.
-    assert!((car.distance([-1.0, 0.0, 19.4]) - 1.0).abs() < 1e-9);
-    assert!(!car.contains([1.0, 0.5 * width - 1.0, 5.0 + height - 1.0]));
-    // The slant: the roof ends `222 mm cos 25°` from the back, and the back is lower by
-    // `222 mm sin 25°`.
-    let roof_end = length - 22.2 * slant.cos();
-    assert!(car.contains([roof_end - 1.0, 0.0, 5.0 + height - 0.1]));
-    assert!(!car.contains([length - 0.1, 0.0, 5.0 + height - 0.1]));
-    let back_top = 5.0 + height - 22.2 * slant.sin();
-    assert!(car.contains([length - 0.1, 0.0, back_top - 0.2]));
-    assert!(!car.contains([length - 0.1, 0.0, back_top + 0.2]));
-}
-
-#[test]
 fn crossings_meet_the_surface_and_skip_nothing_thin() {
     let block = Shape3d::Block {
         centre: [0.0; 3],

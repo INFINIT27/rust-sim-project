@@ -1,0 +1,50 @@
+# `tools/blender/` — the gas experiment's shapes, modelled in Blender
+
+> **Purpose:** makes every built-in shape of `experiment_13`, written to
+> [`assets/models/`](../../assets/README.md).
+> **Edit here to:** change a shape, its materials, or add one.
+> **Not here:** reading the models (`src/fluid/gas_mesh.rs`) and placing them in the wind
+> (`src/projects/fluids/gas.rs`).
+
+`gas_shapes.py` holds one function a shape, its published numbers beside it with their sources, and
+the helpers they share: lofts through sections, solids of revolution, rounded boxes, NACA wing
+panels, and Blender's exact boolean (the saloon's wheel arches, the racing car's cockpit).
+
+| Shape | Its size is | Published | Generic |
+| --- | --- | --- | --- |
+| cylinder, sphere, block, wing | diameter, side, chord | the solver's own formulas | |
+| car | length | Ahmed's body (ERCOFTAC AC1-05) | where its stilts stand |
+| rocket | length | the Saturn V's stations, diameters, cones, shrouds and fins (MSFC's Air Load Manual, in NASA TP-3615), engine positions and exits (NASA TN D-3612) | thrusters, engine contours; its paint, escape tower and side fairings are scaled off TP-3615's figures |
+| airliner | wing span | the NASA CRM's wing planform, thickness and twist (AIAA 2008-6919, Table 2) | sections (symmetric NACA), fuselage, tails, engines |
+| sedan | length | frontal area for its wheelbase, a DrivAer's, within 10 % | its form |
+| racecar | length | | all of it; no team's car |
+| building | height | CAARC's (arXiv:2202.02795) | its painted windows |
+| turbine | rotor diameter | the NREL 5-MW's rotor, hub height, tilt, cone, blade chords and twists (NREL/TP-500-38060) | sections, tower, nacelle |
+| bridge | depth | BARC's 5:1 deck (arXiv:2105.00910) | its painted road |
+
+## Rebuilding them
+
+In Blender (5.3 was used), in its Python console, with the project's folder as `root`:
+
+```python
+root = r"C:\path\to\rust-sim-project"
+exec(open(root + r"\tools\blender\gas_shapes.py", encoding="utf-8").read())
+build_all(root)            # or build_all(root, ["sedan"])
+```
+
+It works in a scene of its own, "Gas shapes", and leaves the open one alone. `build_all` with no
+list also saves that scene as `assets/models/gas_shapes.blend`.
+
+## Editing one by hand
+
+Open `gas_shapes.blend`, edit, save, load the script as above, then `export_edited(root)` writes the
+files from the objects as they stand. `build_all` would overwrite such edits with the script's.
+
+## What a model must be
+
+- **One frame:** `x` downwind from the nose, `y` across, `z` up; standing shapes at `z = 0`.
+- **Closed shells, wound outwards.** They may overlap, so parts need no joining; an open edge is
+  refused here and by a test.
+- **The exact shapes keep their surfaces:** the gas flows past the formula, and a test holds the
+  model to it. The car's slant edges and the wing's section are moved by the app, which knows
+  where they are.

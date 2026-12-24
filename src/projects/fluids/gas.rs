@@ -23,6 +23,14 @@
 //! compressible (`Ma_lattice = U_lattice √3`), the air at these winds is not (`Ma = U / C_s`, its
 //! own, shown in the panel); the difference is the scheme's error, `Ma_lattice²`.
 //!
+//! # The shapes
+//!
+//! Each is a model made in Blender (`tools/blender/gas_shapes.py`, with its sources), read from
+//! `assets/models/` ([`models_dir`]) and drawn as it is ([`GasRun::drawn`]). The gas flows past the
+//! same model, but for the shapes a formula gives exactly (the cylinder, sphere, block, wing,
+//! building and deck): there it flows past the formula ([`Shape3d`]), which the model matches. The
+//! wing's section, the car's slant and the pitch are made by moving the model's corners.
+//!
 //! # Coordinates
 //!
 //! The lattice's: `x` downwind from the inlet, `y` across, `z` up, a node at each whole number. The
@@ -30,18 +38,21 @@
 //! car stands on the floor, `z = −½` (its wall, half a node below the first row).
 
 use crate::fluid::air::{density_kg_m3, kinematic_viscosity_m2_s, sound_speed_m_s, viscosity_pa_s};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::fluid::gas_bodies::Body;
-use crate::fluid::gas_mesh::{read_model, MeshField, Triangle};
-use crate::fluid::gas_shapes::{AHMED_CLEARANCE, AHMED_HEIGHT, AHMED_WIDTH};
+use crate::fluid::gas_mesh::{read_model, MeshField, Model, THINNEST_HALF_NODES};
+use crate::fluid::gas_shapes::{
+    naca_mean_line, AHMED_CLEARANCE, AHMED_HEIGHT, AHMED_SLANT, AHMED_WIDTH,
+};
 use crate::fluid::lattice_boltzmann::Banks;
-use crate::fluid::lattice_boltzmann_3d::{Ends3d, GasSetup3d, Shape3d, SOUND_SPEED_SQ};
+use crate::fluid::lattice_boltzmann_3d::{Ends3d, GasSetup3d, Jet, Shape3d, SOUND_SPEED_SQ};
 use crate::physics_utils::physics_constants::{AIR_HEAT_CAPACITY_RATIO, SEA_LEVEL_PRESSURE_PA};
 use crate::projects::fluids::constants::{
-    GAS_BOX_SIZES, GAS_CAMERA_SPEED_M_S, GAS_CAR_SLANT_DEG, GAS_CELLS_ACROSS, GAS_LATTICE_SPEED,
-    GAS_MAX_NODES, GAS_SHAPE_SIZE_M, GAS_SMAGORINSKY, GAS_SMOKE, GAS_SPONGE_SIZES,
-    GAS_STEPS_PER_FRAME, GAS_TEMPERATURE_C, GAS_UPSTREAM_SIZES, GAS_WIND_M_S, GAS_WING,
+    GAS_BOX_SIZES, GAS_CAMERA_SPEED_M_S, GAS_CAR_SLANT_DEG, GAS_CELLS_ACROSS, GAS_EXHAUST_WINDS,
+    GAS_LATTICE_SPEED, GAS_MAX_NODES, GAS_SHAPE_SIZE_M, GAS_SMAGORINSKY, GAS_SMOKE,
+    GAS_SPONGE_SIZES, GAS_STEPS_PER_FRAME, GAS_TEMPERATURE_C, GAS_UPSTREAM_SIZES, GAS_WIND_M_S,
+    GAS_WING,
 };
 
 /// Kelvin at `0 °C`.
@@ -75,17 +86,17 @@ pub enum GasShapeKind {
     Wing,
     /// Ahmed's car-like body, on the floor.
     Car,
-    /// A generic rocket ([`Body::Rocket`]).
+    /// The Saturn V with its Apollo spacecraft, nose into the wind, its engines blowing.
     Rocket,
-    /// An airliner with the NASA Common Research Model's wing ([`Body::Airliner`]).
+    /// An airliner with the NASA Common Research Model's wing.
     Airliner,
-    /// A generic saloon car of a DrivAer's proportions, on the floor ([`Body::Sedan`]).
+    /// A generic saloon car of a DrivAer's proportions, on the floor.
     Sedan,
-    /// A generic open-wheel racing car, on the floor ([`Body::OpenWheeler`]).
+    /// A generic open-wheel racing car, on the floor.
     RaceCar,
     /// The CAARC tall building, a sharp-edged block on the floor.
     Building,
-    /// The NREL 5-MW wind turbine, on the floor ([`Body::Turbine`]).
+    /// The NREL 5-MW wind turbine, on the floor.
     Turbine,
     /// A bridge deck: a sharp rectangle five times as long as it is deep, through the box's whole
     /// height, as the BARC benchmark's.
@@ -103,6 +114,31 @@ pub const CAARC_BREADTH: f64 = 45.0 / 180.0; // ALGORITHM CONSTANT: the CAARC bu
 /// A. Chiarini and M. Quadrio, arXiv:2105.00910, Table 1, give it: a `5:1` rectangle with sharp
 /// corners, its coefficients on its depth).
 pub const BARC_LENGTH: f64 = 5.0; // ALGORITHM CONSTANT: the BARC rectangle
+/// The NASA Common Research Model's span, `in`, the airliner's size (J. C. Vassberg, M. A. DeHaan,
+/// S. M. Rivers and R. A. Wahls, AIAA 2008-6919, Table 1, p. 4).
+pub const CRM_SPAN_IN: f64 = 2313.50; // ALGORITHM CONSTANT: the CRM
+/// Its wing's reference area, `in²` (Table 1).
+pub const CRM_REFERENCE_AREA_IN2: f64 = 594_720.0; // ALGORITHM CONSTANT: the CRM
+/// The NREL 5-MW rotor's diameter, `m`, the turbine's size (J. Jonkman, S. Butterfield, W. Musial
+/// and G. Scott, NREL/TP-500-38060, 2009, Table 1-1, p. 2).
+pub const NREL_ROTOR_M: f64 = 126.0; // ALGORITHM CONSTANT: the NREL 5-MW turbine
+/// The Saturn V's length, its escape rocket's tip to its engines' exits, over its first stages'
+/// diameter: `4356.1` in from the stations of MSFC's Air Load Manual (sheet 1.7011, reprinted in
+/// C. Barret, NASA TP-3615, 1996, Figure 44) over the `396` in they take as the reference diameter.
+const ROCKET_FINENESS: f64 = 4356.1 / 396.0; // ALGORITHM CONSTANT: the Saturn V
+/// The Saturn V's four outer engines' distance from its axis and an engine's exit's radius, `in`: R. A.
+/// Wasko, NASA TN D-3612, 1966, Figure 5, a `1/45` model: `8.09` in across the engines' circle, `3.11`
+/// in across an exit. The fifth is on the axis; the exits are the model's aft end.
+const F1_CIRCLE_IN: f64 = 0.5 * 8.09 * 45.0; // ALGORITHM CONSTANT: the Saturn V
+/// See [`F1_CIRCLE_IN`].
+const F1_EXIT_RADIUS_IN: f64 = 0.5 * 3.11 * 45.0; // ALGORITHM CONSTANT: the Saturn V
+/// The fastest the lattice is asked to blow, nodes a step: the most `lattice_speed` may be. Past it
+/// the scheme's compressibility error, which grows as the speed squared, is over `Ma² = 7 %`.
+const FASTEST_LATTICE_SPEED: f64 = 0.15; // ALGORITHM CONSTANT: the lattice's sound is at 0.58
+/// The length of Ahmed's body as its model has it, `m`, and its slant's angle there, degrees.
+const AHMED_MODEL: (f64, f64) = (1.044, 25.0); // ALGORITHM CONSTANT: the car's model
+/// The wing's model's thickness, in chords: a NACA `0012`.
+const WING_MODEL_THICKNESS: f64 = 0.12; // ALGORITHM CONSTANT: the wing's model
 /// How finely a model's distance is sampled, in nodes.
 const MODEL_SPACING: f64 = 0.5; // ALGORITHM CONSTANT: the model's field
 /// Where the floor is, `z` in nodes: its wall half a node below the first row (the solver's
@@ -168,18 +204,6 @@ impl GasShapeKind {
         )
     }
 
-    /// The composite body it is, if it is one.
-    pub fn body(self) -> Option<Body> {
-        match self {
-            Self::Rocket => Some(Body::Rocket),
-            Self::Airliner => Some(Body::Airliner),
-            Self::Sedan => Some(Body::Sedan),
-            Self::RaceCar => Some(Body::OpenWheeler),
-            Self::Turbine => Some(Body::Turbine),
-            _ => None,
-        }
-    }
-
     /// Whether it can be pitched nose up ([`GasSettings::pitch_deg`]).
     pub fn pitches(self) -> bool {
         matches!(self, Self::Rocket | Self::Airliner)
@@ -197,7 +221,8 @@ impl GasShapeKind {
             Self::Cylinder | Self::Sphere | Self::Block | Self::Wing | Self::Car => {
                 fit(GAS_BOX_SIZES, GAS_UPSTREAM_SIZES, GAS_CELLS_ACROSS)
             }
-            // 512 x 77 x 77 nodes: the body 10.7 nodes across.
+            // 512 x 77 x 77 nodes: the first stages 11.6 nodes across; the escape rocket, a node, is
+            // thickened to be seen (gas_mesh::THINNEST_HALF_NODES).
             Self::Rocket => fit([4.0, 0.6, 0.6], 1.2, 128.0),
             // 448 x 230 x 90: the fuselage 11.6 nodes across, the wing's tip 5.2 nodes long.
             Self::Airliner => fit([4.0, 2.05, 0.8], 1.1, 112.0),
@@ -206,7 +231,7 @@ impl GasShapeKind {
             // 384 x 128 x 128: the building 16 nodes across.
             Self::Building => fit([6.0, 2.0, 2.0], 2.0, 64.0),
             // 320 x 160 x 200: the blades' roots 2 nodes across; their outer parts are
-            // thickened to be seen (gas_bodies::THINNEST_HALF_NODES).
+            // thickened to be seen (gas_mesh::THINNEST_HALF_NODES).
             Self::Turbine => fit([4.0, 2.0, 2.5], 1.5, 80.0),
             // 480 x 160 x 48: the deck 16 nodes deep, a slab of it.
             Self::Bridge => fit([30.0, 10.0, 3.0], 8.0, 16.0),
@@ -228,7 +253,7 @@ impl GasShapeKind {
             Self::Block => "Block",
             Self::Wing => "Wing",
             Self::Car => "Car (Ahmed body)",
-            Self::Rocket => "Rocket",
+            Self::Rocket => "Rocket (Saturn V)",
             Self::Airliner => "Airliner (NASA CRM wing)",
             Self::Sedan => "Saloon car",
             Self::RaceCar => "Open-wheel racing car",
@@ -351,6 +376,8 @@ pub struct GasSettings {
     pub car_slant_deg: f64,
     /// The rocket's or the airliner's pitch, nose up, degrees: its angle of attack.
     pub pitch_deg: f64,
+    /// How fast the rocket's engines blow, in winds; `0` for off.
+    pub exhaust_winds: f64,
     /// The model's file, an `.stl` or an `.obj`, for the shape [`GasShapeKind::Model`].
     pub model_file: String,
     /// Which of the model's axes points into the wind, at the inlet: `x`, `-x`, `y`, `-y`, `z`
@@ -376,6 +403,8 @@ pub struct GasSettings {
     pub show_smoke: bool,
     /// Whether the flow lines are drawn.
     pub show_flow_lines: bool,
+    /// Whether the flow lines follow the flow averaged over time, rather than the gas as it is now.
+    pub average_flow_lines: bool,
     /// Whether the coloured slice is drawn.
     pub show_slice: bool,
     /// What the slice shows.
@@ -403,6 +432,7 @@ impl Default for GasSettings {
             wing_span_sizes: GAS_WING.2,
             car_slant_deg: GAS_CAR_SLANT_DEG,
             pitch_deg: 0.0,
+            exhaust_winds: GAS_EXHAUST_WINDS,
             model_file: String::new(),
             model_nose: "-x".to_string(),
             model_up: "z".to_string(),
@@ -415,6 +445,7 @@ impl Default for GasSettings {
             flow_lines: GAS_SMOKE.1,
             show_smoke: true,
             show_flow_lines: false,
+            average_flow_lines: true,
             show_slice: true,
             slice: SliceQuantity::Vorticity,
             slice_height: 0.5,
@@ -456,20 +487,132 @@ fn model_axis(name: &str) -> Option<[f64; 3]> {
     Some(v)
 }
 
+/// The folder the shapes' models are in: `assets/models`, by Bevy's rule for its root
+/// (`BEVY_ASSET_ROOT`, else the crate's own folder).
+pub fn models_dir() -> PathBuf {
+    let root = std::env::var_os("BEVY_ASSET_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    root.join("assets").join("models")
+}
+
+/// Three axes: a corner's new coordinates are its products with each.
+type Turn = [[f64; 3]; 3];
+
+/// `c` turned by `turn`.
+fn turned(turn: &Turn, c: [f64; 3]) -> [f64; 3] {
+    turn.map(|axis| axis[0] * c[0] + axis[1] * c[1] + axis[2] * c[2])
+}
+
+/// The car's model with its slant at `degrees`: the edge it starts at moved along the roof, and the
+/// back's top up or down (the back's corners in proportion), its length kept.
+fn slanted(c: [f64; 3], degrees: f64) -> [f64; 3] {
+    let (length, made_at) = AHMED_MODEL;
+    let slant = AHMED_SLANT * length;
+    let foot = AHMED_CLEARANCE * length;
+    let height = AHMED_HEIGHT * length;
+    let near = 1e-5 * length;
+    let back = |angle: f64| height - slant * angle.to_radians().sin();
+    if (c[0] - length).abs() < near {
+        [
+            c[0],
+            c[1],
+            foot + (c[2] - foot) * back(degrees) / back(made_at),
+        ]
+    } else if (c[0] - (length - slant * made_at.to_radians().cos())).abs() < near {
+        [length - slant * degrees.to_radians().cos(), c[1], c[2]]
+    } else {
+        c
+    }
+}
+
+/// A model as the settings turn it, before it is scaled and put in the box.
+struct Posed {
+    /// The model, as its file has it.
+    model: Arc<Model>,
+    /// How its axes turn into the lattice's.
+    turn: Turn,
+    /// The car's slant, degrees.
+    slant: Option<f64>,
+    /// How many of the file's units its size is.
+    per_size: f64,
+    /// Its bounds once posed, in the file's units.
+    bounds: ([f64; 3], [f64; 3]),
+}
+
+impl Posed {
+    /// Where a corner of the file goes.
+    fn place(&self, c: [f64; 3]) -> [f64; 3] {
+        let c = self.slant.map_or(c, |degrees| slanted(c, degrees));
+        turned(&self.turn, c)
+    }
+
+    /// Its length, width and height, in its sizes.
+    fn extent(&self) -> [f64; 3] {
+        let (low, high) = self.bounds;
+        std::array::from_fn(|a| (high[a] - low[a]) / self.per_size)
+    }
+
+    /// Where a corner of the file lies in the lattice, `nodes` to its size, its bounds' middle at
+    /// `centre`.
+    fn in_lattice(&self, c: [f64; 3], nodes: f64, centre: [f64; 3]) -> [f64; 3] {
+        let (low, high) = self.bounds;
+        let scale = nodes / self.per_size;
+        let c = self.place(c);
+        std::array::from_fn(|a| centre[a] + (c[a] - 0.5 * (low[a] + high[a])) * scale)
+    }
+
+    /// The model in the lattice, placed as [`Posed::in_lattice`] says.
+    fn placed(&self, nodes: f64, centre: [f64; 3]) -> Model {
+        self.model.moved(|c| self.in_lattice(c, nodes, centre))
+    }
+
+    /// The Saturn V's five engines in the lattice, blowing aft at `speed` nodes a step.
+    fn engines(&self, nodes: f64, centre: [f64; 3], speed: f64) -> Vec<Jet> {
+        let aft = self.model.bounds().1[0];
+        let r = F1_CIRCLE_IN;
+        [[0.0, 0.0], [r, 0.0], [0.0, r], [-r, 0.0], [0.0, -r]]
+            .into_iter()
+            .map(|[y, z]| Jet {
+                exit: self.in_lattice([aft, y, z], nodes, centre),
+                along: turned(&self.turn, [1.0, 0.0, 0.0]),
+                radius: F1_EXIT_RADIUS_IN * nodes / self.per_size,
+                speed,
+            })
+            .collect()
+    }
+}
+
 impl GasSettings {
     /// Whether the shape stands on the floor: the cars, the building, the turbine, and a model if
     /// it is told to.
     pub fn on_ground(&self) -> bool {
         match self.shape {
-            GasShapeKind::Car | GasShapeKind::Building => true,
+            GasShapeKind::Car
+            | GasShapeKind::Sedan
+            | GasShapeKind::RaceCar
+            | GasShapeKind::Building
+            | GasShapeKind::Turbine => true,
             GasShapeKind::Model => self.model_on_ground,
-            kind => kind.body().is_some_and(Body::on_ground),
+            _ => false,
         }
     }
 
-    /// The model's triangles turned into the lattice's frame (`x` downwind, `z` up) by
-    /// `model_nose` and `model_up`, in the file's units.
-    pub fn model_triangles(&self) -> Result<Vec<Triangle>, String> {
+    /// The shape's model: its own in [`models_dir`], or the user's file.
+    fn model(&self) -> Result<Arc<Model>, String> {
+        if self.shape != GasShapeKind::Model {
+            let file = models_dir().join(self.shape.key()).with_extension("obj");
+            return read_model(&file.to_string_lossy());
+        }
+        if self.model_file.trim().is_empty() {
+            return Err("`model_file` must name an .stl or .obj file for the model".to_string());
+        }
+        read_model(&self.model_file)
+    }
+
+    /// How the user's model's axes turn into the lattice's (`x` downwind, `z` up), by `model_nose`
+    /// and `model_up`.
+    fn model_turn(&self) -> Result<Turn, String> {
         let nose = model_axis(&self.model_nose).ok_or_else(|| {
             format!(
                 "`model_nose` must be x, -x, y, -y, z or -z, got \"{}\"",
@@ -488,10 +631,6 @@ impl GasSettings {
                 self.model_up, self.model_nose
             ));
         }
-        if self.model_file.trim().is_empty() {
-            return Err("`model_file` must name an .stl or .obj file for the model".to_string());
-        }
-        let triangles = read_model(&self.model_file)?;
         // The lattice's axes in the model's: downwind is away from the nose, up is up, and
         // across completes them.
         let ex = nose.map(|v| -v);
@@ -501,11 +640,95 @@ impl GasSettings {
             ez[2] * ex[0] - ez[0] * ex[2],
             ez[0] * ex[1] - ez[1] * ex[0],
         ];
-        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        Ok(triangles
-            .iter()
-            .map(|t| t.map(|c| [dot(c, ex), dot(c, ey), dot(c, ez)]))
-            .collect())
+        Ok([ex, ey, ez])
+    }
+
+    /// The shape's model turned, pitched and slanted by the settings.
+    fn posed(&self) -> Result<Posed, String> {
+        let turn = if self.shape == GasShapeKind::Model {
+            self.model_turn()?
+        } else if self.shape.pitches() {
+            // Nose up: what lies ahead (at smaller `x`) rises.
+            let (sin, cos) = self.pitch_deg.to_radians().sin_cos();
+            [[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]]
+        } else {
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+        };
+        let mut posed = Posed {
+            model: self.model()?,
+            turn,
+            slant: (self.shape == GasShapeKind::Car).then_some(self.car_slant_deg),
+            per_size: 1.0,
+            bounds: ([0.0; 3], [0.0; 3]),
+        };
+        posed.bounds = posed.model.bounds_moved(|c| posed.place(c));
+        posed.per_size = match self.shape {
+            GasShapeKind::Airliner => CRM_SPAN_IN,
+            GasShapeKind::Turbine => NREL_ROTOR_M,
+            GasShapeKind::Model => posed.bounds.1[0] - posed.bounds.0[0],
+            // Its length, before it is pitched.
+            _ => {
+                let (low, high) = posed.model.bounds();
+                high[0] - low[0]
+            }
+        };
+        if posed.per_size.is_nan() || posed.per_size <= 0.0 {
+            return Err("the model has no length along the wind".to_string());
+        }
+        Ok(posed)
+    }
+
+    /// The model of a shape that has a formula, moved onto the shape as the lattice has it.
+    fn drawn_on(&self, shape: &Shape3d, nz: usize, ny: usize) -> Result<Model, String> {
+        let model = self.model()?;
+        let n = self.cells_across;
+        Ok(match *shape {
+            Shape3d::Cylinder { axis, .. } => model.moved(|c| {
+                [
+                    axis[0] + c[0] * n,
+                    axis[1] + c[1] * n,
+                    FLOOR + (c[2] + 0.5) * nz as f64,
+                ]
+            }),
+            Shape3d::Block { centre, half, .. } if half[2].is_infinite() => model.moved(|c| {
+                [
+                    centre[0] + c[0] * n,
+                    centre[1] + c[1] * n,
+                    FLOOR + (c[2] + 0.5) * nz as f64,
+                ]
+            }),
+            Shape3d::Wing {
+                leading,
+                chord,
+                span,
+                camber,
+                camber_at,
+                thickness,
+                angle,
+            } => {
+                let span = span.min(ny as f64);
+                let (sin, cos) = angle.sin_cos();
+                model.moved(|[along, across, up]| {
+                    let up = naca_mean_line(camber, camber_at, along)
+                        + up * thickness / WING_MODEL_THICKNESS;
+                    [
+                        leading[0] + chord * (along * cos + up * sin),
+                        leading[1] + span * across,
+                        leading[2] + chord * (up * cos - along * sin),
+                    ]
+                })
+            }
+            // The sphere and the block about their middles, the building about its own.
+            _ => {
+                let (low, high) = shape.bounds();
+                let (from, to) = model.bounds();
+                model.moved(|c| {
+                    std::array::from_fn(|a| {
+                        0.5 * (low[a] + high[a]) + (c[a] - 0.5 * (from[a] + to[a])) * n
+                    })
+                })
+            }
+        })
     }
 
     /// The shape's length, width and height in its sizes: what the box must hold. The cylinder
@@ -515,33 +738,9 @@ impl GasSettings {
         Ok(match self.shape {
             GasShapeKind::Cylinder => [1.0, 1.0, 0.0],
             GasShapeKind::Sphere | GasShapeKind::Block | GasShapeKind::Wing => [1.0; 3],
-            GasShapeKind::Car => [1.0, AHMED_WIDTH, AHMED_HEIGHT + AHMED_CLEARANCE],
             GasShapeKind::Building => [CAARC_DEPTH, CAARC_BREADTH, 1.0],
             GasShapeKind::Bridge => [BARC_LENGTH, 1.0, 0.0],
-            GasShapeKind::Model => {
-                let (low, high) = triangle_bounds(&self.model_triangles()?);
-                let long = high[0] - low[0];
-                if long.is_nan() || long <= 0.0 {
-                    return Err("the model has no length along the wind".to_string());
-                }
-                std::array::from_fn(|a| (high[a] - low[a]) / long)
-            }
-            kind => {
-                let body = kind.body().expect("every other shape is a body");
-                let pitch = if kind.pitches() {
-                    self.pitch_deg.to_radians()
-                } else {
-                    0.0
-                };
-                let shape = Shape3d::Body {
-                    body,
-                    centre: [0.0; 3],
-                    size: 1.0,
-                    pitch,
-                };
-                let (low, high) = shape.bounds();
-                std::array::from_fn(|a| high[a] - low[a])
-            }
+            _ => self.posed()?.extent(),
         })
     }
 
@@ -573,7 +772,12 @@ impl GasSettings {
             ("wing_angle_deg", self.wing_angle_deg, (-30.0, 30.0)),
             ("wing_span_sizes", self.wing_span_sizes, (0.1, 1000.0)),
             ("car_slant_deg", self.car_slant_deg, (0.0, 40.0)),
-            ("lattice_speed", self.lattice_speed, (0.005, 0.15)),
+            (
+                "lattice_speed",
+                self.lattice_speed,
+                (0.005, FASTEST_LATTICE_SPEED),
+            ),
+            ("exhaust_winds", self.exhaust_winds, (0.0, 30.0)),
             ("smagorinsky", self.smagorinsky, (0.0, 0.2)),
             (
                 "sponge_sizes",
@@ -595,6 +799,18 @@ impl GasSettings {
             return Err(format!(
                 "`pitch_deg` must be from -30 to 30, got {}",
                 self.pitch_deg
+            ));
+        }
+        // A whisker over, for three winds of 0.05.
+        if self.shape == GasShapeKind::Rocket
+            && self.exhaust_winds * self.lattice_speed > FASTEST_LATTICE_SPEED + 1e-9
+        {
+            return Err(format!(
+                "`exhaust_winds` times `lattice_speed` must be at most {FASTEST_LATTICE_SPEED}: with \
+                 `lattice_speed` {}, at most {:.2} winds, got {}",
+                self.lattice_speed,
+                FASTEST_LATTICE_SPEED / self.lattice_speed,
+                self.exhaust_winds
             ));
         }
         // Twice the shape's width and height, room to pass it; half a size of gas before and
@@ -729,8 +945,8 @@ pub struct GasRun {
     pub lattice_speed: f64,
     /// The shape's size in nodes.
     pub size_nodes: f64,
-    /// The area its forces are measured against, in nodes²: its frontal area, or a wing's
-    /// planform.
+    /// The area its forces are measured against, in nodes²: its frontal area, a wing's planform (the
+    /// airliner's too), the rocket's body's cross-section or the turbine's rotor's disc.
     pub reference_area_nodes: f64,
     /// The axis its lift is along ([`GasShapeKind::lift_axis`]).
     pub lift_axis: usize,
@@ -740,6 +956,8 @@ pub struct GasRun {
     pub mach: f64,
     /// Where the shape's middle is, in nodes: where the wake is nudged.
     pub centre: [f64; 3],
+    /// The shape's model, in nodes, to draw.
+    pub drawn: Arc<Model>,
 }
 
 impl GasRun {
@@ -815,29 +1033,16 @@ impl GasSettings {
     }
 }
 
-/// The box the triangles lie in, `(lowest, highest)`.
-fn triangle_bounds(triangles: &[Triangle]) -> ([f64; 3], [f64; 3]) {
-    let mut low = [f64::INFINITY; 3];
-    let mut high = [f64::NEG_INFINITY; 3];
-    for corner in triangles.iter().flatten() {
-        for a in 0..3 {
-            low[a] = low[a].min(corner[a]);
-            high[a] = high[a].max(corner[a]);
-        }
-    }
-    (low, high)
-}
-
 /// The run `settings` describe. Call [`GasSettings::check`] first: this assumes they pass.
 ///
 /// # Panics
 ///
-/// If a model's file can no longer be read: [`try_build_gas`] says so instead.
+/// If the shape's model cannot be read: [`try_build_gas`] says so instead.
 pub fn build_gas(settings: &GasSettings) -> GasRun {
     try_build_gas(settings).expect("the settings were checked")
 }
 
-/// The run `settings` describe, or why a model's file could not be read.
+/// The run `settings` describe, or why the shape's model could not be read.
 pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
     let air = Air::at(settings.temperature_k(), settings.pressure_pa);
     let n = settings.cells_across;
@@ -860,6 +1065,8 @@ pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
         Banks::Periodic
     };
     let mut lids = side;
+    let mut modelled = None;
+    let mut jets = Vec::new();
     let (shape, area, centre) = match settings.shape {
         GasShapeKind::Cylinder => (
             Shape3d::Cylinder {
@@ -906,19 +1113,6 @@ pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
                 [x0, y0, z0],
             )
         }
-        GasShapeKind::Car => {
-            lids = Banks::Walls;
-            let floor = FLOOR;
-            (
-                Shape3d::Ahmed {
-                    nose: [x0 - n / 2.0, y0, floor + AHMED_CLEARANCE * n],
-                    length: n,
-                    slant: settings.car_slant_deg.to_radians(),
-                },
-                AHMED_WIDTH * AHMED_HEIGHT * n * n,
-                [x0, y0, floor + (AHMED_CLEARANCE + 0.5 * AHMED_HEIGHT) * n],
-            )
-        }
         GasShapeKind::Building => {
             lids = Banks::Walls;
             let centre = [x0, y0, FLOOR + 0.5 * n];
@@ -941,62 +1135,40 @@ pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
             n * nz as f64,
             [x0, y0, z0],
         ),
-        GasShapeKind::Model => {
-            let triangles = settings.model_triangles()?;
-            let (low, high) = triangle_bounds(&triangles);
-            let scale = n / (high[0] - low[0]);
-            let on_ground = settings.on_ground();
-            if on_ground {
-                lids = Banks::Walls;
-            }
+        kind => {
+            let posed = settings.posed()?;
             // Its bounds' middle at the shape's place; on the floor, its foot on it.
-            let middle: [f64; 3] = std::array::from_fn(|a| 0.5 * (low[a] + high[a]));
-            let centre = [
-                x0,
-                y0,
-                if on_ground {
-                    FLOOR + 0.5 * (high[2] - low[2]) * scale
-                } else {
-                    z0
-                },
-            ];
-            let placed: Vec<Triangle> = triangles
-                .iter()
-                .map(|t| t.map(|c| std::array::from_fn(|a| centre[a] + (c[a] - middle[a]) * scale)))
-                .collect();
-            let field = MeshField::new(&placed, MODEL_SPACING);
-            let area = field.frontal_area();
+            let mut centre = [x0, y0, z0];
+            if settings.on_ground() {
+                lids = Banks::Walls;
+                centre[2] = FLOOR + 0.5 * posed.extent()[2] * n;
+            }
+            let placed = posed.placed(n, centre);
+            if kind == GasShapeKind::Rocket && settings.exhaust_winds > 0.0 {
+                jets = posed.engines(n, centre, settings.exhaust_winds * speed);
+            }
+            let field = MeshField::new(
+                &placed.placed_triangles(),
+                MODEL_SPACING,
+                THINNEST_HALF_NODES,
+            );
+            let area = match kind {
+                GasShapeKind::Car => AHMED_WIDTH * AHMED_HEIGHT * n * n,
+                // Its first stages' cross-section.
+                GasShapeKind::Rocket => std::f64::consts::PI / 4.0 * (n / ROCKET_FINENESS).powi(2),
+                // Its wing's.
+                GasShapeKind::Airliner => CRM_REFERENCE_AREA_IN2 * (n / CRM_SPAN_IN).powi(2),
+                // Its rotor's disc.
+                GasShapeKind::Turbine => std::f64::consts::PI / 4.0 * n * n,
+                _ => placed.frontal_area(),
+            };
+            modelled = Some(placed);
             (Shape3d::Mesh(Arc::new(field)), area, centre)
         }
-        kind => {
-            let body = kind.body().expect("every other shape is a body");
-            let pitch = if kind.pitches() {
-                settings.pitch_deg.to_radians()
-            } else {
-                0.0
-            };
-            let centre = if body.on_ground() {
-                lids = Banks::Walls;
-                let (low, high) = body.bounds();
-                [
-                    x0,
-                    y0,
-                    FLOOR + 0.5 * (high[2] - low[2]) / body.per_size() * n,
-                ]
-            } else {
-                [x0, y0, z0]
-            };
-            (
-                Shape3d::Body {
-                    body,
-                    centre,
-                    size: n,
-                    pitch,
-                },
-                body.reference_area() * n * n,
-                centre,
-            )
-        }
+    };
+    let drawn = match modelled {
+        Some(placed) => placed,
+        None => settings.drawn_on(&shape, nz, ny)?,
     };
     let setup = GasSetup3d {
         nx,
@@ -1012,6 +1184,7 @@ pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
         banks: side,
         lids,
         shape: Some(shape),
+        jets,
     };
     Ok(GasRun {
         setup,
@@ -1025,6 +1198,7 @@ pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
         reynolds,
         mach: settings.wind_m_s / air.sound_speed_m_s,
         centre,
+        drawn: Arc::new(drawn),
     })
 }
 

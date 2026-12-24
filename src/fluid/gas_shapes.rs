@@ -5,8 +5,7 @@
 //! where a link from a gas node into it meets its surface ([`Shape3d::crossing`]), the `q` of
 //! Bouzidi's rule. A sphere and a cylinder answer the second exactly, as the root of a quadratic.
 //! Any other shape answers it from its distance alone, by bisection along the link
-//! ([`CROSSING_SAMPLES`], [`CROSSING_HALVINGS`]), so a new shape is only its distance function. The
-//! renderer draws every shape from the same function (`render::gas`).
+//! ([`CROSSING_SAMPLES`], [`CROSSING_HALVINGS`]), so a new shape is only its distance function.
 //!
 //! # The shapes and their sources
 //!
@@ -23,24 +22,15 @@
 //!   (`x_u = x − y_t sin θ`); here it is laid off straight up and down, which moves the surface by
 //!   `y_t (1 − cos θ)`, under `0.2 %` of the chord for a camber of `6 %` and none for a symmetric
 //!   section. Its distance is exact only in sign: what the solver and the mesh need.
-//! - **Car-like body**: Ahmed's (S. R. Ahmed, G. Ramm and G. Faltin, "Some salient features of the
-//!   time-averaged ground vehicle wake", SAE Technical Paper 840300, 1984), with the proportions
-//!   ERCOFTAC's QNET-CFD wiki gives (case AC1-05, "Description" and "Test Data" pages, read
-//!   2026-12-22): `1.044 m` long, `0.389 m` wide, `0.288 m` high, `50 mm` above the ground, a
-//!   slant `222 mm` long at the back, the front's curvature centred `100 mm` in from the front and
-//!   from the upper, lower and side faces, sharp edges at the back. Here the front's edges are
-//!   quarter-circles of `100 mm` (the wiki's exact forebody, `Ahmed_Front_Geo.dat`, is not used),
-//!   and the body has no stilts (the wiki's are `30 mm` across).
-//! - **Composite bodies** ([`Body`]): a rocket, an airliner, a saloon, an open-wheel racing car and
-//!   a wind turbine, each built of simple solids in its own units ([`super::gas_bodies`], where
-//!   their sources are), scaled, pitched and placed by [`Shape3d::Body`].
 //! - **A model** read from an STL or OBJ file, its distance sampled on a grid ([`MeshField`],
-//!   [`super::gas_mesh`]).
+//!   [`super::gas_mesh`]). The cars, the rocket, the airliner and the turbine are models, made in
+//!   Blender (`tools/blender/gas_shapes.py`, where their sources are).
+//!
+//! The shapes with formulas here are drawn from Blender models too; a test holds each model to its
+//! formula.
 
 use std::sync::Arc;
 
-pub use super::gas_bodies::Body;
-use super::gas_bodies::THINNEST_HALF_NODES;
 pub use super::gas_mesh::MeshField;
 
 /// How many points along a link the bisection first samples, to find the first one inside a thin
@@ -49,12 +39,13 @@ pub const CROSSING_SAMPLES: usize = 16; // ALGORITHM CONSTANT: root bracketing
 /// How many times it then halves the bracket: `2⁻⁴⁰` of a sample, far below `f64`'s use here.
 pub const CROSSING_HALVINGS: usize = 40; // ALGORITHM CONSTANT: root finding
 
-/// Ahmed's body's width over its length (ERCOFTAC AC1-05: `0.389 m` over `1.044 m`).
+/// Ahmed's body's width over its length (S. R. Ahmed, G. Ramm and G. Faltin, "Some salient features
+/// of the time-averaged ground vehicle wake", SAE Technical Paper 840300, 1984, with the sizes
+/// ERCOFTAC's QNET-CFD wiki gives, case AC1-05, "Description", read 2026-12-22: `0.389 m` over
+/// `1.044 m`).
 pub const AHMED_WIDTH: f64 = 0.389 / 1.044; // ALGORITHM CONSTANT: Ahmed's body
 /// Its height over its length (`0.288 m`).
 pub const AHMED_HEIGHT: f64 = 0.288 / 1.044; // ALGORITHM CONSTANT: Ahmed's body
-/// The radius of its front's edges over its length (`100 mm`).
-pub const AHMED_FRONT_RADIUS: f64 = 0.100 / 1.044; // ALGORITHM CONSTANT: Ahmed's body
 /// Its slant's length over its length (`222 mm`).
 pub const AHMED_SLANT: f64 = 0.222 / 1.044; // ALGORITHM CONSTANT: Ahmed's body
 /// How far it stands above the ground over its length (`50 mm`).
@@ -104,28 +95,6 @@ pub enum Shape3d {
         /// Its angle of attack, in radians, nose up; it turns about the leading edge.
         angle: f64,
     },
-    /// Ahmed's car-like body, its nose to the wind, standing on the ground (see the module docs).
-    Ahmed {
-        /// The middle of its nose's foot, in nodes: the front of the body, across its middle, on
-        /// its underside.
-        nose: [f64; 3],
-        /// Its length, in nodes; every other size follows from it.
-        length: f64,
-        /// The slant's angle down from the roof, in radians (Ahmed's studies: `0°` to `40°`).
-        slant: f64,
-    },
-    /// A composite body ([`Body`]), its own frame scaled by `size`, turned nose up by `pitch` about
-    /// the middle of its bounds, and that middle put at `centre`.
-    Body {
-        /// Which body.
-        body: Body,
-        /// Where the middle of its bounds is, in nodes.
-        centre: [f64; 3],
-        /// Nodes to its size ([`Body::per_size`] of its own units).
-        size: f64,
-        /// How far it is turned nose up about `y`, in radians.
-        pitch: f64,
-    },
     /// A model read from a file, its distance sampled on a grid ([`MeshField`]), already in nodes.
     Mesh(Arc<MeshField>),
 }
@@ -133,12 +102,6 @@ pub enum Shape3d {
 /// The length of a vector.
 fn norm(v: [f64; 3]) -> f64 {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
-}
-
-/// The distance in two dimensions from a rectangle whose corners are rounded by `r`, the point's
-/// offsets past its straight sides being `a` and `b`: Quilez's `sdRoundBox`, in a plane.
-fn rounded(a: f64, b: f64, r: f64) -> f64 {
-    a.max(0.0).hypot(b.max(0.0)) + a.max(b).min(0.0) - r
 }
 
 /// A NACA four-digit section's half-thickness at `x` along the chord, both in chords (NACA Report
@@ -167,22 +130,9 @@ pub fn naca_mean_line(camber: f64, camber_at: f64, x: f64) -> f64 {
 impl Shape3d {
     /// The signed distance from `point` to the surface, in nodes: negative inside. Exact for the
     /// sphere, the cylinder and the block; exact in sign, and near the surface close to the
-    /// distance, for the wing and the car.
+    /// distance, for the wing and a model.
     pub fn distance(&self, point: [f64; 3]) -> f64 {
         match *self {
-            Shape3d::Body {
-                body,
-                centre,
-                size,
-                pitch,
-            } => {
-                let per = body.per_size() / size;
-                size / body.per_size()
-                    * body.distance(
-                        body_point(body, centre, size, pitch, point),
-                        THINNEST_HALF_NODES * per,
-                    )
-            }
             Shape3d::Mesh(ref field) => field.distance(point),
             Shape3d::Sphere { centre, radius } => {
                 norm(std::array::from_fn(|a| point[a] - centre[a])) - radius
@@ -220,29 +170,6 @@ impl Shape3d {
                     .max(-along)
                     .max(along - chord)
                     .max((point[1] - leading[1]).abs() - 0.5 * span)
-            }
-            Shape3d::Ahmed {
-                nose,
-                length,
-                slant,
-            } => {
-                let width = AHMED_WIDTH * length;
-                let height = AHMED_HEIGHT * length;
-                let r = AHMED_FRONT_RADIUS * length;
-                let x = point[0] - nose[0];
-                let y = (point[1] - nose[1]).abs();
-                let z = point[2] - nose[2];
-                // The front's edges: rounded in (x, z) against the roof and the floor, and in
-                // (x, y) against the sides; square where they meet.
-                let front = r - x;
-                let roof_and_floor =
-                    rounded(front, (z - 0.5 * height).abs() - (0.5 * height - r), r);
-                let sides = rounded(front, y - (0.5 * width - r), r);
-                // The back, and the slant down to it from the roof.
-                let (sin, cos) = slant.sin_cos();
-                let slant_from = length - AHMED_SLANT * length * cos;
-                let slanted = (x - slant_from) * sin + (z - height) * cos;
-                roof_and_floor.max(sides).max(x - length).max(slanted)
             }
         }
     }
@@ -335,61 +262,9 @@ impl Shape3d {
                     ],
                 )
             }
-            Shape3d::Body {
-                body,
-                centre,
-                size,
-                pitch,
-            } => body_bounds(body, centre, size, pitch),
             Shape3d::Mesh(ref field) => field.bounds(),
-            Shape3d::Ahmed { nose, length, .. } => (
-                [nose[0], nose[1] - 0.5 * AHMED_WIDTH * length, nose[2]],
-                [
-                    nose[0] + length,
-                    nose[1] + 0.5 * AHMED_WIDTH * length,
-                    nose[2] + AHMED_HEIGHT * length,
-                ],
-            ),
         }
     }
-}
-
-/// Where `point` (in nodes) lies in `body`'s own frame: the middle of its bounds at `centre`,
-/// scaled by `size`, turned nose up by `pitch` (as a wing's angle of attack, [`Shape3d::Wing`]).
-fn body_point(body: Body, centre: [f64; 3], size: f64, pitch: f64, point: [f64; 3]) -> [f64; 3] {
-    let (low, high) = body.bounds();
-    let scale = body.per_size() / size;
-    let d: [f64; 3] = std::array::from_fn(|a| (point[a] - centre[a]) * scale);
-    let (sin, cos) = pitch.sin_cos();
-    let turned = [d[0] * cos - d[2] * sin, d[1], d[0] * sin + d[2] * cos];
-    std::array::from_fn(|a| 0.5 * (low[a] + high[a]) + turned[a])
-}
-
-/// The box, in nodes, that `body` placed as [`Shape3d::Body`] lies inside: its own bounds' corners
-/// turned and scaled.
-fn body_bounds(body: Body, centre: [f64; 3], size: f64, pitch: f64) -> ([f64; 3], [f64; 3]) {
-    let (low, high) = body.bounds();
-    let scale = size / body.per_size();
-    let (sin, cos) = pitch.sin_cos();
-    let mut lowest = [f64::INFINITY; 3];
-    let mut highest = [f64::NEG_INFINITY; 3];
-    for corner in 0..8 {
-        let c: [f64; 3] = std::array::from_fn(|a| {
-            let v = if corner >> a & 1 == 0 {
-                low[a]
-            } else {
-                high[a]
-            };
-            v - 0.5 * (low[a] + high[a])
-        });
-        // The inverse of `body_point`'s turn.
-        let world = [c[0] * cos + c[2] * sin, c[1], -c[0] * sin + c[2] * cos];
-        for a in 0..3 {
-            lowest[a] = lowest[a].min(centre[a] + world[a] * scale);
-            highest[a] = highest[a].max(centre[a] + world[a] * scale);
-        }
-    }
-    (lowest, highest)
 }
 
 /// `|m + t d|² = R²`, `m` the offset from the centre (or the axis): `a t² + 2 b t + c = 0`, its

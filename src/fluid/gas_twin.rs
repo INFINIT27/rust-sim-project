@@ -64,10 +64,6 @@ pub struct GasParams {
     pub smagorinsky: f32,
     /// The density held at an open outlet.
     pub outflow_density: f32,
-    /// The part of the force that does not change, `Σ 2w c` over the links (the rest pressure on
-    /// the shape: zero for a shape the gas surrounds), summed once in `f64` and added to each
-    /// step's sum, so that the links' own sums hold only small quantities.
-    pub rest_force: [f32; 3],
 }
 
 impl GasParams {
@@ -88,6 +84,10 @@ pub struct GasLink {
     pub next: u32,
     /// Two steps away, or [`NO_NODE`].
     pub after: u32,
+    /// What a jet's face adds to the population that comes back; `0` on the shape.
+    pub blow: f32,
+    /// `1` if its force counts as the shape's, `0` on a jet's face and lip.
+    pub felt: f32,
 }
 
 /// The three-dimensional gas in `f32`, laid out as the GPU holds it.
@@ -132,17 +132,6 @@ fn banks_kind(banks: Banks) -> u32 {
     }
 }
 
-/// `Σ 2w_ī c_ī` over the layout's links, in `f64`: [`GasParams::rest_force`].
-pub fn rest_force(layout: &GasLayout) -> [f32; 3] {
-    let mut sum = [0.0f64; 3];
-    for link in &layout.links {
-        for (a, c) in VELOCITY[link.toward].into_iter().enumerate() {
-            sum[a] += 2.0 * WEIGHT[link.toward] * f64::from(c);
-        }
-    }
-    sum.map(|v| v as f32)
-}
-
 impl GasTwin {
     /// The gas `layout` describes, at rest at density `1`.
     pub fn new(layout: &GasLayout) -> Self {
@@ -170,6 +159,8 @@ impl GasTwin {
                 q: link.q as f32,
                 next: link.next.map_or(NO_NODE, |k| k as u32),
                 after: link.after.map_or(NO_NODE, |k| k as u32),
+                blow: link.blow as f32,
+                felt: f32::from(u8::from(link.felt)),
             })
             .collect();
         // A buffer may not be empty: a grid without a shape has one link no node points at.
@@ -179,6 +170,8 @@ impl GasTwin {
                 q: 0.5,
                 next: NO_NODE,
                 after: NO_NODE,
+                blow: 0.0,
+                felt: 0.0,
             });
         }
         let mut twin = Self {
@@ -189,7 +182,6 @@ impl GasTwin {
                 lids: banks_kind(layout.lids),
                 smagorinsky: layout.smagorinsky as f32,
                 outflow_density,
-                rest_force: rest_force(layout),
             },
             f: vec![0.0; DIRECTIONS * n],
             solid: layout.solid.iter().map(|&s| u32::from(s)).collect(),
@@ -264,13 +256,7 @@ impl GasTwin {
             }
         }
         self.f = next;
-        let rest = self.params.rest_force;
-        self.force = [
-            total[0] + rest[0],
-            total[1] + rest[1],
-            total[2] + rest[2],
-            0.0,
-        ];
+        self.force = [total[0], total[1], total[2], 0.0];
         self.steps += 1;
     }
 
@@ -418,8 +404,8 @@ pub fn update_node(lattice: &Lattice<'_>, k: usize) -> ([f32; DIRECTIONS], [f32;
 /// Bouzidi's rule on node `k`'s links, on shifted populations, and their force. Both of Bouzidi's
 /// interpolations have weights that sum to one, and a link and its reverse share a weight, so the
 /// rule is the same on `f − w` as on `f` (our algebra). The momentum exchange
-/// `c_ī (f*_ī + f_i)` is `c_ī (f*_ī − w + f_i − w) + 2w c_ī`; the last part is the same every step
-/// and is [`GasParams::rest_force`].
+/// `c_ī (f*_ī + f_i)` is `c_ī (f*_ī − w + f_i − w) + 2w c_ī`; the last part is the
+/// gas's pressure at rest, which the force leaves out (as [`GasFlow3d::force`](super::lattice_boltzmann_3d::GasFlow3d::force) says).
 fn bounce_off_shape(lattice: &Lattice<'_>, k: usize, f: &mut [f32; DIRECTIONS]) -> [f32; 3] {
     let n = lattice.params.count();
     let at = |node: u32, i: usize| lattice.f[i * n + node as usize];
@@ -439,8 +425,9 @@ fn bounce_off_shape(lattice: &Lattice<'_>, k: usize, f: &mut [f32; DIRECTIONS]) 
         } else {
             reached
         };
-        f[back] = returned;
-        let exchanged = reached + returned;
+        f[back] = returned + link.blow;
+        // Not on a jet's face or lip: its thrust is not the shape's drag.
+        let exchanged = link.felt * (reached + returned);
         for (a, c) in VELOCITY[into].into_iter().enumerate() {
             force[a] += c as f32 * exchanged;
         }

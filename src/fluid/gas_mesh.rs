@@ -1,6 +1,9 @@
-//! A shape from a model file: an STL (binary or ASCII) or a Wavefront OBJ, read into triangles
-//! ([`read_model`]) and turned into a grid of signed distances ([`MeshField`]) that the solver and
-//! the renderer query as they do any other shape's.
+//! A shape from a model file: an STL (binary or ASCII) or a Wavefront OBJ, read into a [`Model`]
+//! ([`read_model`]) and turned into a grid of signed distances ([`MeshField`]) that the solver
+//! queries as it does any other shape's. The renderer draws the model itself.
+//!
+//! The experiment's own shapes come this way too: they are modelled in Blender
+//! (`tools/blender/gas_shapes.py`) and shipped as OBJ files in `assets/models/`.
 //!
 //! # The formats
 //!
@@ -12,18 +15,33 @@
 //!   The normals are not used.
 //! - **OBJ**: `v x y z` lines are corners, `f a b c …` lines faces, each index counted from `1`
 //!   (or back from the last corner when negative), optionally `a/t/n`; a face of more than three
-//!   corners is split into a fan. Other lines are skipped.
+//!   corners is split into a fan. `usemtl` names the material of the faces after it, and `mtllib`
+//!   the file beside it that describes them. Other lines are skipped.
+//! - **MTL**: of each `newmtl`, its colour `Kd` (read as linear RGB, as Blender's exporter writes
+//!   it), and its roughness `Pr` and metalness `Pm` (the widespread PBR extension). A file that
+//!   cannot be read leaves the materials plain.
 //!
 //! # The distance
 //!
 //! On a grid of spacing `h` round the triangles: the unsigned distance to the nearest triangle
 //! (Ericson's closest point on a triangle, *Real-Time Collision Detection*, 2005, § 5.1.5), found
 //! for each triangle only within [`BAND_SPACINGS`] of it and held at that band beyond; the sign by
-//! casting rays along the grid's rows in all three directions and counting the triangles each
-//! crosses before a node (odd: inside), the node inside if two of the three say so, which forgives
-//! a small hole in a mesh that is not closed. Between nodes the distance is interpolated
-//! trilinearly. It is exact in sign at the nodes, and near the surface within about `h` of the
-//! distance; what the solver's bisection and the renderer's surface need.
+//! casting rays along the grid's rows in all three directions, the node inside if two of the three
+//! say so. Between nodes the distance is interpolated trilinearly. It is exact in sign at the
+//! nodes, and near the surface within about `h` of the distance; what the solver's bisection needs.
+//!
+//! What a ray says depends on the model. If it is **closed**, every edge walked once each way
+//! ([`is_closed`]), it counts its shells' windings: one more on the way into a shell, one fewer on
+//! the way out, and a node is inside while any are left. So a model may be built of closed parts
+//! that overlap (a wheel in its arch, a wing in its fuselage) with no need to join them. If it is
+//! not closed, its windings cannot be trusted, and the ray counts the triangles it crossed instead
+//! (odd: inside); with the vote of three, that forgives a small hole.
+//!
+//! # Thin parts
+//!
+//! A part thinner than a node can fall between nodes and vanish. So where a triangle's own part is
+//! thinner than `2 ×` [`THINNEST_HALF_NODES`] (measured along its inward normal to the first face
+//! that way out), the solid is grown about it by what is missing. The model as drawn is not.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -58,19 +76,198 @@ pub const BAND_SPACINGS: f64 = 3.0; // ALGORITHM CONSTANT: enough for bisection 
 /// time to build it; smaller coarsens a large model's surface.
 pub const MESH_FIELD_NODES: usize = 8_000_000; // ALGORITHM CONSTANT: 32 MB of f32
 
-/// The triangles of the STL or OBJ file at `path`, by its extension (`.stl` or `.obj`, either
-/// case). Read once and kept while the file is unchanged, so checking settings is cheap.
-pub fn read_model(path: &str) -> Result<Arc<Vec<Triangle>>, String> {
-    type Cache = Mutex<HashMap<PathBuf, (Option<SystemTime>, u64, Arc<Vec<Triangle>>)>>;
+/// How thin a model's part may be either side of its middle, in nodes; thinner parts are grown to it
+/// for the gas.
+///
+/// **Why this value.** A slab `1.2` nodes thick always holds a plane of nodes across it when it
+/// lies along the grid, so the lattice sees it as solid; one under a node thick can fall between
+/// nodes and vanish (the turbine's outer blades, about `0.3` nodes thick at its fit, and the airliner's
+/// wing tip would).
+///
+/// **Used by.** [`crate::projects::fluids::gas::try_build_gas`], which gives it to
+/// [`MeshField::new`].
+///
+/// **If you change it.** Smaller lets thin parts break up into holes; larger fattens them past their
+/// true thickness wherever they are thin, changing their drag.
+pub const THINNEST_HALF_NODES: f64 = 0.6; // ALGORITHM CONSTANT: a part the lattice can see
+/// How many samples a model's frontal area is measured with, along its longer side.
+const FRONTAL_SAMPLES: f64 = 800.0; // ALGORITHM CONSTANT: area to well under 1 %
+
+/// What a model's faces are made of, for drawing them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelMaterial {
+    /// Its name in the file.
+    pub name: String,
+    /// Its colour, linear RGB.
+    pub colour: [f32; 3],
+    /// How rough it is, `0` a mirror to `1` matt.
+    pub roughness: f32,
+    /// How metallic, `0` to `1`.
+    pub metallic: f32,
+}
+
+impl ModelMaterial {
+    /// A plain grey material of this name: what a file that says no more gets.
+    pub fn plain(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            colour: [0.48, 0.48, 0.52],
+            roughness: 0.55,
+            metallic: 0.1,
+        }
+    }
+}
+
+/// A model: its corners, its triangles, wound anticlockwise seen from outside, and what each is
+/// made of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Model {
+    /// Its corners.
+    pub corners: Vec<[f64; 3]>,
+    /// Its triangles, three corners each.
+    pub triangles: Vec<[u32; 3]>,
+    /// Each triangle's material, an index into `materials`.
+    pub material_of: Vec<u16>,
+    /// Its materials.
+    pub materials: Vec<ModelMaterial>,
+}
+
+impl Model {
+    /// The model of loose triangles (an STL's), corners in the same place made one.
+    pub fn from_triangles(triangles: &[Triangle]) -> Self {
+        let mut index = HashMap::new();
+        let mut corners = Vec::new();
+        let triangles: Vec<[u32; 3]> = triangles
+            .iter()
+            .map(|t| {
+                t.map(|c| {
+                    *index.entry(corner_key(c)).or_insert_with(|| {
+                        corners.push(c);
+                        corners.len() as u32 - 1
+                    })
+                })
+            })
+            .collect();
+        Self {
+            corners,
+            material_of: vec![0; triangles.len()],
+            triangles,
+            materials: vec![ModelMaterial::plain("plain")],
+        }
+    }
+
+    /// Its triangles by their corners' places.
+    pub fn placed_triangles(&self) -> Vec<Triangle> {
+        self.triangles
+            .iter()
+            .map(|t| t.map(|c| self.corners[c as usize]))
+            .collect()
+    }
+
+    /// The model with every corner moved by `place`, which must not mirror it.
+    pub fn moved(&self, place: impl Fn([f64; 3]) -> [f64; 3]) -> Self {
+        Self {
+            corners: self.corners.iter().map(|&c| place(c)).collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The box it fills, `(lowest, highest)`, once each corner is moved by `place`.
+    pub fn bounds_moved(&self, place: impl Fn([f64; 3]) -> [f64; 3]) -> ([f64; 3], [f64; 3]) {
+        let mut low = [f64::INFINITY; 3];
+        let mut high = [f64::NEG_INFINITY; 3];
+        for &c in &self.corners {
+            let p = place(c);
+            for a in 0..3 {
+                low[a] = low[a].min(p[a]);
+                high[a] = high[a].max(p[a]);
+            }
+        }
+        (low, high)
+    }
+
+    /// The box it fills, `(lowest, highest)`.
+    pub fn bounds(&self) -> ([f64; 3], [f64; 3]) {
+        self.bounds_moved(|c| c)
+    }
+
+    /// The area of its shadow along `x`: its frontal area, in its own units squared.
+    pub fn frontal_area(&self) -> f64 {
+        let (low, high) = self.bounds();
+        let h = (high[1] - low[1]).max(high[2] - low[2]) / FRONTAL_SAMPLES;
+        if h.is_nan() || h <= 0.0 {
+            return 0.0;
+        }
+        let across = ((high[1] - low[1]) / h).ceil() as usize + 1;
+        let up = ((high[2] - low[2]) / h).ceil() as usize + 1;
+        let mut shaded = vec![false; across * up];
+        for t in &self.triangles {
+            let p = t.map(|c| {
+                let c = self.corners[c as usize];
+                [(c[1] - low[1]) / h, (c[2] - low[2]) / h]
+            });
+            let twice = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1])
+                - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+            if twice == 0.0 {
+                continue;
+            }
+            let span = |a: usize, most: usize| {
+                let lo = p.iter().map(|c| c[a]).fold(f64::INFINITY, f64::min);
+                let hi = p.iter().map(|c| c[a]).fold(f64::NEG_INFINITY, f64::max);
+                (lo - 0.5).ceil().max(0.0) as usize..((hi + 0.5).floor() as usize).min(most)
+            };
+            for k in span(1, up) {
+                for j in span(0, across) {
+                    let q = [j as f64 + 0.5, k as f64 + 0.5];
+                    if (0..3).all(|e| {
+                        let (a, b) = (p[e], p[(e + 1) % 3]);
+                        ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) * twice
+                            >= 0.0
+                    }) {
+                        shaded[k * across + j] = true;
+                    }
+                }
+            }
+        }
+        shaded.iter().filter(|&&s| s).count() as f64 * h * h
+    }
+}
+
+/// A corner's place as a key: the same for the same place, `-0` counted as `0`.
+fn corner_key(c: [f64; 3]) -> [u64; 3] {
+    c.map(|v| (v + 0.0).to_bits())
+}
+
+/// Whether the triangles close up: every edge walked as often one way as the other, so they bound
+/// solids and their windings say which side is in.
+pub fn is_closed(triangles: &[Triangle]) -> bool {
+    let mut walked: HashMap<([u64; 3], [u64; 3]), i32> = HashMap::new();
+    for t in triangles {
+        let k = t.map(corner_key);
+        for (a, b) in [(k[0], k[1]), (k[1], k[2]), (k[2], k[0])] {
+            if a < b {
+                *walked.entry((a, b)).or_insert(0) += 1;
+            } else {
+                *walked.entry((b, a)).or_insert(0) -= 1;
+            }
+        }
+    }
+    !triangles.is_empty() && walked.values().all(|&n| n == 0)
+}
+
+/// The model in the STL or OBJ file at `path`, by its extension (`.stl` or `.obj`, either case).
+/// Read once and kept while the file is unchanged, so checking settings is cheap.
+pub fn read_model(path: &str) -> Result<Arc<Model>, String> {
+    type Cache = Mutex<HashMap<PathBuf, (Option<SystemTime>, u64, Arc<Model>)>>;
     static CACHE: OnceLock<Cache> = OnceLock::new();
     let path = Path::new(path.trim());
     let meta = std::fs::metadata(path)
         .map_err(|e| format!("cannot read the model `{}`: {e}", path.display()))?;
     let stamp = (meta.modified().ok(), meta.len());
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some((modified, len, triangles)) = cache.lock().ok().and_then(|c| c.get(path).cloned()) {
+    if let Some((modified, len, model)) = cache.lock().ok().and_then(|c| c.get(path).cloned()) {
         if (modified, len) == stamp {
-            return Ok(triangles);
+            return Ok(model);
         }
     }
     let bytes = std::fs::read(path)
@@ -79,20 +276,63 @@ pub fn read_model(path: &str) -> Result<Arc<Vec<Triangle>>, String> {
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
-    let triangles = match extension.as_deref() {
-        Some("stl") => parse_stl(&bytes),
-        Some("obj") => parse_obj(&String::from_utf8_lossy(&bytes)),
+    let model = match extension.as_deref() {
+        Some("stl") => parse_stl(&bytes).map(|t| Model::from_triangles(&t)),
+        Some("obj") => {
+            let text = String::from_utf8_lossy(&bytes);
+            parse_obj(&text).map(|mut model| {
+                let library = text
+                    .lines()
+                    .find_map(|l| l.strip_prefix("mtllib "))
+                    .and_then(|name| {
+                        std::fs::read_to_string(path.with_file_name(name.trim())).ok()
+                    });
+                if let Some(library) = library {
+                    let known = parse_mtl(&library);
+                    for m in &mut model.materials {
+                        if let Some(k) = known.iter().find(|k| k.name == m.name) {
+                            *m = k.clone();
+                        }
+                    }
+                }
+                model
+            })
+        }
         _ => Err("a model must be an .stl or an .obj file".to_string()),
     }
     .map_err(|e| format!("the model `{}`: {e}", path.display()))?;
-    if triangles.is_empty() {
+    if model.triangles.is_empty() {
         return Err(format!("the model `{}` has no triangles", path.display()));
     }
-    let triangles = Arc::new(triangles);
+    let model = Arc::new(model);
     if let Ok(mut c) = cache.lock() {
-        c.insert(path.to_path_buf(), (stamp.0, stamp.1, triangles.clone()));
+        c.insert(path.to_path_buf(), (stamp.0, stamp.1, model.clone()));
     }
-    Ok(triangles)
+    Ok(model)
+}
+
+/// The materials an MTL file describes; what it leaves out of one is plain.
+pub fn parse_mtl(text: &str) -> Vec<ModelMaterial> {
+    let mut materials: Vec<ModelMaterial> = Vec::new();
+    for line in text.lines() {
+        let mut words = line.split_ascii_whitespace();
+        let key = words.next();
+        if key == Some("newmtl") {
+            materials.push(ModelMaterial::plain(words.next().unwrap_or("")));
+            continue;
+        }
+        let Some(material) = materials.last_mut() else {
+            continue;
+        };
+        let values: Vec<f32> = words.map_while(|w| w.parse().ok()).collect();
+        match (key, values.as_slice()) {
+            (Some("Kd"), &[r, g, b, ..]) => material.colour = [r, g, b],
+            (Some("Pr"), &[v, ..]) => material.roughness = v.clamp(0.0, 1.0),
+            (Some("Pm"), &[v, ..]) => material.metallic = v.clamp(0.0, 1.0),
+            _ => {}
+        }
+    }
+    materials
 }
 
 /// An STL file's triangles, binary or ASCII.
@@ -144,10 +384,16 @@ pub fn parse_stl(bytes: &[u8]) -> Result<Vec<Triangle>, String> {
         .collect())
 }
 
-/// An OBJ file's triangles, its faces split into fans.
-pub fn parse_obj(text: &str) -> Result<Vec<Triangle>, String> {
-    let mut corners: Vec<[f64; 3]> = Vec::new();
-    let mut triangles = Vec::new();
+/// The model an OBJ file describes, its faces split into fans, its materials named but plain (their
+/// looks are in its `mtllib`, [`parse_mtl`]).
+pub fn parse_obj(text: &str) -> Result<Model, String> {
+    let Model {
+        mut corners,
+        mut triangles,
+        mut material_of,
+        mut materials,
+    } = Model::default();
+    let mut material = None;
     for (number, line) in text.lines().enumerate() {
         let mut words = line.split_ascii_whitespace();
         match words.next() {
@@ -160,6 +406,18 @@ pub fn parse_obj(text: &str) -> Result<Vec<Triangle>, String> {
                         .ok_or_else(|| format!("line {}: `v` needs three numbers", number + 1))?;
                 }
                 corners.push(corner);
+            }
+            Some("usemtl") => {
+                let name = words.next().unwrap_or("");
+                material = Some(
+                    materials
+                        .iter()
+                        .position(|m: &ModelMaterial| m.name == name)
+                        .unwrap_or_else(|| {
+                            materials.push(ModelMaterial::plain(name));
+                            materials.len() - 1
+                        }),
+                );
             }
             Some("f") => {
                 let face = words
@@ -176,19 +434,30 @@ pub fn parse_obj(text: &str) -> Result<Vec<Triangle>, String> {
                         };
                         usize::try_from(at)
                             .ok()
-                            .and_then(|at| corners.get(at).copied())
+                            .filter(|&at| at < corners.len())
+                            .map(|at| at as u32)
                             .ok_or_else(|| format!("line {}: no corner {index}", number + 1))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 if face.len() < 3 {
                     return Err(format!("line {}: a face needs three corners", number + 1));
                 }
+                let made_of = *material.get_or_insert_with(|| {
+                    materials.push(ModelMaterial::plain("plain"));
+                    materials.len() - 1
+                });
                 triangles.extend((1..face.len() - 1).map(|k| [face[0], face[k], face[k + 1]]));
+                material_of.resize(triangles.len(), made_of as u16);
             }
             _ => {}
         }
     }
-    Ok(triangles)
+    Ok(Model {
+        corners,
+        triangles,
+        material_of,
+        materials,
+    })
 }
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -249,7 +518,7 @@ pub struct MeshField {
     values: Vec<f32>,
     /// How far from the surface the distance is found.
     band: f64,
-    /// The triangles' bounds, `(lowest, highest)`.
+    /// The solid's bounds, `(lowest, highest)`: the triangles', with what its thin parts grew.
     bounds: ([f64; 3], [f64; 3]),
 }
 
@@ -266,8 +535,9 @@ impl std::fmt::Debug for MeshField {
 
 impl MeshField {
     /// The field of `triangles` (in the lattice's coordinates) on a grid of `spacing` nodes, or
-    /// coarser if that would pass [`MESH_FIELD_NODES`].
-    pub fn new(triangles: &[Triangle], spacing: f64) -> Self {
+    /// coarser if that would pass [`MESH_FIELD_NODES`]; its parts no thinner than `thinnest` nodes
+    /// either side (`0` leaves them as they are; see the module docs).
+    pub fn new(triangles: &[Triangle], spacing: f64, thinnest: f64) -> Self {
         let mut low = [f64::INFINITY; 3];
         let mut high = [f64::NEG_INFINITY; 3];
         for corner in triangles.iter().flatten() {
@@ -277,7 +547,7 @@ impl MeshField {
             }
         }
         let fits = |h: f64| -> [usize; 3] {
-            let margin = (BAND_SPACINGS + 1.0) * h;
+            let margin = (BAND_SPACINGS + 1.0) * h + thinnest;
             std::array::from_fn(|a| ((high[a] - low[a] + 2.0 * margin) / h).ceil() as usize + 1)
         };
         let mut h = spacing;
@@ -286,7 +556,7 @@ impl MeshField {
         }
         let dims = fits(h);
         let band = BAND_SPACINGS * h;
-        let margin = (BAND_SPACINGS + 1.0) * h;
+        let margin = (BAND_SPACINGS + 1.0) * h + thinnest;
         let origin = low.map(|l| l - margin);
         let node = |i: usize, j: usize, k: usize| -> [f64; 3] {
             [
@@ -296,12 +566,17 @@ impl MeshField {
             ]
         };
         let index = |i: usize, j: usize, k: usize| (k * dims[1] + j) * dims[0] + i;
-        // Unsigned, near each triangle.
+        // Unsigned, near each triangle; and, about each thin part, the distance to it once grown.
+        let closed = is_closed(triangles);
+        // Which way is in is known only of a closed model.
+        let thinnest = if closed { thinnest } else { 0.0 };
+        let grown = missing_thickness(triangles, thinnest);
         let mut values = vec![band as f32; dims.iter().product()];
-        for &t in triangles {
+        let mut thick = vec![band as f32; if thinnest > 0.0 { values.len() } else { 0 }];
+        for (&t, &grow) in triangles.iter().zip(&grown) {
             let range = |a: usize| {
-                let lo = t.iter().map(|c| c[a]).fold(f64::INFINITY, f64::min) - band;
-                let hi = t.iter().map(|c| c[a]).fold(f64::NEG_INFINITY, f64::max) + band;
+                let lo = t.iter().map(|c| c[a]).fold(f64::INFINITY, f64::min) - band - grow;
+                let hi = t.iter().map(|c| c[a]).fold(f64::NEG_INFINITY, f64::max) + band + grow;
                 let first = ((lo - origin[a]) / h).floor().max(0.0) as usize;
                 let last = (((hi - origin[a]) / h).ceil() as usize).min(dims[a] - 1);
                 first..=last
@@ -312,8 +587,11 @@ impl MeshField {
                         let p = node(i, j, k);
                         let d = sub(p, closest_on_triangle(p, t));
                         let d = dot(d, d).sqrt() as f32;
-                        let v = &mut values[index(i, j, k)];
-                        *v = v.min(d);
+                        let at = index(i, j, k);
+                        values[at] = values[at].min(d);
+                        if grow > 0.0 {
+                            thick[at] = thick[at].min(d - grow as f32);
+                        }
                     }
                 }
             }
@@ -321,13 +599,19 @@ impl MeshField {
         // Signed, by rays along each axis.
         let mut votes = vec![0u8; values.len()];
         for axis in 0..3 {
-            cast_rays(triangles, axis, origin, h, dims, &mut votes);
+            cast_rays(triangles, closed, axis, origin, h, dims, &mut votes);
         }
         for (v, &vote) in values.iter_mut().zip(&votes) {
             if vote >= 2 {
                 *v = -*v;
             }
         }
+        for (v, &t) in values.iter_mut().zip(&thick) {
+            *v = v.min(t);
+        }
+        // What was grown reaches past the triangles' own box.
+        let most = grown.iter().copied().fold(0.0, f64::max);
+        let (low, high) = (low.map(|l| l - most), high.map(|h| h + most));
         Self {
             origin,
             spacing: h,
@@ -342,7 +626,7 @@ impl MeshField {
     pub fn distance(&self, p: [f64; 3]) -> f64 {
         let h = self.spacing;
         let far: [f64; 3] = std::array::from_fn(|a| self.origin[a] + (self.dims[a] - 1) as f64 * h);
-        let outside = super::gas_bodies::box_distance(p, self.origin, far);
+        let outside = box_distance(p, self.origin, far);
         if outside > -h {
             return outside.max(0.0) + self.band;
         }
@@ -366,31 +650,115 @@ impl MeshField {
         lerp(lerp(x00, x10, f[1]), lerp(x01, x11, f[1]), f[2])
     }
 
-    /// The triangles' bounds, `(lowest, highest)`, in nodes.
+    /// A box the solid lies inside, `(lowest, highest)`, in nodes.
     pub fn bounds(&self) -> ([f64; 3], [f64; 3]) {
         self.bounds
     }
+}
 
-    /// Its frontal area, seen along `x`, in nodes²: the grid's columns along `x` holding a node
-    /// inside, each `spacing²`.
-    pub fn frontal_area(&self) -> f64 {
-        let [nx, ny, nz] = self.dims;
-        let columns = (0..nz)
-            .flat_map(|k| (0..ny).map(move |j| (j, k)))
-            .filter(|&(j, k)| (0..nx).any(|i| self.values[(k * ny + j) * nx + i] < 0.0))
-            .count();
-        columns as f64 * self.spacing * self.spacing
+/// The distance from `p` to the box from `low` to `high`, negative inside (exact: Quilez's `sdBox`).
+fn box_distance(p: [f64; 3], low: [f64; 3], high: [f64; 3]) -> f64 {
+    let q: [f64; 3] =
+        std::array::from_fn(|a| (p[a] - 0.5 * (low[a] + high[a])).abs() - 0.5 * (high[a] - low[a]));
+    let out = q.map(|v| v.max(0.0));
+    dot(out, out).sqrt() + q[0].max(q[1]).max(q[2]).min(0.0)
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// How much each triangle's part lacks, either side, of being `2 thinnest` thick: `0` where it is
+/// thick enough. The thickness is from the triangle's middle, straight in, to the first triangle
+/// that faces the other way.
+fn missing_thickness(triangles: &[Triangle], thinnest: f64) -> Vec<f64> {
+    if thinnest <= 0.0 {
+        return vec![0.0; triangles.len()];
     }
+    let reach = 2.0 * thinnest;
+    // Six times the volume they hold: negative if they are wound inside out.
+    let volume: f64 = triangles.iter().map(|t| dot(t[0], cross(t[1], t[2]))).sum();
+    let side = if volume < 0.0 { -1.0 } else { 1.0 };
+    let normal = |t: &Triangle| cross(sub(t[1], t[0]), sub(t[2], t[0])).map(|v| side * v);
+    // The triangles by the cells, `reach` a side, that their boxes touch.
+    let cell = |v: f64| (v / reach).floor() as i32;
+    let mut cells: HashMap<[i32; 3], Vec<u32>> = HashMap::new();
+    for (n, t) in triangles.iter().enumerate() {
+        let span = |a: usize| {
+            let lo = t.iter().map(|c| c[a]).fold(f64::INFINITY, f64::min);
+            let hi = t.iter().map(|c| c[a]).fold(f64::NEG_INFINITY, f64::max);
+            cell(lo)..=cell(hi)
+        };
+        for i in span(0) {
+            for j in span(1) {
+                for k in span(2) {
+                    cells.entry([i, j, k]).or_default().push(n as u32);
+                }
+            }
+        }
+    }
+    triangles
+        .iter()
+        .map(|t| {
+            let n = normal(t);
+            let size = dot(n, n).sqrt();
+            if size == 0.0 {
+                return 0.0;
+            }
+            let inward = n.map(|v| -v / size);
+            let from: [f64; 3] = std::array::from_fn(|a| (t[0][a] + t[1][a] + t[2][a]) / 3.0);
+            let to: [f64; 3] = std::array::from_fn(|a| from[a] + reach * inward[a]);
+            let span = |a: usize| cell(from[a].min(to[a]))..=cell(from[a].max(to[a]));
+            let mut thickness = reach;
+            for i in span(0) {
+                for j in span(1) {
+                    for k in span(2) {
+                        for &other in cells.get(&[i, j, k]).into_iter().flatten() {
+                            let o = &triangles[other as usize];
+                            if dot(normal(o), inward) > 0.0 {
+                                if let Some(at) = ray_hit(from, inward, o) {
+                                    thickness = thickness.min(at);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            (thinnest - 0.5 * thickness).max(0.0)
+        })
+        .collect()
+}
+
+/// How far along the ray from `from` it meets the triangle (T. Möller and B. Trumbore, "Fast,
+/// Minimum Storage Ray/Triangle Intersection", 1997).
+fn ray_hit(from: [f64; 3], along: [f64; 3], t: &Triangle) -> Option<f64> {
+    let (e1, e2) = (sub(t[1], t[0]), sub(t[2], t[0]));
+    let p = cross(along, e2);
+    let det = dot(e1, p);
+    if det == 0.0 {
+        return None;
+    }
+    let s = sub(from, t[0]);
+    let u = dot(s, p) / det;
+    let q = cross(s, e1);
+    let v = dot(along, q) / det;
+    let at = dot(e2, q) / det;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && at > 0.0).then_some(at)
 }
 
 /// A slightly irrational offset of each ray from the grid's rows, so a ray never meets a
 /// triangle's edge or corner exactly.
 const RAY_NUDGE: [f64; 2] = [1.234_567e-6, 2.345_678e-6]; // ALGORITHM CONSTANT: no exact hits
 
-/// Adds a vote to each node that rays along `axis` find inside: an odd number of triangles crossed
-/// before it.
+/// Adds a vote to each node that rays along `axis` find inside: of a `closed` model, one some shell
+/// is still wound round; of any other, one past an odd number of triangles.
 fn cast_rays(
     triangles: &[Triangle],
+    closed: bool,
     axis: usize,
     origin: [f64; 3],
     h: f64,
@@ -398,7 +766,7 @@ fn cast_rays(
     votes: &mut [u8],
 ) {
     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-    let mut hits: Vec<Vec<f64>> = vec![Vec::new(); dims[u] * dims[v]];
+    let mut hits: Vec<Vec<(f64, i32)>> = vec![Vec::new(); dims[u] * dims[v]];
     for t in triangles {
         let lo = |a: usize| t.iter().map(|c| c[a]).fold(f64::INFINITY, f64::min);
         let hi = |a: usize| t.iter().map(|c| c[a]).fold(f64::NEG_INFINITY, f64::max);
@@ -424,7 +792,10 @@ fn cast_rays(
                 let l1 = ((p2[v] - p0[v]) * (pu - p2[u]) + (p0[u] - p2[u]) * (pv - p2[v])) / d;
                 let l2 = 1.0 - l0 - l1;
                 if l0 >= 0.0 && l1 >= 0.0 && l2 >= 0.0 {
-                    hits[b * dims[u] + a].push(l0 * p0[axis] + l1 * p1[axis] + l2 * p2[axis]);
+                    let at = l0 * p0[axis] + l1 * p1[axis] + l2 * p2[axis];
+                    // `d` is twice the area seen along the ray: positive where the triangle faces
+                    // the way the ray goes, on its way out.
+                    hits[b * dims[u] + a].push((at, if d > 0.0 { -1 } else { 1 }));
                 }
             }
         }
@@ -435,14 +806,15 @@ fn cast_rays(
             if row.is_empty() {
                 continue;
             }
-            row.sort_by(f64::total_cmp);
-            let mut crossed = 0;
+            row.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let (mut crossed, mut wound) = (0, 0);
             for n in 0..dims[axis] {
                 let x = origin[axis] + n as f64 * h;
-                while crossed < row.len() && row[crossed] < x {
+                while crossed < row.len() && row[crossed].0 < x {
+                    wound += row[crossed].1;
                     crossed += 1;
                 }
-                if crossed % 2 == 1 {
+                if (closed && wound != 0) || (!closed && crossed % 2 == 1) {
                     let mut at = [0; 3];
                     at[axis] = n;
                     at[u] = a;

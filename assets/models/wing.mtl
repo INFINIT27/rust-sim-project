@@ -1,0 +1,5 @@
+# Linear base colour (Kd), roughness (Pr) and metalness (Pm).
+newmtl white_paint
+Kd 0.8 0.81 0.82
+Pr 0.25
+Pm 0.0
