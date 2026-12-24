@@ -1,0 +1,13 @@
+# Linear base colour (Kd), roughness (Pr) and metalness (Pm).
+newmtl concrete
+Kd 0.36 0.35 0.33
+Pr 0.85
+Pm 0.0
+newmtl asphalt
+Kd 0.04 0.04 0.043
+Pr 0.9
+Pm 0.0
+newmtl road_line
+Kd 0.75 0.75 0.7
+Pr 0.7
+Pm 0.0

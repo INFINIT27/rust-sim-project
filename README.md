@@ -116,7 +116,8 @@ concerns live instead (**Not here**).
 | [`src/performance/`](src/performance/README.md) | The `RGA_*` frame-time switches and the benchmark |
 | [`src/config/`](src/config/README.md) | Loading the settings files: what each may contain, its validation, where the directory is found |
 | [`config/`](config/README.md) | The settings files themselves. Edit and relaunch, or save from the menu |
-| [`assets/`](assets/README.md) | The WGSL shaders the renderer loads, and the real sky's files `fetch-sky` makes |
+| [`assets/`](assets/README.md) | The WGSL shaders the renderer loads, the gas experiment's Blender models, and the real sky's files `fetch-sky` makes |
+| [`tools/`](tools/README.md) | The Blender script that makes those models |
 | [`tst/`](tst/README.md) | How tests are laid out and wired in. `tst/<layer>/` holds the tests for `src/<layer>/` and has its own `README.md` |
 
 To print every directory's summary at once (the whole index, without opening any file in full):

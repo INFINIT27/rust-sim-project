@@ -2,8 +2,9 @@
 // (`src/compute/gas_tracers.wgsl`): a ribbon a segment, four vertices placed here from their
 // index alone, facing the camera.
 //
-// Smoke (`look.y` 0): white, each emitter row tinted a little so the rows read apart, its opacity
-// the particle's (fading in as it leaves the rake and out at the end of its life). Lines (1):
+// Exhaust (`look.y` 2): from pale yellow through orange to grey as it slows from its nozzle's speed to
+// the wind's. Speed, not heat: the solver's gas has one temperature.
+// Smoke (`look.y` 0): white, its opacity the particle's (fading in as it leaves the rake and out at the end of its life). Lines (1):
 // coloured by the gas's speed over the wind's, blue slow, white at the wind, amber fast.
 
 #import bevy_pbr::{
@@ -14,7 +15,7 @@
 struct SegmentView {
     // nx, ny, nz, a node's spacing in metres
     grid: vec4<f32>,
-    // the ribbon's width in metres, smoke (0) or lines (1)
+    // the ribbon's width in metres, smoke (0), lines (1) or exhaust (2)
     look: vec4<f32>,
     colour: vec4<f32>,
 }
@@ -48,17 +49,6 @@ fn world(p: vec3<f32>) -> vec3<f32> {
     );
 }
 
-fn row_tint(row: f32) -> vec3<f32> {
-    let k = u32(row) % 3u;
-    if (k == 0u) {
-        return vec3<f32>(1.0, 0.92, 0.85);
-    }
-    if (k == 1u) {
-        return vec3<f32>(0.88, 0.95, 1.0);
-    }
-    return vec3<f32>(0.95, 1.0, 0.9);
-}
-
 fn speed_colour(r: f32) -> vec3<f32> {
     let slow = vec3<f32>(0.25, 0.45, 1.0);
     let wind = vec3<f32>(0.92, 0.95, 1.0);
@@ -67,6 +57,17 @@ fn speed_colour(r: f32) -> vec3<f32> {
         return mix(slow, wind, clamp(r, 0.0, 1.0));
     }
     return mix(wind, fast, clamp((r - 1.0) / 0.5, 0.0, 1.0));
+}
+
+// The exhaust's colour, `glow` from 0 (at the wind's speed) to 1 (its nozzle's).
+fn exhaust_colour(glow: f32) -> vec3<f32> {
+    let spent = vec3<f32>(0.30, 0.27, 0.26);
+    let orange = vec3<f32>(1.0, 0.33, 0.06);
+    let bright = vec3<f32>(1.0, 0.86, 0.55);
+    if (glow < 0.4) {
+        return mix(spent, orange, glow / 0.4);
+    }
+    return mix(orange, bright, (glow - 0.4) / 0.6);
 }
 
 @vertex
@@ -92,9 +93,9 @@ fn vertex(v: Vertex) -> Out {
     let point = at + side * 0.5 * look.look.x * normalize(across);
     out.clip = position_world_to_clip(point);
     var colour = look.colour.rgb;
-    if (look.look.y < 0.5) {
-        colour *= row_tint(s.finish.w);
-    } else {
+    if (look.look.y >= 1.5) {
+        colour *= exhaust_colour(s.finish.w);
+    } else if (look.look.y >= 0.5) {
         colour *= speed_colour(s.finish.w);
     }
     out.colour = vec4<f32>(colour, look.colour.a * clamp(s.start.w, 0.0, 1.0));

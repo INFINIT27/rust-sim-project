@@ -70,13 +70,9 @@ pub use crate::fluid::analytic::{
     stoker_middle_celerity, Branch,
 };
 pub use crate::fluid::constants::{DRY_DEPTH_M, SHALLOW_WATER_COURANT, TWIN_DRY_DEPTH_M};
-pub use crate::fluid::gas_bodies::{
-    frontal_area, turbine_blade, turbine_hub, Body as GasBody, CRM_REFERENCE_AREA_IN2, CRM_SPAN_IN,
-    DRIVAER_AREA_OVER_WHEELBASE_SQ, NREL_ROTOR_M, SEDAN_WHEELBASE, THINNEST_HALF_NODES,
-};
 pub use crate::fluid::gas_mesh::{
-    closest_on_triangle, parse_obj, parse_stl, read_model, MeshField, Triangle as MeshTriangle,
-    BAND_SPACINGS, MESH_FIELD_NODES,
+    closest_on_triangle, is_closed, parse_mtl, parse_obj, parse_stl, read_model, MeshField, Model,
+    ModelMaterial, Triangle as MeshTriangle, BAND_SPACINGS, MESH_FIELD_NODES, THINNEST_HALF_NODES,
 };
 pub use crate::fluid::gas_shapes::{naca_mean_line, naca_thickness};
 pub use crate::fluid::gas_twin::{GasLink, GasParams, GasTwin};
@@ -185,9 +181,10 @@ pub use crate::projects::catalog::{CatalogEntry, Project};
 pub use crate::projects::fluids::catalog::FluidExperimentId;
 pub use crate::projects::fluids::creek::{build_creek, creek_setup, CreekSettings, Step};
 pub use crate::projects::fluids::gas::{
-    build_gas, mach_warning, naca_digits, roshko_strouhal, shedding_frequency,
+    build_gas, mach_warning, models_dir, naca_digits, roshko_strouhal, shedding_frequency,
     stagnation_density_rise, try_build_gas, Air, GasRun, GasSettings, GasShapeKind, LatticeUnits,
     ShapeFit, SliceQuantity, BARC_LENGTH, CAARC_BREADTH, CAARC_DEPTH, COMPRESSIBLE_MACH,
+    CRM_REFERENCE_AREA_IN2, CRM_SPAN_IN, NREL_ROTOR_M,
 };
 pub use crate::projects::fluids::setup::{cell_within, FluidSetup};
 pub use crate::projects::fluids::stream::{build_stream, stream_setup, Rock, StreamSettings};
@@ -569,11 +566,11 @@ pub use crate::compute::gas_tracers::{GpuGasTracers, Rake, TracerSetup, TRACER_S
 pub use crate::compute::lattice_boltzmann::{GpuGas, GAS_SHADER};
 pub use crate::render::constants::{
     GAS_BACKGROUND, GAS_FORCE_HISTORY_STEPS, GAS_LINE_WIDTH_CELLS, GAS_SEGMENTS_SHADER_PATH,
-    GAS_SHAPE_MESH_SPACING, GAS_SLICE_SHADER_PATH, GAS_SMOKE_WIDTH_CELLS,
+    GAS_SLICE_SHADER_PATH, GAS_SMOKE_WIDTH_CELLS, GAS_SMOOTH_EDGE_DEG,
 };
 pub use crate::render::gas::{
-    force_figures, rake_at, shape_mesh, sound_round_steps, surface_nets, GasProblem, GasReadout,
-    GasView, GasViewPlugin, GridView, ShapeMesh,
+    force_figures, rake_at, shape_parts, sound_round_steps, GasProblem, GasReadout, GasView,
+    GasViewPlugin, GridView,
 };
 
 // Re-export the physics surface so consumers can write

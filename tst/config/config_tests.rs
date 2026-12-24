@@ -859,6 +859,7 @@ fn a_gas_file_naming_a_shape_but_no_box_gets_the_box_that_fits_it() {
     // A saved file says its box, and loads back as it was.
     let mut saved = rocket.clone();
     saved.pitch_deg = 5.0;
+    saved.exhaust_winds = 1.5;
     let reloaded = save_and_reload(GAS_FILE, &GasFile::from_runtime(&saved));
     assert_eq!(reloaded.gas, saved);
 }

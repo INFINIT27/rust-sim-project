@@ -11,6 +11,17 @@ one exists. The convention is specified in
 
 ### Added
 
+- **The Saturn V's engines blow.** Its five nozzles are jets in the gas (`Jet`, `GasSetup3d::jets`): discs
+  of wall that blow, closed by a moving wall's bounce-back (A. J. C. Ladd, arXiv:comp-gas/9306004,
+  1993, Eq. 3.3), on the CPU, its twin and the GPU, so they push on the air behind and draw it from the
+  rocket's base. `exhaust_winds` in `gas.toml` ("Exhaust (winds)" in the menu) is their speed over the
+  wind's, `3` as shipped, `0` for off; times `lattice_speed` it may be at most `0.15`. Exhaust particles
+  ride them, pale yellow at the nozzles' speed to grey at the wind's. The jets are neither
+  supersonic nor hot, which the solver cannot do, and their thrust is not in the drag shown.
+- **The layer of gas shown can be moved up and down** with Page Up and Page Down
+  (`Action::LayerUp`, `LayerDown`; `render::gas::gas_layer_keys_system`): a row of nodes a press,
+  sweeping while held, paused or not. The slice, the smoke and the flow lines move together, and the
+  panel gives the height. The menu's slider, now "Layer height", does the same.
 - **Seven new shapes for the gas** (`GasShapeKind`, `fluid::gas_bodies`): a generic rocket; an
   airliner whose wing is the NASA Common Research Model's, all 21 stations of Vassberg et al.'s
   Table 2 (AIAA 2008-6919), on a generic fuselage with generic tails and nacelles; a generic
@@ -46,12 +57,57 @@ one exists. The convention is specified in
 
 ### Changed
 
+- **The gas's rocket is the Saturn V** with its Apollo spacecraft, where it was a generic one: its
+  stations, diameters, cone angles, engine shrouds and fins from MSFC's Air Load Manual (reprinted
+  in C. Barret, NASA TP-3615, 1996, Figures 42 to 46), its engines' places and exits from R. A. Wasko,
+  NASA TN D-3612, 1966, Figure 5; `363.0` ft long, as SP-4029 has it. `shape = "rocket"` still
+  chooses it. It flies nose first.
+- **The smoke is one layer.** It was released in three rows, `0.15` shape sizes apart, which showed
+  three heights at once; it is now one row on the slice (`Rake` has one height). Smoke already in the box moves with the layer, so heights do not mix; for the
+  first crossing of the box after a move its sideways place is still the old layer's.
+- **More smoke is finer smoke.** It came from `32` points however many particles there were, so a
+  million of them drew `32` solid ropes. Each particle now has its own place along the rake, the
+  smoke shaded in `32` soft bands (`TracerSetup::bands`), and each streak is fainter the more there
+  are (`render::gas::smoke_opacity`).
+- **The flow lines follow the average flow** (`average_flow_lines`, on; "Averaged lines" in the
+  menu; `average_flow` in `gas_tracers.wgsl`), so they hold still in a turbulent wake, where lines
+  through the gas of the moment, still there when it is off, change every frame. The average
+  reaches back `20` times the wind's passage of the shape and takes `16` bytes a node.
+- **Every built-in shape of the gas is a Blender model.** `tools/blender/gas_shapes.py` builds the
+  twelve of them, with far more detail than the solids composed in code had (wheels with rims and
+  spokes, wheel arches, an open cockpit, suspension, hollow engine nacelles, coloured materials),
+  to `assets/models/`, with a `.blend` to edit by hand. They are drawn as they are
+  (`render::gas::shape_parts`), not redrawn from a half-node grid, and a model of your own is drawn
+  in its own materials. The gas flows past the same models, except where a formula is exact
+  (cylinder, sphere, block, wing, building, deck), which the models are tested against. The lattice
+  still sees a shape only to about a node, whatever its model holds.
+- **Models may be built of closed parts that overlap**, and parts too thin for the lattice are grown
+  to be seen, as the composed bodies' were (`MeshField::new`).
+- **What the change did to the drag** (`C_D` at `Re 100 000`, each shape's fit, the car at `64` nodes
+  and `25°`, unpitched, averaged over steps `5000` to `8000`; a comparison, not converged values): car `0.985`
+  to `1.044` (it has its stilts now), rocket `1.735` to `1.671`, airliner `0.330` to `0.311`,
+  saloon `0.953` to `0.771`, racing car `0.866` to `0.983`, turbine `0.144` to `0.165`. The
+  saloon and the racing car are new designs, not the old ones refined.
+- **Removed**: `fluid::gas_bodies`, `Shape3d::{Ahmed, Body}`, `render::gas::{surface_nets,
+  shape_mesh}`. `parse_obj` and `read_model` give a `Model`.
+
 - **`Shape3d` is `Clone`, no longer `Copy`**: a model's distance field is shared in an `Arc`.
 - **`gas.toml`'s `box_sizes`, `upstream_sizes` and `cells_across` are optional**, the shape's
   fit when left out; `pitch_deg`, `model_file`, `model_nose`, `model_up` and `model_on_ground`
   are new keys.
 - **The box's checks follow the shape's extent**: at least twice its width and height, half a
   size of gas before and behind it.
+
+### Fixed
+
+- **A clump in the gas's smoke.** A third of the particles began heaped at the outlet, were released
+  together on the first frame and stayed together from then on. Each is now released once a life, at
+  its own time, whatever became of it before, so no clump forms or lasts.
+- **The lift of a shape standing on the floor.** The force counted the gas's pressure at rest on
+  every link into the shape. That cancels all round a shape the gas surrounds, but no gas reaches
+  under a tyre, so the saloon and the racing car read as pressed down by the atmosphere (lift
+  coefficients of `-38` and `-102`). The force is now of the pressure above rest's, in the `f64`
+  solver, the twin and the shader; `GasParams::rest_force` is gone. Drags were not affected.
 
 ### Known
 

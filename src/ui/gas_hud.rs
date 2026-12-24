@@ -4,9 +4,9 @@
 use bevy::prelude::{App, Plugin, Res, Update};
 use bevy_egui::{egui, EguiContexts, EguiPlugin};
 
-use crate::bindings::{keymap_or_default, KeyMap};
-use crate::projects::fluids::gas::mach_warning;
-use crate::render::gas::{expected_strouhal, GasProblem, GasView};
+use crate::bindings::{key_label, keymap_or_default, Action, KeyMap};
+use crate::projects::fluids::gas::{mach_warning, GasSettings};
+use crate::render::gas::{expected_strouhal, GasProblem, GasView, GridView};
 use crate::ui::constants::MENU_SECTION_GAP_PX;
 use crate::ui::menu::SettingsRow;
 use crate::ui::stream_hud::key_hint;
@@ -21,6 +21,18 @@ pub fn newtons(force: f64) -> String {
     } else {
         format!("{:.3} µN", force * 1e6)
     }
+}
+
+/// Which layer of the gas is shown, `height` a fraction of the box's: its height above the floor and
+/// its row of nodes, counted from `1`.
+pub fn layer_text(grid: &GridView, height: f64) -> String {
+    let row = grid.row_at(height);
+    format!(
+        "{:.2} cm up, row {} of {}",
+        (row + 0.5) * grid.cell_m * 1e2,
+        row + 1.0,
+        grid.size[2]
+    )
 }
 
 /// What the gas is doing, a row a figure: for the panel.
@@ -83,6 +95,19 @@ pub fn gas_rows(view: &GasView) -> Vec<SettingsRow> {
             ),
         ),
     ];
+    if let Some(jet) = run.setup.jets.first() {
+        rows.insert(
+            3,
+            row(
+                "Exhaust",
+                format!(
+                    "{:.2} winds, {:.3} m/s (its thrust is not in the drag)",
+                    jet.speed / run.lattice_speed,
+                    run.units.speed_m_s(jet.speed)
+                ),
+            ),
+        );
+    }
     if let Some(caution) = mach_warning(run.mach) {
         rows.insert(3, row("Caution", caution));
     }
@@ -121,6 +146,7 @@ pub fn gas_hud_system(
     mut contexts: EguiContexts,
     view: Option<Res<GasView>>,
     problem: Option<Res<GasProblem>>,
+    settings: Option<Res<GasSettings>>,
     keymap: Option<Res<KeyMap>>,
 ) {
     if view.is_none() && problem.is_none() {
@@ -146,6 +172,11 @@ pub fn gas_hud_system(
                         ui.label(row.value);
                         ui.end_row();
                     }
+                    if let Some(settings) = &settings {
+                        ui.label("Layer");
+                        ui.label(layer_text(&view.grid, settings.slice_height));
+                        ui.end_row();
+                    }
                 });
             if view.readout.blown_up {
                 ui.label(
@@ -157,7 +188,16 @@ pub fn gas_hud_system(
                 );
             }
             ui.add_space(MENU_SECTION_GAP_PX);
-            ui.label(egui::RichText::new(key_hint(&keymap_or_default(&keymap))).weak());
+            let keymap = keymap_or_default(&keymap);
+            ui.label(egui::RichText::new(key_hint(&keymap)).weak());
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} and {} raise and lower the layer shown; hold to sweep.",
+                    key_label(keymap.key(Action::LayerUp)),
+                    key_label(keymap.key(Action::LayerDown)),
+                ))
+                .weak(),
+            );
             ui.label(
                 egui::RichText::new(
                     "Faster and slower take more or fewer steps a frame. Esc > Settings > Gas: the \

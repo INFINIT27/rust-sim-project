@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::projects::fluids::gas::{build_gas, SliceQuantity};
+use bevy::render::mesh::VertexAttributeValues;
 
 /// Air at `20 °C` and sea-level pressure, `0.3 m/s` past a `1 cm` cylinder, `10` nodes across it,
 /// in a box `12 × 6 × 2` diameters, open sides.
@@ -23,6 +24,7 @@ fn settings() -> GasSettings {
         wing_span_sizes: 3.0,
         car_slant_deg: 30.0,
         pitch_deg: 4.0,
+        exhaust_winds: 2.5,
         model_file: String::new(),
         model_nose: "-x".to_string(),
         model_up: "z".to_string(),
@@ -35,6 +37,7 @@ fn settings() -> GasSettings {
         flow_lines: 12,
         show_smoke: true,
         show_flow_lines: true,
+        average_flow_lines: true,
         show_slice: true,
         slice: SliceQuantity::Speed,
         slice_height: 0.5,
@@ -71,52 +74,33 @@ fn the_grid_stands_on_the_floor_centred_across_with_up_as_world_y() {
 }
 
 #[test]
-fn a_sphere_s_surface_net_lies_on_it_with_its_normals_outward() {
-    let (centre, radius) = ([5.0, 5.0, 5.0], 3.0);
-    let distance = |p: [f64; 3]| {
-        let d: [f64; 3] = std::array::from_fn(|a| p[a] - centre[a]);
-        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() - radius
-    };
-    let mesh = surface_nets(distance, [0.0; 3], [10.0; 3], 0.5);
-    assert!(!mesh.positions.is_empty());
-    assert_eq!(mesh.positions.len(), mesh.normals.len());
-    assert_eq!(mesh.indices.len() % 3, 0);
-    assert!(mesh
-        .indices
-        .iter()
-        .all(|&i| (i as usize) < mesh.positions.len()));
-    for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
-        // Each vertex within a fraction of the sampling of the sphere.
-        assert!(
-            distance(*p).abs() < 0.1,
-            "vertex {p:?} off by {}",
-            distance(*p)
-        );
-        // Its normal is a unit vector along the radius.
-        let r: [f64; 3] = std::array::from_fn(|a| (p[a] - centre[a]) / (radius + distance(*p)));
-        let dot = r[0] * n[0] + r[1] * n[1] + r[2] * n[2];
-        assert!(dot > 0.999, "normal {n:?} at {p:?}");
-    }
-    // A closed surface: each edge belongs to exactly two triangles.
-    let mut edges = std::collections::HashMap::new();
-    for t in mesh.indices.chunks(3) {
-        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-            *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
-        }
-    }
-    assert!(edges.values().all(|&count| count == 2));
-}
-
-#[test]
-fn the_shape_s_mesh_is_held_inside_the_box() {
+fn a_shape_is_drawn_from_its_model_with_smooth_sides_and_sharp_rims() {
     let run = build_gas(&settings());
-    let size = [run.setup.nx, run.setup.ny, run.setup.nz];
-    let mesh = shape_mesh(run.setup.shape.as_ref().expect("a cylinder"), size);
-    assert!(!mesh.positions.is_empty());
-    for p in &mesh.positions {
-        for a in 0..3 {
-            assert!(p[a] >= -0.5 && p[a] <= size[a] as f64 - 0.5, "{p:?}");
-        }
+    let grid = GridView {
+        size: [run.setup.nx, run.setup.ny, run.setup.nz],
+        cell_m: run.units.cell_m,
+    };
+    let parts = shape_parts(&run.drawn, &grid);
+    // The cylinder is all one material.
+    assert_eq!(parts.len(), 1);
+    let vectors = |id| {
+        let Some(VertexAttributeValues::Float32x3(v)) = parts[0].1.attribute(id) else {
+            panic!("no such attribute");
+        };
+        v.clone()
+    };
+    let positions = vectors(Mesh::ATTRIBUTE_POSITION.id);
+    let normals = vectors(Mesh::ATTRIBUTE_NORMAL.id);
+    assert_eq!(positions.len(), 3 * run.drawn.triangles.len());
+    let extent = grid.extent();
+    let axis = grid.world([30.0, 29.5, 0.0]);
+    for (p, n) in positions.iter().zip(&normals) {
+        // Through the whole height of the box, and no further.
+        assert!(p[1] > -1e-6 && p[1] < extent.y + 1e-6, "{p:?}");
+        let (p, n) = (Vec3::from_array(*p), Vec3::from_array(*n));
+        let out = Vec3::new(p.x - axis.x, 0.0, p.z - axis.z).normalize_or_zero();
+        // A side's normal straight out, a cap's straight up or down, nothing between.
+        assert!(n.dot(out) > 0.999 || n.y.abs() > 0.999, "{n:?} at {p:?}");
     }
 }
 
@@ -217,14 +201,71 @@ fn the_rake_spans_the_shape_at_the_slice_s_height_and_stays_in_the_box() {
         size: [run.setup.nx, run.setup.ny, run.setup.nz],
         cell_m: run.units.cell_m,
     };
-    let [low, high, bottom, top] = rake_at(&run, &grid, 0.5);
+    let [low, high, z] = rake_at(&run, &grid, 0.5);
     // Across: the shape's centre ± two sizes, within a box six sizes wide.
     let y = run.centre[1] as f32;
     assert!((low - (y - 20.0)).abs() < 1e-4 && (high - (y + 20.0)).abs() < 1e-4);
-    // Up and down: the slice's row ± 0.15 sizes.
-    let row = grid.row_at(0.5) as f32;
-    assert!((bottom - (row - 1.5)).abs() < 1e-4 && (top - (row + 1.5)).abs() < 1e-4);
-    // At the floor the spread is cut at the first row.
-    let [_, _, floor, _] = rake_at(&run, &grid, 0.0);
-    assert_eq!(floor, 0.0);
+    // One layer, on the slice's row, down to the floor's and up to the top's.
+    assert_eq!(f64::from(z), grid.row_at(0.5));
+    assert_eq!(rake_at(&run, &grid, 0.0)[2], 0.0);
+    assert_eq!(rake_at(&run, &grid, 1.0)[2], grid.size[2] as f32 - 1.0);
+}
+
+#[test]
+fn a_layer_key_moves_a_row_a_press_and_sweeps_when_held() {
+    let grid = GridView {
+        size: [40, 20, 11],
+        cell_m: 0.01,
+    };
+    let row = |height| grid.row_at(height);
+    let up = layer_moved(&grid, 0.5, 1.0, true, 0.0, 0.016);
+    assert_eq!((row(0.5), row(up)), (5.0, 6.0));
+    assert_eq!(row(layer_moved(&grid, up, -1.0, true, 0.0, 0.016)), 5.0);
+    // Held, it waits, then sweeps the whole box in the time set.
+    assert_eq!(layer_moved(&grid, 0.5, 1.0, false, 0.1, 0.016), 0.5);
+    let swept = layer_moved(&grid, 0.5, -1.0, false, 1.0, 0.06);
+    assert!((0.5 - swept - f64::from(0.06 / LAYER_SWEEP_S.1)).abs() < 1e-9);
+    // It stops at the floor and the top.
+    assert_eq!(layer_moved(&grid, 0.0, -1.0, true, 0.0, 0.016), 0.0);
+    assert_eq!(layer_moved(&grid, 1.0, 1.0, true, 0.0, 0.016), 1.0);
+}
+
+/// The exhaust is drawn fainter the more of it there is, and not at all without jets.
+#[test]
+fn more_exhaust_is_drawn_fainter() {
+    let jet = |y| Jet {
+        exit: [200.0, y, 40.0],
+        along: [1.0, 0.0, 0.0],
+        radius: 2.0,
+        speed: 0.15,
+    };
+    let jets = [jet(40.0), jet(45.0), jet(35.0)];
+    let opacity = |count| exhaust_opacity(&jets, 300.0, count);
+    assert_eq!(opacity(10), STREAK_OPACITY);
+    assert!((opacity(200_000) / opacity(400_000) - 2.0).abs() < 1e-4);
+    assert_eq!(exhaust_opacity(&[], 300.0, 10), 0.0);
+}
+
+/// More smoke is fainter streaks, the layer as dense; a little is drawn as opaque as streaks go.
+#[test]
+fn more_smoke_is_drawn_fainter() {
+    let setup = |particles| TracerSetup {
+        particles,
+        bands: 32,
+        lines: 0,
+        points: 0,
+        life_steps: 9600.0,
+        streak_steps: 24.0,
+        mean_steps: 1.0,
+        wind: 0.05,
+    };
+    let rake = [0.5, 158.5, 80.0];
+    let opacity = |particles| smoke_opacity(&setup(particles), rake, 320);
+    assert_eq!(opacity(1_000), STREAK_OPACITY);
+    assert_eq!(opacity(0), STREAK_OPACITY);
+    let (one, two) = (opacity(1_000_000), opacity(2_000_000));
+    assert!(
+        one < STREAK_OPACITY && (one / two - 2.0).abs() < 1e-4,
+        "{one} {two}"
+    );
 }

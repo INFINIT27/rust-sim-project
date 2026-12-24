@@ -30,6 +30,15 @@
 //! - **Shapes:** [`super::gas_shapes`]: a sphere and a cylinder along `z` (the DFG
 //!   three-dimensional benchmark's, and a check against the two-dimensional solver when the box is
 //!   periodic along `z`), a block, a NACA wing and Ahmed's car-like body.
+//! - **Jets:** a [`Jet`] is a nozzle's exit, a disc of wall the gas blows out of. A link into it is
+//!   closed by the bounce-back of a moving wall, half-way along the link: what comes back is what
+//!   went in less `2 a₁ ρ u_b·c_i` (A. J. C. Ladd, "Numerical simulations of particulate suspensions
+//!   via a discretized Boltzmann equation. Part I. Theoretical foundation", arXiv:comp-gas/9306004,
+//!   1993, Eq. 3.3, p. 16; for a wall moving along its own normal, p. 21). `a₁ = 3 w_i` in D3Q19, the
+//!   equilibrium's coefficient of `ρ u·c_i`. Ladd's wall moves and has gas on both sides, which only
+//!   changes places; ours stands still with none behind it, so the gas it gives is new: `ρ u` a
+//!   step for each node of the exit's face (`5` links in, `6 Σ w_i (c_i·u) = u`; our algebra). `ρ` is taken
+//!   as the gas's at rest, `1`.
 //!
 //! # Order of a step
 //!
@@ -139,6 +148,57 @@ pub enum Ends3d {
 
 pub use super::gas_shapes::Shape3d;
 
+/// How far behind its exit a jet's disc is solid, in nodes: more than a link reaches, so no gas
+/// comes in from behind.
+const JET_PLUG: f64 = 2.0; // ALGORITHM CONSTANT: closes the nozzle
+/// How far before its exit a jet is kept clear of the shape, in nodes: a nozzle's lip is thickened
+/// to be seen by the lattice (`gas_mesh`), which would cover the exit's rim.
+const JET_CLEAR: f64 = 1.0; // ALGORITHM CONSTANT: opens the nozzle
+
+/// A nozzle's exit, blowing gas: a disc. In lattice units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Jet {
+    /// The disc's middle.
+    pub exit: [f64; 3],
+    /// The way it blows, a unit vector square to the disc.
+    pub along: [f64; 3],
+    /// The disc's radius.
+    pub radius: f64,
+    /// The gas's speed through it, nodes a step.
+    pub speed: f64,
+}
+
+impl Jet {
+    /// How far `p` lies out of the exit along the jet, if it is within the jet's radius of its axis.
+    fn beyond(&self, p: [f64; 3]) -> Option<f64> {
+        let d: [f64; 3] = std::array::from_fn(|a| p[a] - self.exit[a]);
+        let out = (0..3).map(|a| d[a] * self.along[a]).sum::<f64>();
+        let off = d.iter().map(|v| v * v).sum::<f64>() - out * out;
+        (off <= self.radius * self.radius).then_some(out)
+    }
+
+    /// Whether `p` is in the disc's solid part.
+    pub fn plugs(&self, p: [f64; 3]) -> bool {
+        self.beyond(p).is_some_and(|s| s <= 0.0 && s > -JET_PLUG)
+    }
+
+    /// Whether `p` is where the jet comes out, kept clear of the shape.
+    fn clears(&self, p: [f64; 3]) -> bool {
+        self.beyond(p).is_some_and(|s| s > 0.0 && s <= JET_CLEAR)
+    }
+
+    /// What the disc adds to the population coming back along a link from the gas at `p`, direction
+    /// `toward`, into it: `−6 w c·u` (Ladd's Eq. 3.3, see the module docs); `0` from behind its face.
+    fn blown(&self, p: [f64; 3], toward: usize) -> f64 {
+        let out = |v: [f64; 3]| (0..3).map(|a| v[a] * self.along[a]).sum::<f64>();
+        let from: [f64; 3] = std::array::from_fn(|a| p[a] - self.exit[a]);
+        if out(from) <= 0.0 {
+            return 0.0;
+        }
+        -6.0 * WEIGHT[toward] * out(VELOCITY[toward].map(f64::from)) * self.speed
+    }
+}
+
 /// Everything a [`GasFlow3d`] is built from. All in lattice units.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GasSetup3d {
@@ -160,6 +220,8 @@ pub struct GasSetup3d {
     pub lids: Banks,
     /// The solid in the gas, if any. Nodes inside it are not gas.
     pub shape: Option<Shape3d>,
+    /// Nozzles' exits that blow gas, if any.
+    pub jets: Vec<Jet>,
 }
 
 /// One link from a gas node into the shape, which Bouzidi's rule closes.
@@ -176,6 +238,11 @@ pub struct Link {
     pub next: Option<usize>,
     /// The node two steps away (`x_f + 2c_i`), if it is gas.
     pub after: Option<usize>,
+    /// What a jet's face adds to the population that comes back; `0` on the shape.
+    pub blow: f64,
+    /// Whether its force counts as the shape's: not on a jet's face or the lip it blows past, whose
+    /// force is the engine's thrust and what the nozzle takes from it.
+    pub felt: bool,
 }
 
 /// The grid a setup describes, without its gas: which nodes are solid, the links into the shape,
@@ -225,6 +292,7 @@ impl GasLayout {
             banks,
             lids,
             ref shape,
+            ref jets,
         } = *setup;
         assert!(
             nx >= 3 && ny >= 3 && nz >= 3,
@@ -261,11 +329,19 @@ impl GasLayout {
             ],
         };
         let solid: Vec<bool> = (0..n)
-            .map(|k| shape.as_ref().is_some_and(|s| s.contains(grid.point(k))))
+            .map(|k| {
+                let p = grid.point(k);
+                jets.iter().any(|jet| jet.plugs(p))
+                    || (shape.as_ref().is_some_and(|s| s.contains(p))
+                        && !jets.iter().any(|jet| jet.clears(p)))
+            })
             .collect();
-        let links = shape
-            .as_ref()
-            .map_or_else(Vec::new, |shape| grid.links_into(&solid, shape));
+        let solid = if jets.is_empty() {
+            solid
+        } else {
+            grid.sealed(solid)
+        };
+        let links = grid.links_into(&solid, shape.as_ref(), jets);
         let mut link_start = vec![0; n + 1];
         for link in &links {
             link_start[link.node + 1] += 1;
@@ -323,14 +399,41 @@ impl Grid {
         Some((to[2] * ny + to[1]) * nx + to[0])
     }
 
-    /// Every link from a gas node into the shape, with where its surface lies, node by node.
-    fn links_into(&self, solid: &[bool], shape: &Shape3d) -> Vec<Link> {
+    /// `solid` with the gas no link joins to the inlet's column made solid too: what a jet's disc shuts
+    /// inside its nozzle, which would slosh there for ever.
+    fn sealed(&self, mut solid: Vec<bool>) -> Vec<bool> {
+        let nx = self.size[0];
+        let mut open = vec![false; solid.len()];
+        let mut reached: Vec<usize> = (0..solid.len())
+            .step_by(nx)
+            .filter(|&k| !solid[k])
+            .collect();
+        for &k in &reached {
+            open[k] = true;
+        }
+        while let Some(k) = reached.pop() {
+            for &c in &VELOCITY[1..] {
+                if let Some(to) = self.neighbour(k, c).filter(|&to| !solid[to] && !open[to]) {
+                    open[to] = true;
+                    reached.push(to);
+                }
+            }
+        }
+        for (solid, open) in solid.iter_mut().zip(open) {
+            *solid |= !open;
+        }
+        solid
+    }
+
+    /// Every link from a gas node into the shape or a jet, with where its surface lies, node by node.
+    fn links_into(&self, solid: &[bool], shape: Option<&Shape3d>, jets: &[Jet]) -> Vec<Link> {
         let mut links = Vec::new();
         for node in 0..solid.len() {
             if solid[node] {
                 continue;
             }
             let at = self.point(node);
+            let felt = !jets.iter().any(|jet| jet.clears(at));
             for (toward, &c) in VELOCITY.iter().enumerate().skip(1) {
                 let Some(wall) = self.neighbour(node, c) else {
                     continue;
@@ -338,7 +441,26 @@ impl Grid {
                 if !solid[wall] {
                     continue;
                 }
-                let q = shape.crossing(at, c.map(f64::from)).unwrap_or(0.5);
+                let blow = jets
+                    .iter()
+                    .find(|jet| jet.plugs(self.point(wall)))
+                    .map_or(0.0, |jet| jet.blown(at, toward));
+                if blow != 0.0 {
+                    // Half-way along the link, as Ladd's: nothing to interpolate from.
+                    links.push(Link {
+                        node,
+                        toward,
+                        q: 0.5,
+                        next: None,
+                        after: None,
+                        blow,
+                        felt: false,
+                    });
+                    continue;
+                }
+                let q = shape
+                    .and_then(|shape| shape.crossing(at, c.map(f64::from)))
+                    .unwrap_or(0.5);
                 let gas = |k: Option<usize>| k.filter(|&k| !solid[k]);
                 let back = c.map(|v| -v);
                 let next = gas(self.neighbour(node, back));
@@ -349,6 +471,8 @@ impl Grid {
                     q,
                     next,
                     after,
+                    blow: 0.0,
+                    felt,
                 });
             }
         }
@@ -590,7 +714,8 @@ impl Before<'_> {
 
     /// Bouzidi's quadratic interpolated bounce-back on the node's links into the shape, and the
     /// force they put on it (Wen et al.'s momentum exchange, the shape at rest); as in two
-    /// dimensions, where the equations are cited.
+    /// dimensions, where the equations are cited. A jet's links add what it blows, and with its
+    /// lip's are left out of the force: that is the drag, without the jets' thrust.
     fn bounce_off_shape(&self, node: usize, f: &mut [f64; DIRECTIONS]) -> [f64; 3] {
         let mut force = [0.0; 3];
         for link in &self.links[self.link_start[node]..self.link_start[node + 1]] {
@@ -610,9 +735,12 @@ impl Before<'_> {
                 }
                 _ => reached,
             };
-            f[back] = returned;
+            f[back] = returned + link.blow;
+            if !link.felt {
+                continue;
+            }
             for (a, c) in VELOCITY[into].into_iter().enumerate() {
-                force[a] += c as f64 * (reached + returned);
+                force[a] += c as f64 * (reached + returned - 2.0 * WEIGHT[into]);
             }
         }
         force
@@ -756,7 +884,10 @@ impl GasFlow3d {
             .sum()
     }
 
-    /// The force the gas put on the shape in the last step, `[x, y, z]`, momentum per step.
+    /// The force the gas put on the shape in the last step, `[x, y, z]`, momentum per step: its
+    /// friction, and its pressure above the gas's at rest (density `1`). The rest pressure pushes
+    /// equally all round a shape the gas surrounds; but no gas reaches under one that stands on the
+    /// floor, and counting it there would press the shape down by the whole atmosphere.
     pub fn force(&self) -> [f64; 3] {
         self.force
     }

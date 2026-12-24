@@ -9,13 +9,20 @@
 //!
 //! # The views
 //!
-//! - **The shape**, a mesh of its signed distance ([`surface_nets`]), lit.
+//! - **The shape**, its Blender model in its materials ([`shape_parts`]), lit.
 //! - **A coloured slice** across the box at a height, its fragment shader
 //!   (`assets/shaders/gas_slice.wgsl`) reading the gas's fields where they are: its speed, its
 //!   pressure coefficient, or its vorticity about the vertical. The solid shows grey.
-//! - **Smoke**: particles released from a rake upstream at the slice's height, drawn as streaks
-//!   ([`crate::compute::gas_tracers`]); they show the streaklines a smoke wind tunnel shows.
-//! - **Flow lines**: streamlines of the gas as it is now, from the same rake.
+//! - **Smoke**: one layer of particles, released all along a rake upstream at the slice's height,
+//!   drawn as streaks ([`crate::compute::gas_tracers`]) and shaded in bands, as a smoke wind
+//!   tunnel's streaklines. The more there are the fainter each ([`smoke_opacity`]).
+//! - **Flow lines**: from the same rake, through the flow averaged over time, or through the gas as
+//!   it is now ([`GasSettings::average_flow_lines`]).
+//!
+//! The slice, the smoke and the lines show one layer of the gas, at one height
+//! ([`GasSettings::slice_height`]), which the menu and two keys raise and lower
+//! ([`gas_layer_keys_system`]). The smoke rides the gas in three dimensions, so a shape can still
+//! push it up or down out of the layer it was released in.
 //!
 //! The smoke and the lines are drawn by one shader (`assets/shaders/gas_segments.wgsl`), a ribbon
 //! a segment facing the camera, placed from the GPU's buffers. The views' switches, what the slice
@@ -40,8 +47,9 @@ use bevy::pbr::{
 };
 use bevy::prelude::{
     default, AlphaMode, App, ButtonInput, ClearColor, Color, Commands, Component, DetectChanges,
-    EventReader, Gizmos, IntoSystemConfigs, KeyCode, Mesh, Meshable, PerspectiveProjection,
-    Plane3d, Plugin, Query, Res, ResMut, Resource, StateScoped, Transform, Update, Visibility,
+    EventReader, Gizmos, IntoSystemConfigs, KeyCode, Local, Mesh, Meshable, PerspectiveProjection,
+    Plane3d, Plugin, Query, Real, Res, ResMut, Resource, StateScoped, Time, Transform, Update,
+    Visibility,
 };
 use bevy::reflect::TypePath;
 use bevy::render::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
@@ -53,12 +61,12 @@ use bevy::render::view::NoFrustumCulling;
 use bevy::state::state::StateTransitionEvent;
 
 use crate::bindings::{keymap_or_default, Action, KeyMap};
-use crate::compute::gas_tracers::{GpuGasTracers, Rake, TracerSetup};
+use crate::compute::gas_tracers::{ExhaustSetup, GpuGasTracers, Rake, TracerSetup};
 use crate::compute::lattice_boltzmann::{max_nodes, GpuGas};
-use crate::fluid::gas_shapes::Shape3d;
+use crate::fluid::gas_mesh::Model;
 use crate::fluid::gas_twin::GasTwin;
 use crate::fluid::lattice_boltzmann::Banks;
-use crate::fluid::lattice_boltzmann_3d::{GasLayout, GasSetup3d, SOUND_SPEED_SQ};
+use crate::fluid::lattice_boltzmann_3d::{GasLayout, GasSetup3d, Jet, SOUND_SPEED_SQ};
 use crate::input::camera::{CameraSettings, OwnSpeed};
 use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::gas::{
@@ -66,7 +74,7 @@ use crate::projects::fluids::gas::{
 };
 use crate::render::constants::{
     GAS_BACKGROUND, GAS_FORCE_HISTORY_STEPS, GAS_LINE_WIDTH_CELLS, GAS_SEGMENTS_SHADER_PATH,
-    GAS_SHAPE_MESH_SPACING, GAS_SLICE_SHADER_PATH, GAS_SMOKE_WIDTH_CELLS,
+    GAS_SLICE_SHADER_PATH, GAS_SMOKE_WIDTH_CELLS, GAS_SMOOTH_EDGE_DEG,
 };
 use crate::render::showing::{transition, Showing, Switching};
 use crate::render::stream::yaw_pitch;
@@ -74,8 +82,6 @@ use crate::render::stream_gpu::StreamDevice;
 
 impl Resource for GasSettings {}
 
-/// The most samples [`surface_nets`] takes; a coarser spacing keeps a large shape under it.
-const MAX_MESH_SAMPLES: f64 = 4.0e6; // ALGORITHM CONSTANT: bounding the mesh's cost
 /// The most steps a frame the keys can ask for: the GPU's history holds a submission's forces.
 const MAX_STEPS_PER_FRAME: u32 = 256; // ALGORITHM CONSTANT: the force history's size
 /// How much of the force history the averages and the shedding frequency are taken over: the later
@@ -88,15 +94,29 @@ const SETTLED_FRACTION: f64 = 0.5; // ALGORITHM CONSTANT: leaving out the start-
 /// shedding came every `1650`. Twice the sound's time keeps the ringing out with room to spare,
 /// and shedding (a Strouhal number near `0.2` at Mach under `0.1`) lasts many times it.
 const SHEDDING_OVER_SOUND: f64 = 2.0; // ALGORITHM CONSTANT: sound is not shedding
-/// The smoke's emitters across the rake, and their rows.
-const SMOKE_EMITTERS: [u32; 2] = [32, 3]; // ALGORITHM CONSTANT: the rake's layout
-/// How far the rake reaches either side of the shape, in shape sizes, and how far it spreads up
-/// and down from the slice.
-const RAKE_REACH: (f32, f32) = (2.0, 0.15); // ALGORITHM CONSTANT: the rake's layout
+/// The bands the smoke is shaded in across the rake.
+const SMOKE_BANDS: u32 = 32; // ALGORITHM CONSTANT: the rake's layout
+/// How far the rake reaches either side of the shape, in shape sizes.
+const RAKE_REACH: f32 = 2.0; // ALGORITHM CONSTANT: the rake's layout
+/// How long a layer key is held before the layer sweeps, `s`, and how long the sweep takes from the
+/// floor to the lid.
+const LAYER_SWEEP_S: (f32, f32) = (0.3, 6.0); // ALGORITHM CONSTANT: the layer keys' feel
 /// A smoke particle's life, in times the wind takes to cross the box.
 const SMOKE_LIFE_CROSSINGS: f32 = 1.5; // ALGORITHM CONSTANT: the smoke's reach
 /// A streak's length, in steps of the gas's travel.
 const STREAK_STEPS: f32 = 24.0; // ALGORITHM CONSTANT: the streaks' look
+/// How dense the smoke is drawn in the middle of a band, as an optical depth: `1 − e^−1.5` of what
+/// is behind it hidden, `78 %`.
+const SMOKE_DEPTH: f32 = 1.5; // ALGORITHM CONSTANT: the smoke's look
+/// The most opaque one streak is drawn.
+const STREAK_OPACITY: f32 = 0.55; // ALGORITHM CONSTANT: the streaks' look
+/// The exhaust's particles, over all the engines.
+const EXHAUST_PARTICLES: u32 = 120_000; // ALGORITHM CONSTANT: the exhaust's look
+/// How dense the exhaust is drawn, as an optical depth, were it spread evenly behind its nozzles.
+const EXHAUST_DEPTH: f32 = 2.5; // ALGORITHM CONSTANT: the exhaust's look
+/// How far back the average flow reaches, in times the wind takes to pass the shape: some four
+/// sheddings at a Strouhal number of `0.2`, so the average hardly swings with them.
+const LINE_MEAN_PASSES: f32 = 20.0; // ALGORITHM CONSTANT: the averaged lines' steadiness
 /// A flow line's points, per node of the box's length: a line half a node a point runs twice as far
 /// as the box is long, for the ones that wind round.
 const LINE_POINTS_PER_NODE: f32 = 2.0; // ALGORITHM CONSTANT: the lines' reach
@@ -136,190 +156,59 @@ impl GridView {
     }
 }
 
-/// A mesh in the lattice's coordinates: positions, normals (outward) and triangles.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ShapeMesh {
-    /// Vertices, in nodes.
-    pub positions: Vec<[f64; 3]>,
-    /// Their normals: the distance's gradient there.
-    pub normals: Vec<[f64; 3]>,
-    /// Triangles, three indices each.
-    pub indices: Vec<u32>,
-}
-
-/// The surface `distance = 0` between `low` and `high`, sampled every `spacing`, after Gibson's
-/// surface nets (Sarah F. Frisken Gibson, "Constrained Elastic SurfaceNets: Generating Smooth
-/// Models from Binary Segmented Data", MERL TR99-24, April 1999, §3.1): one node in each cube of
-/// eight samples the surface crosses, joined to the nodes of the cubes beside it. She starts each
-/// node at its cube's centre and relaxes it, kept inside its cube, because her data are binary;
-/// ours are distances, so each node is placed at once at the mean of its cube's edge crossings
-/// (each linear between the edge's two samples), with no relaxation. The faces are a quad across
-/// each sampled edge the surface crosses, joining the four cubes round it. Its normals are the
-/// distance's gradient, so the winding does not matter (the mesh is drawn from both sides).
-pub fn surface_nets(
-    distance: impl Fn([f64; 3]) -> f64,
-    low: [f64; 3],
-    high: [f64; 3],
-    spacing: f64,
-) -> ShapeMesh {
-    let span: [f64; 3] = std::array::from_fn(|a| (high[a] - low[a]).max(spacing));
-    let volume = span[0] * span[1] * span[2];
-    let h = spacing.max((volume / MAX_MESH_SAMPLES).cbrt());
-    let n: [usize; 3] = std::array::from_fn(|a| (span[a] / h).ceil() as usize + 1);
-    let point = |i: usize, j: usize, k: usize| {
-        [
-            low[0] + i as f64 * h,
-            low[1] + j as f64 * h,
-            low[2] + k as f64 * h,
-        ]
-    };
-    let at = |i: usize, j: usize, k: usize| (k * n[1] + j) * n[0] + i;
-    let mut value = vec![0.0; n[0] * n[1] * n[2]];
-    for k in 0..n[2] {
-        for j in 0..n[1] {
-            for i in 0..n[0] {
-                value[at(i, j, k)] = distance(point(i, j, k));
-            }
-        }
-    }
-    let inside = |v: f64| v <= 0.0;
-    // A cell's vertex, if the surface crosses it: cell (i, j, k) has corners i..=i+1 and so on.
-    let cells = [n[0] - 1, n[1] - 1, n[2] - 1];
-    let cell_at = |i: usize, j: usize, k: usize| (k * cells[1] + j) * cells[0] + i;
-    let mut vertex = vec![u32::MAX; cells[0] * cells[1] * cells[2]];
-    let mut mesh = ShapeMesh::default();
-    const EDGES: [[usize; 2]; 12] = [
-        [0, 1],
-        [2, 3],
-        [4, 5],
-        [6, 7],
-        [0, 2],
-        [1, 3],
-        [4, 6],
-        [5, 7],
-        [0, 4],
-        [1, 5],
-        [2, 6],
-        [3, 7],
-    ];
-    let gradient = |p: [f64; 3]| {
-        let e = 0.1 * h;
-        let g: [f64; 3] = std::array::from_fn(|a| {
-            let (mut plus, mut minus) = (p, p);
-            plus[a] += e;
-            minus[a] -= e;
-            distance(plus) - distance(minus)
-        });
-        let length = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-300);
-        g.map(|v| v / length)
-    };
-    for k in 0..cells[2] {
-        for j in 0..cells[1] {
-            for i in 0..cells[0] {
-                let corner = |c: usize| (i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1));
-                let values: [f64; 8] = std::array::from_fn(|c| {
-                    let (a, b, d) = corner(c);
-                    value[at(a, b, d)]
-                });
-                let count = values.iter().filter(|v| inside(**v)).count();
-                if count == 0 || count == 8 {
-                    continue;
-                }
-                let mut sum = [0.0; 3];
-                let mut crossings = 0.0;
-                for [a, b] in EDGES {
-                    if inside(values[a]) == inside(values[b]) {
-                        continue;
-                    }
-                    let t = values[a] / (values[a] - values[b]);
-                    let (pa, pb) = (corner(a), corner(b));
-                    let (pa, pb) = (point(pa.0, pa.1, pa.2), point(pb.0, pb.1, pb.2));
-                    for axis in 0..3 {
-                        sum[axis] += pa[axis] + t * (pb[axis] - pa[axis]);
-                    }
-                    crossings += 1.0;
-                }
-                let p = sum.map(|s| s / crossings);
-                vertex[cell_at(i, j, k)] = mesh.positions.len() as u32;
-                mesh.positions.push(p);
-                mesh.normals.push(gradient(p));
-            }
-        }
-    }
-    // A quad across each sampled edge the surface crosses, from the four cells that share it.
-    for k in 0..n[2] {
-        for j in 0..n[1] {
-            for i in 0..n[0] {
-                let here = inside(value[at(i, j, k)]);
-                for axis in 0..3 {
-                    let next = [
-                        i + (axis == 0) as usize,
-                        j + (axis == 1) as usize,
-                        k + (axis == 2) as usize,
-                    ];
-                    if next[0] >= n[0] || next[1] >= n[1] || next[2] >= n[2] {
-                        continue;
-                    }
-                    if here == inside(value[at(next[0], next[1], next[2])]) {
-                        continue;
-                    }
-                    // The other two axes, each stepped back by 0 or 1.
-                    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-                    let base = [i, j, k];
-                    if base[u] == 0 || base[v] == 0 || base[u] > cells[u] || base[v] > cells[v] {
-                        continue;
-                    }
-                    let cell = |du: usize, dv: usize| {
-                        let mut c = base;
-                        c[u] -= du;
-                        c[v] -= dv;
-                        if c[0] >= cells[0] || c[1] >= cells[1] || c[2] >= cells[2] {
-                            return u32::MAX;
-                        }
-                        vertex[cell_at(c[0], c[1], c[2])]
-                    };
-                    let quad = [cell(1, 1), cell(0, 1), cell(0, 0), cell(1, 0)];
-                    if quad.contains(&u32::MAX) {
-                        continue;
-                    }
-                    mesh.indices
-                        .extend([quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]);
-                }
-            }
-        }
-    }
-    mesh
-}
-
-/// The shape's mesh, sampled every [`GAS_SHAPE_MESH_SPACING`] nodes within the box.
-pub fn shape_mesh(shape: &Shape3d, size: [usize; 3]) -> ShapeMesh {
-    let (low, high) = shape.bounds();
-    let pad = 2.0 * GAS_SHAPE_MESH_SPACING;
-    let low: [f64; 3] = std::array::from_fn(|a| (low[a] - pad).max(-0.5));
-    let high: [f64; 3] = std::array::from_fn(|a| (high[a] + pad).min(size[a] as f64 - 0.5));
-    surface_nets(|p| shape.distance(p), low, high, GAS_SHAPE_MESH_SPACING)
-}
-
-/// A Bevy mesh of `mesh` placed in the world by `grid`.
-pub fn bevy_mesh(mesh: &ShapeMesh, grid: &GridView) -> Mesh {
-    let positions: Vec<[f32; 3]> = mesh
-        .positions
+/// The model (in nodes) as Bevy meshes placed in the world by `grid`, one a material, with that
+/// material's index. Each corner's normal is the mean, by area, of its faces' that meet within
+/// [`GAS_SMOOTH_EDGE_DEG`] of its own, so round parts are smooth and edges stay sharp.
+pub fn shape_parts(model: &Model, grid: &GridView) -> Vec<(usize, Mesh)> {
+    let world: Vec<Vec3> = model.corners.iter().map(|&c| grid.world(c)).collect();
+    // Twice each face's area, along its normal; lattice to world is a rotation, so windings hold.
+    // In nodes, so a small model's faces do not underflow.
+    let per_node = 1.0 / grid.cell_m as f32;
+    let faces: Vec<Vec3> = model
+        .triangles
         .iter()
-        .map(|p| grid.world(*p).to_array())
+        .map(|t| {
+            let [a, b, c] = t.map(|i| world[i as usize] * per_node);
+            (b - a).cross(c - a)
+        })
         .collect();
-    // Lattice to world turns `(x, y, z)` to `(X, −Z, Y)`, a rotation: normals turn the same.
-    let normals: Vec<[f32; 3]> = mesh
-        .normals
-        .iter()
-        .map(|n| [n[0] as f32, n[2] as f32, -n[1] as f32])
-        .collect();
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-    .with_inserted_indices(Indices::U32(mesh.indices.clone()))
+    let mut around: Vec<Vec<u32>> = vec![Vec::new(); world.len()];
+    for (f, t) in model.triangles.iter().enumerate() {
+        for &corner in t {
+            around[corner as usize].push(f as u32);
+        }
+    }
+    let smooth = GAS_SMOOTH_EDGE_DEG.to_radians().cos() as f32;
+    // A material's positions and normals.
+    type Part = (Vec<[f32; 3]>, Vec<[f32; 3]>);
+    let mut parts: Vec<Part> = vec![Default::default(); model.materials.len()];
+    for (f, t) in model.triangles.iter().enumerate() {
+        let own = faces[f].normalize_or_zero();
+        let (positions, normals) = &mut parts[model.material_of[f] as usize];
+        for &corner in t {
+            let sum: Vec3 = around[corner as usize]
+                .iter()
+                .map(|&g| faces[g as usize])
+                .filter(|n| n.normalize_or_zero().dot(own) >= smooth)
+                .sum();
+            positions.push(world[corner as usize].to_array());
+            normals.push(sum.try_normalize().unwrap_or(own).to_array());
+        }
+    }
+    parts
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (positions, _))| !positions.is_empty())
+        .map(|(material, (positions, normals))| {
+            let mesh = Mesh::new(
+                PrimitiveTopology::TriangleList,
+                RenderAssetUsages::RENDER_WORLD,
+            )
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+            (material, mesh)
+        })
+        .collect()
 }
 
 /// A mesh of `segments` ribbons, four vertices each, which the segments' shader places from their
@@ -449,6 +338,8 @@ pub enum GasPart {
     Slice,
     /// The smoke.
     Smoke,
+    /// The rocket's exhaust.
+    Exhaust,
     /// The flow lines.
     Lines,
 }
@@ -596,6 +487,7 @@ impl Plugin for GasViewPlugin {
                 Update,
                 (
                     gas_keys_system,
+                    gas_layer_keys_system,
                     step_gas_system,
                     gas_view_settings_system,
                     draw_gas_box_system,
@@ -627,19 +519,15 @@ pub fn leave_gas_system(
     }
 }
 
-/// The rake at the slice's height: across `±` `RAKE_REACH` shape sizes of the shape, held inside
-/// the box, and a little up and down from the slice.
+/// The rake at the slice's height, one layer: across `±` `RAKE_REACH` shape sizes of the shape, held
+/// inside the box.
 pub fn rake_at(run: &GasRun, grid: &GridView, slice_height: f64) -> Rake {
-    let [_, ny, nz] = grid.size.map(|n| n as f32);
-    let size = run.size_nodes as f32;
     let y = run.centre[1] as f32;
-    let z = grid.row_at(slice_height) as f32;
-    let (reach, spread) = (RAKE_REACH.0 * size, RAKE_REACH.1 * size);
+    let reach = RAKE_REACH * run.size_nodes as f32;
     [
         (y - reach).max(0.5),
-        (y + reach).min(ny - 1.5),
-        (z - spread).max(0.0),
-        (z + spread).min(nz - 1.0),
+        (y + reach).min(grid.size[1] as f32 - 1.5),
+        grid.row_at(slice_height) as f32,
     ]
 }
 
@@ -724,27 +612,42 @@ pub fn spawn_gas_system(
     let speed = run.lattice_speed as f32;
     let tracer_setup = TracerSetup {
         particles: settings.smoke,
-        emitters: SMOKE_EMITTERS,
+        bands: SMOKE_BANDS,
         lines: settings.flow_lines,
         points: (LINE_POINTS_PER_NODE * nx as f32) as u32,
         life_steps: SMOKE_LIFE_CROSSINGS * nx as f32 / speed,
         streak_steps: STREAK_STEPS,
+        mean_steps: LINE_MEAN_PASSES * run.size_nodes as f32 / speed,
         wind: speed,
     };
     let rake = rake_at(&run, &grid, settings.slice_height);
-    let tracers = GpuGasTracers::new(gpu, &gas, &params, tracer_setup, rake);
+    // The exhaust lives as long as the wind takes to carry it from the nozzles out of the box.
+    let jets = &run.setup.jets;
+    let behind = jets
+        .first()
+        .map_or(0.0, |jet| nx as f32 - jet.exit[0] as f32);
+    let exhaust = ExhaustSetup {
+        particles: EXHAUST_PARTICLES,
+        life_steps: behind / speed,
+    };
+    let tracers = GpuGasTracers::new(gpu, &gas, &params, tracer_setup, rake)
+        .with_exhaust(&gas, jets, exhaust);
     let cell = run.units.cell_m as f32;
     let grid_uniform = Vec4::new(nx as f32, ny as f32, nz as f32, cell);
 
     // The shape.
-    if let Some(shape) = &run.setup.shape {
+    for (material, mesh) in shape_parts(&run.drawn, &grid) {
+        let look = &run.drawn.materials[material];
+        let [red, green, blue] = look.colour;
         commands.spawn((
             PbrBundle {
-                mesh: meshes.add(bevy_mesh(&shape_mesh(shape, grid.size), &grid)),
+                mesh: meshes.add(mesh),
                 material: materials.add(StandardMaterial {
-                    base_color: Color::srgb(0.72, 0.72, 0.75),
-                    perceptual_roughness: 0.55,
-                    metallic: 0.1,
+                    base_color: Color::linear_rgb(red, green, blue),
+                    perceptual_roughness: look.roughness,
+                    metallic: look.metallic,
+                    // A user's model may be open, or wound inside out.
+                    double_sided: true,
                     cull_mode: None,
                     ..default()
                 }),
@@ -784,15 +687,27 @@ pub fn spawn_gas_system(
         ));
     }
     // The smoke and the lines.
+    let opacity = smoke_opacity(&tracer_setup, rake, nx);
     if let Some(mut segment_materials) = segment_materials {
         let setup = tracers.setup();
+        let blown = tracers.exhaust_buffer().map(|(buffer, count)| {
+            let opacity = exhaust_opacity(jets, behind, count);
+            (
+                GasPart::Exhaust,
+                buffer,
+                count,
+                GAS_SMOKE_WIDTH_CELLS,
+                Vec4::new(1.0, 1.0, 1.0, opacity),
+                2.0,
+            )
+        });
         for (part, buffer, count, width, colour, kind) in [
             (
                 GasPart::Smoke,
                 tracers.smoke_buffer(),
                 setup.particles,
                 GAS_SMOKE_WIDTH_CELLS,
-                Vec4::new(1.0, 1.0, 1.0, 0.55),
+                Vec4::new(1.0, 1.0, 1.0, opacity),
                 0.0,
             ),
             (
@@ -803,12 +718,16 @@ pub fn spawn_gas_system(
                 Vec4::new(1.0, 1.0, 1.0, 0.9),
                 1.0,
             ),
-        ] {
+        ]
+        .into_iter()
+        .chain(blown)
+        {
             if count == 0 {
                 continue;
             }
             let visible = match part {
                 GasPart::Smoke => settings.show_smoke,
+                GasPart::Exhaust => true,
                 _ => settings.show_flow_lines,
             };
             commands.spawn((
@@ -929,6 +848,93 @@ pub fn gas_keys_system(
     }
 }
 
+/// How opaque each streak of the smoke is drawn: the fainter the more there are, so that more
+/// particles are finer smoke and not a solid white one. The streaks in the box at the wind's speed,
+/// each as long as `streak_steps` carries it and as wide as [`GAS_SMOKE_WIDTH_CELLS`] with soft
+/// edges (two thirds of its opacity on average), lie so many deep over the layer; together they come
+/// to [`SMOKE_DEPTH`].
+pub fn smoke_opacity(setup: &TracerSetup, rake: Rake, nx: usize) -> f32 {
+    let layer = (rake[1] - rake[0]).max(1.0) * nx as f32;
+    let shown = setup.particles as f32 / SMOKE_LIFE_CROSSINGS;
+    let deep = shown * setup.streak_steps * setup.wind * GAS_SMOKE_WIDTH_CELLS / layer;
+    (1.5 * SMOKE_DEPTH / deep.max(1e-6)).min(STREAK_OPACITY)
+}
+
+/// How opaque each streak of the exhaust is drawn, for `count` particles from `jets` with `behind`
+/// nodes of box behind them: as [`smoke_opacity`], to [`EXHAUST_DEPTH`], over a plume as wide as the
+/// nozzles stand.
+pub fn exhaust_opacity(jets: &[Jet], behind: f32, count: u32) -> f32 {
+    let Some(first) = jets.first() else {
+        return 0.0;
+    };
+    let reach = |jet: &Jet| (jet.exit[1] - first.exit[1]).abs() + jet.radius;
+    let wide = 2.0 * jets.iter().map(reach).fold(0.0, f64::max) as f32;
+    let streak = STREAK_STEPS * first.speed as f32;
+    let deep = count as f32 * streak * GAS_SMOKE_WIDTH_CELLS / (wide * behind).max(1.0);
+    (1.5 * EXHAUST_DEPTH / deep.max(1e-6)).min(STREAK_OPACITY)
+}
+
+/// Where a layer key moves the layer from `height` (a fraction of the box's): up (`1`) or down
+/// (`-1`) a row of nodes when it is first pressed, then, `held_s` past the wait, a sweep over the
+/// frame's `frame_s`.
+pub fn layer_moved(
+    grid: &GridView,
+    height: f64,
+    direction: f64,
+    first: bool,
+    held_s: f32,
+    frame_s: f32,
+) -> f64 {
+    let top = (grid.size[2] as f64 - 1.0).max(1.0);
+    let (wait, sweep) = LAYER_SWEEP_S;
+    let moved = if first {
+        (grid.row_at(height) + direction) / top
+    } else if held_s > wait {
+        height + direction * f64::from(frame_s / sweep)
+    } else {
+        height
+    };
+    moved.clamp(0.0, 1.0)
+}
+
+/// The layer keys: raise or lower the slice, the smoke and the flow lines together, a row a press,
+/// or sweeping while held ([`layer_moved`]). Works while the gas is paused.
+pub fn gas_layer_keys_system(
+    keys: Res<ButtonInput<KeyCode>>,
+    keymap: Option<Res<KeyMap>>,
+    time: Res<Time<Real>>,
+    view: Option<Res<GasView>>,
+    mut settings: ResMut<GasSettings>,
+    mut held_s: Local<f32>,
+) {
+    let Some(view) = view else {
+        return;
+    };
+    let keymap = keymap_or_default(&keymap);
+    let pushed = |action| f64::from(u8::from(keymap.pressed(&keys, action)));
+    let direction = pushed(Action::LayerUp) - pushed(Action::LayerDown);
+    if direction == 0.0 {
+        *held_s = 0.0;
+        return;
+    }
+    let first = keymap.just_pressed(&keys, Action::LayerUp)
+        || keymap.just_pressed(&keys, Action::LayerDown);
+    let frame_s = time.delta_seconds();
+    *held_s = if first { 0.0 } else { *held_s + frame_s };
+    let height = layer_moved(
+        &view.grid,
+        settings.slice_height,
+        direction,
+        first,
+        *held_s,
+        frame_s,
+    );
+    // Written only when it moves, so nothing else sees the settings change.
+    if height != settings.slice_height {
+        settings.slice_height = height;
+    }
+}
+
 /// One frame of the gas: take the forces of the steps the GPU has finished, queue the next steps
 /// and the smoke and lines after them, and work out the panel's figures.
 pub fn step_gas_system(
@@ -987,7 +993,8 @@ pub fn step_gas_system(
     view.gpu.submit(steps);
     view.submitted = if view.gpu.is_pending() { steps } else { 0 };
     let rake = rake_at(&view.run, &view.grid, settings.slice_height);
-    view.tracers.submit(view.submitted, rake);
+    view.tracers
+        .submit(view.submitted, rake, settings.average_flow_lines);
 }
 
 /// The views' switches, what the slice shows and its height, as the menu changes them.
@@ -1014,6 +1021,7 @@ pub fn gas_view_settings_system(
         let visible = match part {
             GasPart::Slice => settings.show_slice,
             GasPart::Smoke => settings.show_smoke,
+            GasPart::Exhaust => true,
             GasPart::Lines => settings.show_flow_lines,
         };
         *visibility = shown(visible);

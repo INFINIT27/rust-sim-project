@@ -548,6 +548,18 @@ pub const GAS_UPSTREAM_SIZES: f64 = 5.0;
 /// error and less margin before the scheme fails; slower, the opposite.
 pub const GAS_LATTICE_SPEED: f64 = 0.05;
 
+/// How fast the rocket's engines blow, in winds.
+///
+/// **Why this value.** Three: with the wind at [`GAS_LATTICE_SPEED`], the fastest the lattice takes
+/// (`0.15` nodes a step, the wind's own limit in `gas.toml`), so the jets outrun the air as much as
+/// this solver can show. Not the real engines' `2,981 m/s` (supersonic and hot, which a
+/// gas that stands in for an incompressible one at one temperature cannot be).
+///
+/// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
+///
+/// **If you change it.** `0` turns the engines off. Faster needs a slower `lattice_speed`.
+pub const GAS_EXHAUST_WINDS: f64 = 3.0;
+
 /// Smagorinsky's constant `C` (the square of the usual `C_s`).
 ///
 /// **Why this value.** `0.02`, which keeps the under-resolved wake at `Re = 2000` bounded and moves
@@ -595,12 +607,13 @@ pub const GAS_MAX_NODES: usize = 16_000_000;
 
 /// The smoke particles the rake releases, and the flow lines drawn.
 ///
-/// **Why this value.** Forty thousand particles draw the streaklines densely; forty-eight flow
-/// lines, sixteen across at three heights.
+/// **Why this value.** Forty thousand particles fill the cylinder's layer with smoke; forty-eight flow
+/// lines span the rake closely enough to show the wake.
 ///
 /// **Used by.** [`GasSettings::default`](crate::projects::fluids::gas::GasSettings).
 ///
-/// **If you change it.** Each particle is a streak drawn every frame.
+/// **If you change it.** Each particle is a streak drawn every frame; more are finer smoke, each fainter
+/// ([`smoke_opacity`](crate::render::gas::smoke_opacity)).
 pub const GAS_SMOKE: (u32, u32) = (40_000, 48);
 
 /// The wing's section and angle of attack, in degrees, and its span in chords.

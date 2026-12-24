@@ -10,8 +10,8 @@ pressure_pa = 101325.0
 # a Kármán vortex street, shedding at Roshko's Strouhal number of about 0.18.
 wind_m_s = 0.1
 
-# The shape: cylinder, sphere, block, wing, car (Ahmed's body), rocket, airliner (NASA CRM wing),
-# sedan, racecar (open wheels), building (CAARC), turbine (NREL 5 MW), bridge (a 5:1 deck) or
+# The shape: cylinder, sphere, block, wing, car (Ahmed's body), rocket (Saturn V), airliner (NASA
+# CRM wing), sedan, racecar (open wheels), building (CAARC), turbine (NREL 5 MW), bridge (a 5:1 deck) or
 # model (a file of your own, below). Left out, box_sizes, upstream_sizes and cells_across take
 # the values that fit the shape; choosing a shape in the menu sets them too.
 shape = "cylinder"
@@ -28,6 +28,9 @@ wing_span_sizes = 4.0
 car_slant_deg = 25.0
 # The rocket's or the airliner's pitch, nose up, in degrees.
 pitch_deg = 0.0
+# How fast the rocket's engines blow, in winds; 0 for off. Times lattice_speed (below) it may be at
+# most 0.15, the fastest the solver takes: a real exhaust is far faster, and hot.
+exhaust_winds = 3.0
 # A model of your own: an .stl (binary or text) or an .obj file, which of its axes points into
 # the wind (x, -x, y, -y, z or -z), which points up, and whether it stands on the floor. It is
 # scaled so its length along the wind is size_m.
@@ -58,8 +61,12 @@ smoke = 40000
 flow_lines = 48
 show_smoke = true
 show_flow_lines = false
-# The coloured slice across the box: what it shows (speed, pressure or vorticity), and its height,
-# a fraction of the box's.
+# Whether the lines follow the flow averaged over time (steady), or the gas at this instant (which
+# in a turbulent wake changes every frame).
+average_flow_lines = true
+# The coloured slice across the box: what it shows (speed, pressure or vorticity), and the height,
+# a fraction of the box's, of the one layer the slice, the smoke and the flow lines show (Page Up
+# and Page Down move it).
 show_slice = true
 slice = "vorticity"
 slice_height = 0.5

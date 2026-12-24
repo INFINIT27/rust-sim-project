@@ -1581,6 +1581,19 @@ pub fn gas_groups() -> Vec<Group<GasSettings>> {
                 .hint("The rocket's or the airliner's angle of attack, nose up.")
                 .enabled_when(|g| g.shape.pitches())
                 .applies(restart),
+                Field::<GasSettings>::number(
+                    "Exhaust (winds)",
+                    |g| g.exhaust_winds,
+                    |g, v| g.exhaust_winds = v,
+                    0.0..=30.0,
+                    0.5,
+                )
+                .hint(
+                    "How fast the rocket's engines blow; 0 for off. Past 0.15 over the lattice speed \
+                     the solver cannot follow.",
+                )
+                .enabled_when(|g| g.shape == GasShapeKind::Rocket)
+                .applies(restart),
                 Field::<GasSettings>::toggle(
                     "Model on the floor",
                     "Stands on the floor",
@@ -1703,6 +1716,16 @@ pub fn gas_groups() -> Vec<Group<GasSettings>> {
                     |g| g.show_flow_lines,
                     |g, v| g.show_flow_lines = v,
                 ),
+                Field::<GasSettings>::toggle(
+                    "Averaged lines",
+                    "Trace the flow lines through the average flow",
+                    |g| g.average_flow_lines,
+                    |g, v| g.average_flow_lines = v,
+                )
+                .hint(
+                    "On, the lines are steady: the flow averaged over time. Off, they follow the gas at \
+                     this instant, which in a turbulent wake changes every frame.",
+                ),
                 Field::<GasSettings>::count(
                     "Flow lines",
                     |g| f64::from(g.flow_lines),
@@ -1724,11 +1747,15 @@ pub fn gas_groups() -> Vec<Group<GasSettings>> {
                     |g, q| g.slice = q,
                 ),
                 Field::<GasSettings>::slider(
-                    "Slice height",
+                    "Layer height",
                     |g| g.slice_height,
                     |g, v| g.slice_height = v,
                     0.0..=1.0,
                     false,
+                )
+                .hint(
+                    "Where the slice, the smoke and the flow lines are: 0 the floor, 1 the top. Page Up \
+                     and Page Down (Controls) move it too.",
                 ),
                 Field::<GasSettings>::number(
                     "Camera speed (m/s)",

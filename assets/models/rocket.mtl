@@ -1,0 +1,21 @@
+# Linear base colour (Kd), roughness (Pr) and metalness (Pm).
+newmtl white_paint
+Kd 0.8 0.81 0.82
+Pr 0.25
+Pm 0.0
+newmtl black_paint
+Kd 0.012 0.012 0.013
+Pr 0.35
+Pm 0.0
+newmtl silver_paint
+Kd 0.42 0.44 0.47
+Pr 0.25
+Pm 0.6
+newmtl alloy
+Kd 0.55 0.56 0.58
+Pr 0.28
+Pm 0.9
+newmtl dark
+Kd 0.006 0.006 0.007
+Pr 0.8
+Pm 0.0
