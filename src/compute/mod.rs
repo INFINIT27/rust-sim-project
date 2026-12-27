@@ -12,6 +12,7 @@
 //! | [`profiler`] | [`profiler::GpuProfile`]: the GPU pass timer, from timestamp queries (`RGA_GPU_PROFILE`). |
 //! | [`lattice_boltzmann`] | [`lattice_boltzmann::GpuGas`]: the three-dimensional gas (D3Q19), and `lattice_boltzmann.wgsl`, the transcription of `fluid::gas_twin`. |
 //! | [`gas_tracers`] | [`gas_tracers::GpuGasTracers`]: smoke and flow lines through the gas, and `gas_tracers.wgsl`. |
+//! | [`plasma_ions`] | [`plasma_ions::GpuPlasma`]: a tokamak's ions, each on its own orbit, and `plasma_ions.wgsl`. |
 //! | [`constants`] | The workgroup size and the switch's name. |
 //!
 //! The app uses it when it can and falls back to the CPU when it cannot: no GPU, the switch off, a
@@ -30,5 +31,6 @@ pub mod device;
 pub mod gas_tracers;
 pub mod lattice_boltzmann;
 pub mod particles;
+pub mod plasma_ions;
 pub mod profiler;
 pub mod shallow_water;

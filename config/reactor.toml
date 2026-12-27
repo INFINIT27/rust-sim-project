@@ -1,0 +1,61 @@
+# The fusion reactor of experiment_14 (`cargo run --release -- reactor`). Every key is optional; see
+# config/README.md. The machine and the second group apply when it next starts; the rest at once from
+# the menu. Needs a GPU: the ions are followed there and nowhere else.
+
+# The tokamak: iter or sparc. Left out, field_t, current_ma, density_e20, heating_mw, pellet_mm3,
+# pellets_per_s and gas_pa_m3_s are the machine's own; choosing a machine in the menu sets them too.
+machine = "iter"
+# The coils' field at the middle of the plasma, in tesla, and the current through the plasma, in
+# megaamperes. The current twists the field, which is what holds the plasma.
+# field_t = 5.3
+# current_ma = 15.0
+# The density the pellets are to keep up: electrons, in 10^20 per cubic metre. Denser fuel fuses more, up
+# to Greenwald's limit. ITER's 0.69 is the density at which this model gives ITER's 500 MW: chosen, not
+# published.
+# density_e20 = 0.69
+# Heating from outside, in megawatts.
+# heating_mw = 50.0
+# The fuel, shot in as pellets of ice from the inner wall: one's volume in cubic millimetres, and the most a
+# second (0 shoots none, and the plasma empties). One is shot whenever the plasma is half of one short.
+# pellet_mm3 = 92.0
+# pellets_per_s = 4.0
+# The share of the pellets that is tritium.
+tritium_share = 0.5
+# Deuterium let in as gas at the top, in Pa m^3/s. Next to none of it gets into the plasma: it goes down
+# to the divertor and keeps the pressure there up.
+# gas_pa_m3_s = 100.0
+# How hard the divertor's pumps pull, over what it was designed for. Less, and more of what leaves the
+# plasma comes back, helium with it, which crowds out the fuel; at 0 they are off.
+pumping = 1.0
+# How well the plasma holds its heat, over the usual by experiments.
+confinement = 1.0
+# How many seconds of the plasma's warming and cooling pass a real second. The ions run on a clock
+# of their own, in slow motion.
+discharge_pace = 1.0
+
+# The average temperature it starts at, in keV (1 keV is 11.6 million degrees).
+start_kev = 2.0
+# How full it is at the start: the share of the density above.
+start_fill = 0.2
+# Fuel ions followed; reactions followed at once at a gigawatt of fusion (fewer at less); and the
+# ions' steps a frame.
+fuel_ions = 60000
+reactions = 500
+steps_per_frame = 64
+# The camera's speed, in m/s.
+camera_speed_m_s = 6.0
+
+# What is drawn.
+show_fuel = true
+show_alphas = true
+show_neutrons = true
+# The pellets, the gas, and what leaves the plasma for the divertor and the pumps.
+show_exhaust = true
+show_field_lines = true
+show_glow = true
+show_machine = true
+# The coloured cut through the plasma, and what colours it: temperature, density or fusion.
+# The panel at the lower right: a cut through the whole machine, by temperature and by pressure.
+show_cutaway = true
+show_section = true
+section = "temperature"

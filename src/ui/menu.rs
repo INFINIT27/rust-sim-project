@@ -76,6 +76,7 @@ use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::projects::catalog::{CatalogEntry, Project};
 use crate::projects::fluids::creek::CreekSettings;
 use crate::projects::fluids::gas::GasSettings;
+use crate::projects::fluids::reactor::ReactorSettings;
 use crate::projects::fluids::stream::StreamSettings;
 use crate::projects::interstellar::catalog::ExperimentSpec;
 use crate::projects::interstellar::selection::Selection;
@@ -99,8 +100,9 @@ use crate::ui::crosshair::CrosshairConfig;
 use crate::ui::hud::DebugPanel;
 use crate::ui::settings::{
     arrival_group, camera_group, collision_group, compass_group, creek_groups, crosshair_group,
-    draw_group, gas_groups, in_use, interstellar, marked, solver_group, stream_groups, tab_file,
-    tab_project, tab_title, tab_uses, trails_group, unused_note, video_group, wormhole_group,
+    draw_group, gas_groups, in_use, interstellar, marked, reactor_groups, solver_group,
+    stream_groups, tab_file, tab_project, tab_title, tab_uses, trails_group, unused_note,
+    video_group, wormhole_group,
 };
 use crate::ui::stream_hud::stream_rows;
 
@@ -211,12 +213,14 @@ pub enum SaveTarget {
     Creek,
     /// `gas.toml`.
     Gas,
+    /// `reactor.toml`.
+    Reactor,
 }
 
 impl SaveTarget {
     /// Every page that has a file, so the whole configuration can be written at once (which is
     /// what a relaunch does, to carry unsaved changes into the new run).
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Controls,
         Self::Video,
         Self::Camera,
@@ -228,6 +232,7 @@ impl SaveTarget {
         Self::Stream,
         Self::Creek,
         Self::Gas,
+        Self::Reactor,
     ];
 
     /// The file a Settings tab saves.
@@ -244,6 +249,7 @@ impl SaveTarget {
             SettingsTab::Stream => Self::Stream,
             SettingsTab::Creek => Self::Creek,
             SettingsTab::Gas => Self::Gas,
+            SettingsTab::Reactor => Self::Reactor,
         }
     }
 }
@@ -397,6 +403,7 @@ pub struct MenuSettings<'w> {
     stream: ResMut<'w, StreamSettings>,
     creek: ResMut<'w, CreekSettings>,
     gas: ResMut<'w, GasSettings>,
+    reactor: ResMut<'w, ReactorSettings>,
     performance: Option<ResMut<'w, PerformanceSettings>>,
     mission: Option<ResMut<'w, Mission>>,
     debug_panel: ResMut<'w, DebugPanel>,
@@ -795,6 +802,11 @@ fn settings_page(
                 draw_group(ui, &mut s.gas, &group, page, running);
             }
         }
+        SettingsTab::Reactor => {
+            for group in reactor_groups() {
+                draw_group(ui, &mut s.reactor, &group, page, running);
+            }
+        }
     }
     true
 }
@@ -841,6 +853,7 @@ fn reset_tab(tab: SettingsTab, menu: &mut MenuState, s: &mut MenuSettings) {
         SettingsTab::Stream => edit_copy(&mut s.stream, |c| *c = StreamSettings::default()),
         SettingsTab::Creek => edit_copy(&mut s.creek, |c| *c = CreekSettings::default()),
         SettingsTab::Gas => edit_copy(&mut s.gas, |c| *c = GasSettings::default()),
+        SettingsTab::Reactor => edit_copy(&mut s.reactor, |c| *c = ReactorSettings::default()),
     }
 }
 

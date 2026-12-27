@@ -304,7 +304,8 @@ fn every_page_with_a_file_is_in_save_target_all() {
             | SaveTarget::Spacecraft
             | SaveTarget::Stream
             | SaveTarget::Creek
-            | SaveTarget::Gas => {}
+            | SaveTarget::Gas
+            | SaveTarget::Reactor => {}
         }
     }
     for (i, a) in SaveTarget::ALL.iter().enumerate() {

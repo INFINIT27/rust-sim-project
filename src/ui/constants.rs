@@ -506,3 +506,125 @@ pub const WORMHOLE_MAP_CAMERA_SRGBA: [u8; 4] = [120, 255, 120, 255];
 ///
 /// **If you change it.** Keep it short enough for [`WORMHOLE_MAP_WIDTH_PX`].
 pub const WORMHOLE_MAP_CAPTION: &str = "one slice: the sheet is space, the gaps are nowhere";
+
+/// The chart of the reactor's plasma's mass: across and up, in logical pixels.
+///
+/// **Why this value.** As wide as the panel's text, and low enough to leave the plasma in view.
+///
+/// **Used by.** [`crate::ui::reactor_hud`].
+///
+/// **If you change it.** Wider widens the panel.
+pub const REACTOR_CHART_PX: [f32; 2] = [420.0, 90.0];
+
+/// How high the cut through the reactor is drawn, in logical pixels.
+///
+/// **Why this value.** High enough to tell the vessel's two shells apart, and low enough to leave the scene in view.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Its width goes with it.
+pub const REACTOR_CUT_HIGH_PX: f32 = 300.0;
+
+/// A colour scale under it: across and up, in logical pixels.
+///
+/// **Why this value.** Two fit side by side under the picture.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Wider widens the panel.
+pub const REACTOR_CUT_BAR_PX: [f32; 2] = [70.0, 9.0];
+
+/// How often it is coloured again, in seconds.
+///
+/// **Why this value.** A pellet's dip is seen, and most frames do not pay for it.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Shorter costs more a second.
+pub const REACTOR_CUT_REFRESH_S: f64 = 0.2;
+
+/// The ends of the machine's temperature scale, in kelvin, by powers of ten.
+///
+/// **Why this value.** From ITER's coils, at `4.5 K`, to where tungsten melts, `3695 K`.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** What is past an end has its colour.
+pub const REACTOR_CUT_TEMPERATURES_K: (f64, f64) = (4.5, 3695.0);
+
+/// The ends of the machine's pressure scale, in pascals, by powers of ten.
+///
+/// **Why this value.** From the gas under the divertor to a coil's own field.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** As [`REACTOR_CUT_TEMPERATURES_K`].
+pub const REACTOR_CUT_PRESSURES_PA: (f64, f64) = (1.0, 1.0e8);
+
+/// The top of the plasma's temperature scale (`°C`) and of its pressure's (pascals): ITER's, then SPARC's.
+///
+/// **Why this value.** Chosen: a little over what the middle of each comes to as shipped, and fixed, so that a change shows.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** What is past it is white.
+pub const REACTOR_CUT_PLASMA_MOST: [(f64, f64); 2] = [(3.0e8, 1.0e6), (3.0e8, 3.0e6)];
+
+/// The machine's colours from the least to the most, sRGB.
+///
+/// **Why this value.** From blue through grey to orange. The water, at `100 °C`, is two thirds of the way up and dull, so a plate
+/// that glows stands out from it.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_CUT_MACHINE_SRGB: [[u8; 3]; 7] = [
+    [28, 60, 150],
+    [50, 105, 190],
+    [95, 150, 200],
+    [135, 145, 155],
+    [140, 115, 95],
+    [230, 95, 40],
+    [255, 235, 150],
+];
+
+/// A part whose figure is not known, sRGB.
+///
+/// **Why this value.** Darker than any of the scale's.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_CUT_UNKNOWN_SRGB: [u8; 3] = [62, 64, 68];
+
+/// Where there is nothing, sRGB.
+///
+/// **Why this value.** Nearly black, as the scene is.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_CUT_BLANK_SRGB: [u8; 3] = [12, 13, 17];
+
+/// The share of the screen's height the reactor's own panel may take before it scrolls.
+///
+/// **Why this value.** It is long with its controls open.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** More reaches further down.
+pub const REACTOR_PANEL_HIGH: f32 = 0.86;
+
+/// Deuterium's, tritium's, helium's and the neutrons' colours in the reactor's panel, sRGB.
+///
+/// **Why this value.** Those they are drawn in (`render::constants::REACTOR_LOOKS`), as near as text can be.
+///
+/// **Used by.** [`crate::ui::reactor_hud`]: the key and the chart.
+///
+/// **If you change it.** Change the looks with it.
+pub const REACTOR_KEY_SRGB: [[u8; 3]; 4] = [
+    [90, 170, 255],
+    [180, 130, 255],
+    [255, 180, 60],
+    [150, 255, 185],
+];

@@ -1,0 +1,66 @@
+//! A tokamak: a ring of plasma held by a magnetic field, and the limits it runs under.
+//!
+//! Coils round the ring make the strong toroidal field, along the ring. A current driven through
+//! the plasma itself makes the weaker poloidal field, round its cross-section. Together they twist,
+//! which is what holds the particles ([`super::orbit`]).
+
+use std::f64::consts::PI;
+
+/// A tokamak's size, shape, field and current.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tokamak {
+    /// `R₀`: from the axis to the middle of the plasma.
+    pub major_radius_m: f64,
+    /// `a`: half the plasma's width.
+    pub minor_radius_m: f64,
+    /// `κ`: its height over its width, at its edge.
+    pub elongation: f64,
+    /// `δ`: how far its top leans towards the axis, over `a`. A D has `δ > 0`.
+    pub triangularity: f64,
+    /// `B₀`: the coils' field at `R₀`.
+    pub field_t: f64,
+    /// `I_p`: the current through the plasma.
+    pub current_a: f64,
+}
+
+impl Tokamak {
+    /// `ε = a/R₀`.
+    pub fn inverse_aspect_ratio(&self) -> f64 {
+        self.minor_radius_m / self.major_radius_m
+    }
+
+    /// Whether these describe a ring of plasma: everything finite and positive, the hole in the
+    /// middle open, and `0 ≤ δ < 1`.
+    pub fn is_valid(&self) -> bool {
+        let positive = [
+            self.major_radius_m,
+            self.minor_radius_m,
+            self.elongation,
+            self.field_t,
+            self.current_a,
+        ];
+        positive.iter().all(|v| v.is_finite() && *v > 0.0)
+            && self.inverse_aspect_ratio() < 1.0
+            && (0.0..1.0).contains(&self.triangularity)
+    }
+
+    /// The most electrons per cubic metre it can hold, averaged along a line through the middle,
+    /// before the plasma's edge cools and the discharge ends: `n_G = 10¹⁴ I_p/(πa²)`.
+    ///
+    /// Greenwald's limit, as the UKAEA's PROCESS documents it
+    /// (<https://ukaea.github.io/PROCESS/physics-models/plasma_density/>, read 2026-12-26). It is a rule
+    /// drawn from experiments.
+    pub fn greenwald_density_m3(&self) -> f64 {
+        1.0e14 * self.current_a / (PI * self.minor_radius_m * self.minor_radius_m)
+    }
+
+    /// `β_N = β(%) a B₀ / I_p(MA)` for a plasma of volume-averaged pressure over magnetic pressure
+    /// `beta`. Plasmas above about `3` tend to break up.
+    ///
+    /// Troyon's scaling, as PROCESS documents it
+    /// (<https://ukaea.github.io/PROCESS/physics-models/plasma_beta/plasma_beta/>, read 2026-12-26 as a
+    /// summary; held in the tests to Creely et al.'s Table 2).
+    pub fn normalised_beta(&self, beta: f64) -> f64 {
+        100.0 * beta * self.minor_radius_m * self.field_t / (self.current_a * 1.0e-6)
+    }
+}

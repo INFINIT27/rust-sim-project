@@ -14,11 +14,13 @@ pub enum FluidExperimentId {
     Creek,
     /// Wind past a shape: air through a box round a cylinder, sphere, block, wing or car.
     Gas,
+    /// A fusion reactor: a tokamak's plasma, held by its field and burning.
+    Reactor,
 }
 
 impl FluidExperimentId {
     /// Every fluid experiment, in catalog order.
-    pub const ALL: [Self; 3] = [Self::Stream, Self::Creek, Self::Gas];
+    pub const ALL: [Self; 4] = [Self::Stream, Self::Creek, Self::Gas, Self::Reactor];
 
     /// The canonical slug, numbered after the interstellar experiments.
     #[inline]
@@ -27,6 +29,7 @@ impl FluidExperimentId {
             Self::Stream => "experiment_11",
             Self::Creek => "experiment_12",
             Self::Gas => "experiment_13",
+            Self::Reactor => "experiment_14",
         }
     }
 
@@ -37,6 +40,7 @@ impl FluidExperimentId {
             Self::Stream => "Water in a stream",
             Self::Creek => "A shallow creek",
             Self::Gas => "Gas past a shape",
+            Self::Reactor => "A fusion reactor",
         }
     }
 
@@ -59,6 +63,11 @@ impl FluidExperimentId {
                  GPU: a cylinder sheds a Kármán vortex street, and the drag, the lift and the \
                  shedding frequency are measured. Also a sphere, a block, a wing and a car."
             }
+            Self::Reactor => {
+                "ITER cut open: heat its plasma till it burns. Every ion follows its own path in the \
+                 magnetic field; fusion throws out a neutron, which leaves, and a helium nucleus, which \
+                 the field keeps. Turn the heating, the fuel and the field, and watch the power."
+            }
         }
     }
 
@@ -69,6 +78,7 @@ impl FluidExperimentId {
             Self::Stream => &["11", "stream", "water"],
             Self::Creek => &["12", "creek", "brook"],
             Self::Gas => &["13", "gas", "wind"],
+            Self::Reactor => &["14", "reactor", "fusion", "tokamak"],
         }
     }
 

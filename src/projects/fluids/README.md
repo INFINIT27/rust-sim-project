@@ -1,39 +1,45 @@
-# `src/projects/fluids/` — water and air, at the scale you could stand in
+# `src/projects/fluids/` — water, air and a plasma, at the scale you could stand in
 
 > **Purpose:** The fluid experiments: their catalog, and each one's world. `experiment_11`,
-> water in a stream; `experiment_12`, a shallow creek; `experiment_13`, gas past a shape.
+> water in a stream; `experiment_12`, a shallow creek; `experiment_13`, gas past a shape;
+> `experiment_14`, a fusion reactor.
 > **Edit here to:** change a stream's shape, flow or rocks, or the gas's air, wind, shape or box,
 > in code (its shipped values), or add a fluid experiment.
 > **Not here:** the solvers are in [`src/fluid/`](../../fluid/README.md), the gas's GPU kernels in
 > [`src/compute/`](../../compute/README.md). Drawing and stepping the water are in
 > `render/stream.rs` (on the GPU, `render/stream_gpu.rs`), the gas in `render/gas.rs`; their
 > panels in `ui/stream_hud.rs` and `ui/gas_hud.rs`; the settings files are `config/stream.toml`,
-> `config/creek.toml` and `config/gas.toml`. Picking an experiment from the command line is in
+> `config/creek.toml`, `config/gas.toml` and `config/reactor.toml`. The reactor's physics is in
+> [`src/physics_utils/plasma/`](../../physics_utils/plasma/README.md), its ions in `compute/`, its view in
+> `render/reactor.rs` and its panels in `ui/reactor_hud.rs` and `ui/reactor_cutaway.rs`. Picking an experiment from the command line is in
 > `projects/launch.rs`.
 
 A fluid experiment is not a `Scene`: the scene's unit is `10⁹ m`, and a stream is metres across.
 The water is a [`ShallowWater`](../../fluid/shallow_water.rs) grid, with metres for its units; the
-gas a lattice Boltzmann box in lattice units, which `gas.rs` scales to metres. `main.rs` runs all
-three in the in-place app (`run_in_place`), which also holds the experiment picker and switches
+gas a lattice Boltzmann box in lattice units, which `gas.rs` scales to metres. The reactor's plasma is
+no grid: each ion is followed on its own. `main.rs` runs all four in the in-place app (`run_in_place`), which also holds the experiment picker and switches
 between them without a restart (`render/showing.rs`): the window, the free-fly camera,
-`StreamViewPlugin`, `StreamGpuPlugin`, `StreamHudPlugin`, `GasViewPlugin`, `GasHudPlugin`, the
-picker, and the menu every experiment shares, where `Esc` > Settings > Stream, Creek and Gas edit
+`StreamViewPlugin`, `StreamGpuPlugin`, `StreamHudPlugin`, `GasViewPlugin`, `GasHudPlugin`,
+`ReactorViewPlugin`, `ReactorHudPlugin`, the picker, and the menu every experiment shares, where `Esc` > Settings > Stream, Creek, Gas and Reactor edit
 their files. None of the space experiments' plugins are added. `StreamSettings::check`,
-`CreekSettings::check` and `GasSettings::check` are the rules their files must meet; the menu
-checks an edit with them before applying it. The gas runs on the GPU only (it shares the water's
-device, `StreamDevice`); without one its panel says so.
+`CreekSettings::check`, `GasSettings::check` and `ReactorSettings::check` are the rules their files must meet; the menu
+checks an edit with them before applying it. The gas and the reactor run on the GPU only (they share the
+water's device, `StreamDevice`); without one their panels say so.
 
 ## What lives here
 
 | File | Job |
 | --- | --- |
 | `mod.rs` | Declares the project. |
-| `catalog.rs` | `FluidExperimentId`: the fluid experiments, numbered after the interstellar ones (`experiment_11`, aliases `11`, `stream`, `water`; `experiment_12`, aliases `12`, `creek`, `brook`; `experiment_13`, aliases `13`, `gas`, `wind`). |
+| `catalog.rs` | `FluidExperimentId`: the fluid experiments, numbered after the interstellar ones (`experiment_11`, aliases `11`, `stream`, `water`; `experiment_12`, aliases `12`, `creek`, `brook`; `experiment_13`, aliases `13`, `gas`, `wind`; `experiment_14`, aliases `14`, `reactor`, `fusion`, `tokamak`). |
 | `stream.rs` | `StreamSettings` (`config/stream.toml`), `Rock`, and `build_stream`, which turns them into a grid with the water already running: the inflow, the outlet held at the normal depth, the pool behind the sill filled. Also the normal depth and the level the sill holds the pool to. `stream_setup` adds its colours, banks and camera. |
 | `creek.rs` | `CreekSettings` (`config/creek.toml`), `Step`, and `build_creek`: a valley `100 m` long carved into terrain (not walled), its gravel channel winding on a sine eased straight at both ends, riffles between the bends and pools at them, a point bar inside each bend, pebbles (smooth seeded noise), a waterfall (its face a smoothstep across the whole valley, bare dark rock, a plunge pool scoured at its foot, no boulders on it), a rock step with a pool below, a narrows between rock walls, and seeded boulders (SplitMix64, as `interstellar::random::Rng` has it). The water comes in across the channel's mouth (an inflow over part of the west side, widened to whole cells) and starts level at Manning's normal depth over the even bed. `creek_setup` adds its colours and camera, the camera below the waterfall looking back up at it. |
 | `gas.rs` | `experiment_13`, gas past a shape. `GasSettings` (`config/gas.toml`: the air's temperature and pressure, the wind, the shape and its size, the wing's NACA digits, angle and span, the car's slant, the rocket's or the airliner's pitch, a model's file, axes and footing, the box in shape sizes, tunnel walls or open sides, the resolution, the lattice speed, Smagorinsky's `C`, the outlet's viscous layer, the views), with `check` (the box at least twice the shape's `extent` across and up, half a size of gas before and behind it); `GasShapeKind` (cylinder, sphere, block, wing, car; the Saturn V, an airliner, a saloon and an open-wheel racing car, a wind turbine; the CAARC building and the BARC bridge deck, sharp blocks; a model file). Each built-in one is a Blender model in `assets/models/` (`models_dir`, `tools/blender/`), which `GasRun::drawn` holds placed for the renderer; the gas flows past the same model (`fluid::gas_mesh`), or past the formula where there is an exact one (cylinder, sphere, block, wing, building, deck). The wing's section and the car's slant move the model's corners. Each has its `fit` (`ShapeFit`: a box, a distance from the inlet and nodes across that hold it, which the menu sets on choosing it and `gas.toml` assumes when they are left out). `SliceQuantity` is speed, pressure or vorticity. `build_gas` (or `try_build_gas`, which says why a model cannot be read) turns them into a `GasRun`: the lattice's `GasSetup3d` with the shape placed, the `Air` (`fluid::air`), the `LatticeUnits` that turn lattice numbers into metres, seconds, newtons and pascals, the Reynolds and Mach numbers, and the start (the wind everywhere, with a nudge across the wake so a symmetric shape starts shedding). `shedding_frequency` reads the strongest peak of the lift's spectrum (block-averaged, Hann-windowed, refined between bins), if it stands `PEAK_OVER_MEDIAN` above the band's median, so a turbulent wake's many crossings of its mean are not periods; `mach_warning` cautions past `COMPRESSIBLE_MACH` (`0.3`), giving the air's `stagnation_density_rise`; `roshko_strouhal` is Roshko's (NACA Report 1191, Eqs. 2a and 2b); `naca_digits` reads a four-digit section. The rocket's five engines are jets (`Posed::engines`), blowing at `exhaust_winds` times the wind, off at `0`. |
+| `reactor.rs` | `experiment_14`, a fusion reactor. `ReactorSettings` (`config/reactor.toml`), `ReactorMachine` (ITER or SPARC, and how each is run), `SectionQuantity`. `Burn`: what is in the plasma, its average temperature and its power, moved on by `particles::Lifecycle`, and all that has gone in and out. `MassHistory`: the mass of each since the start, for the panel's chart. `ions_drawn`: how many ions to draw of what is there. `hold`: the field in balance with the plasma at a temperature, and what is drawn from it (`HeldPlasma`: the ions' table, where fuel lies and fuses, field lines, surfaces, the ways out to the pumps, the edge's safety factor); it takes most of a second, so the view calls it off the frame. `section_values`, `fuel_births`, `product_speeds_m_s`; `cautions` and `choked`, for what would end a real plasma. |
+| `reactor_flow.rs` | The way into its plasma and out. `exhaust_paths`: along open field lines to a divertor plate, then as gas past the dome, round under the outer plates and through a duct to the next pump the way it was going; `gas_paths`, from the valves at the top; `legs_m`, the plasma's two legs. `pellet_track`, a pellet's way in from the inner wall and what is left of it; `Flight`, one as it is drawn; `streaks`, what flows along the paths, drawn, and slower once it is gas. |
+| `reactor_parts.rs` | Its machine's parts. `VesselCut`: which is where in a cut through the Blender model. `loads`: how hot each is and what presses on it as the plasma burns, from ITER's own design figures; what was not found of SPARC is `None`. |
 | `setup.rs` | `FluidSetup`, what the view needs of any fluid experiment (water, the brink it falls from if any, bed colours, banks, inlet, camera, tracers); `cell_within`, the coarsest cell that keeps a grid under a cell limit (the CPU's fallback); `mix_colour`. |
-| `constants.rs` | The shipped stream and creek: their size, slope, flow, roughness and features, and the cell limits. The module docs work through the depths these give. |
+| `constants.rs` | The shipped stream, creek, gas and reactor: their size, slope, flow, roughness and features, and the cell limits. The module docs work through the depths these give. |
 
 ## Constants
 
@@ -61,6 +67,17 @@ device, `StreamDevice`); without one its panel says so.
 | `GAS_LATTICE_SPEED`, `GAS_SMAGORINSKY`, `GAS_SPONGE_SIZES` | `0.05`; `0.02`; `2` sizes | The solver tests' speed (lattice Mach `0.087`); the model that keeps a fast wind bounded (it raises the cylinder's St by about `7 %` at this resolution); a viscous layer the street dies in before the outlet. |
 | `GAS_STEPS_PER_FRAME`, `GAS_MAX_NODES` | `16`; `16 000 000` | `0.6×` real time at sixty frames a second (`0.35×` measured, drawing at about 35); the most a box may have, `2.4 GB` of populations. |
 | `GAS_SMOKE`, `GAS_WING`, `GAS_CAR_SLANT_DEG` | `40 000` particles, `48` lines; a NACA 0012 at `6°`, `4` chords across; `25°` | Dense streaklines; the symmetric test section; one of the two slants ERCOFTAC's case AC1-05 measured. |
+| `REACTOR_ITER_RUN`, `REACTOR_SPARC_RUN` | `0.69e20 /m³`, `50 MW`; `3.1e20`, `11.1 MW` | ITER's heating is published; its density is **chosen** to give its `500 MW`. SPARC's are Creely et al.'s. |
+| `REACTOR_ITER_FUEL`, `REACTOR_SPARC_FUEL` | `92 mm³`, `4` a second, `100 Pa m³/s`; `10`, `16`, `9` | US ITER's pellets and their usual rate; the gas, and all of SPARC's, **chosen**. |
+| `REACTOR_PUMP_M3_S`, `REACTOR_DIVERTOR_SHARE` | `50 m³/s`; `0.08` of the plasma's volume | Parisi et al. (2024), arXiv:2410.05238, for six pumps (SPARC by its wall's area, **chosen**); **chosen**. |
+| `REACTOR_PLATES`, `REACTOR_DUCT_M`, `REACTOR_TUBE_MOUTH_M`, `REACTOR_GAS_MOUTH_M` and their angles | the ports, in ITER's metres | **Chosen**; `tools/blender/reactor.py` has the same, and a test holds them together. |
+| `REACTOR_PELLET_M_S`, `REACTOR_PELLET_DRAWN_M_S`, `REACTOR_STREAK_M_S` | `300`; `1.5`, `12 m/s` | US ITER's; how fast they are drawn, to be seen. |
+| `REACTOR_PLASMA` | SPARC's shares, peaking and radiation | Used for ITER too, whose own were not found in the open. |
+| `REACTOR_IMPURITIES` | `3%` of the electrons, of charge `8` | What SPARC's published fuel and helium leave. |
+| `REACTOR_START_FILL` | `0.2` | **Chosen**: thin enough at the start to watch the fuel go in. |
+| `REACTOR_START_KEV`, `REACTOR_COLDEST_KEV` | `2`, `0.1 keV` | ITER catches in some six seconds; the floor stands in for the current's own heat. |
+| `REACTOR_FUEL_IONS`, `REACTOR_REACTIONS`, `REACTOR_STEPS_PER_FRAME` | `60 000`; `500` at `1 GW`; `64` | The ring filled evenly; few enough helium nuclei to follow one; `50 ns` a frame. |
+| `REACTOR_PRODUCT_LIFE_S` | `10 µs` | A few turns. A real helium nucleus flies a hundred thousand times longer. |
 
 Each experiment's time scale, tracer count and camera speed are here too. Each constant's docs say
 why it has its value, what uses it, and what changing it does.
@@ -81,6 +98,21 @@ why it has its value, what uses it, and what changing it does.
   crossed at a slant stood an eddy across the outflow side.
 - **A setup, not a view.** Each water experiment returns a `FluidSetup`; the view draws any of
   them. The gas returns a `GasRun`, which `render::gas` draws.
+- **The reactor has two clocks.** Its ions run slowed (`64` steps, `50 ns`, a frame) and its
+  temperature at about real time. The panel gives both, and how many real nuclei each one drawn
+  stands for.
+- **ITER's `500 MW` is fitted, not predicted**: the density was chosen for it. SPARC, whose density is
+  published, settles at `116 MW` for its published `140`.
+- **The plasma's mass is counted, not set.** It fills with fuel from a fifth of its density; helium gathers
+  and, as the density is held, takes the place of twice as many ions of fuel, so the power peaks and then
+  falls for most of a minute. The ions drawn are in proportion: each fuel or spent helium ion stands for as many.
+- **Nothing appears or vanishes.** Fuel comes in pellets from the inner wall, each a tenth of ITER's plasma, so
+  density and power saw up and down; a tenth of each is lost in the tube. What leaves becomes gas
+  under the divertor and is pumped. With the pumps off it all comes back, and helium chokes the burn.
+- **Pellets and streaks are drawn far slower than they go**, and the streaks are not simulated: where they go and
+  how many there are is worked out, how fast is not.
+- **Nothing ends the plasma.** Past a limit (density, beta, the edge's twist) the panel cautions; a
+  disruption is not simulated.
 - **The gas's shipped run sheds.** At `Re 137` the cylinder sheds a clean street (measured in
   the app, `St 0.194`, `C_D 1.54`). The other shapes at the same wind did not shed when run (the
   sphere, the block, the wing and the car, 32 000 steps each); their lift swung only with the

@@ -1,6 +1,6 @@
-# `tools/blender/` — the gas experiment's shapes, modelled in Blender
+# `tools/blender/` — the gas experiment's shapes and the fusion reactor, modelled in Blender
 
-> **Purpose:** makes every built-in shape of `experiment_13`, written to
+> **Purpose:** makes every built-in shape of `experiment_13`, and `experiment_14`'s reactor, written to
 > [`assets/models/`](../../assets/README.md).
 > **Edit here to:** change a shape, its materials, or add one.
 > **Not here:** reading the models (`src/fluid/gas_mesh.rs`) and placing them in the wind
@@ -34,6 +34,19 @@ build_all(root)            # or build_all(root, ["sedan"])
 
 It works in a scene of its own, "Gas shapes", and leaves the open one alone. `build_all` with no
 list also saves that scene as `assets/models/gas_shapes.blend`.
+
+## The reactor
+
+`reactor.py` makes ITER's vessel and coils with the helpers of `gas_shapes.py`, a `100°` wedge about `+x` left
+open to see in. Load it as above (it loads the other itself); `build_reactor(root)` then writes `assets/models/reactor.obj`,
+`.mtl` and `.blend`. Published (<https://en.wikipedia.org/wiki/ITER>): the vessel's inner and outer diameters, its
+height and its two shells, the `18` coils, the solenoid's height and width, and how many blanket blocks and
+divertor cassettes there are. Every other size is generic. The divertor's plates and dome stand where the plasma's
+legs come down; six ducts lead to pumps at its level; the pellets' guide tube runs from an injector there under the
+plasma and up the inner wall; gas valves are at the top: ITER's arrangement (its 2001 design requirements, chapter 9), in
+generic sizes. Their places are also in `src/projects/fluids/constants.rs`, and a test holds the two together. The opening's angle is also in
+`src/render/reactor.rs` (`REACTOR_HALF_CUT_DEG`, in `src/projects/fluids/constants.rs`), and a test holds the model clear of the plasma and of the opening.
+SPARC is drawn with this model scaled down: its own vessel is not modelled.
 
 ## Editing one by hand
 

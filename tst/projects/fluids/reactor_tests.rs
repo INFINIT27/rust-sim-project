@@ -1,0 +1,514 @@
+//! Tests for [`crate::projects::fluids::reactor`], `#[path]`-included into it: the plasma it makes of its
+//! settings, how that burns, and the field that holds it. Settings are written out, but where the
+//! shipped run itself is what is tested.
+
+use super::*;
+use crate::physics_utils::plasma::particles::mass_lost_kg;
+use std::sync::OnceLock;
+
+/// `machine` with 50 MW, at `density_e20`, from 5 keV.
+fn settings(machine: ReactorMachine, density_e20: f64) -> ReactorSettings {
+    ReactorSettings {
+        machine,
+        field_t: machine.tokamak().field_t,
+        current_ma: machine.tokamak().current_a * 1.0e-6,
+        density_e20,
+        heating_mw: 50.0,
+        pellet_mm3: if machine == ReactorMachine::Iter {
+            92.0
+        } else {
+            10.0
+        },
+        pellets_per_s: 16.0,
+        tritium_share: 0.5,
+        gas_pa_m3_s: 0.0,
+        pumping: 1.0,
+        confinement: 1.0,
+        start_kev: 5.0,
+        start_fill: 0.5,
+        discharge_pace: 1.0,
+        fuel_ions: 100,
+        reactions: 10,
+        steps_per_frame: 4,
+        show_fuel: true,
+        show_alphas: true,
+        show_neutrons: true,
+        show_exhaust: true,
+        show_field_lines: true,
+        show_glow: true,
+        show_machine: true,
+        show_cutaway: true,
+        show_section: true,
+        section: SectionQuantity::Temperature,
+        camera_speed_m_s: 5.0,
+    }
+}
+
+/// ITER's volume here: its shape's.
+fn iter_discharge() -> Discharge {
+    let volume = Equilibrium::new(ITER, 0.0).unwrap().volume_m3();
+    settings(ReactorMachine::Iter, 0.7).discharge(volume)
+}
+
+/// How ITER at `density_e20` lives, in its own volume.
+fn iter_life(density_e20: f64) -> Lifecycle {
+    settings(ReactorMachine::Iter, density_e20).lifecycle(iter_discharge().volume_m3)
+}
+
+/// ITER at 8 keV, held: made once, as it takes a while.
+fn held() -> &'static HeldPlasma {
+    static HELD: OnceLock<HeldPlasma> = OnceLock::new();
+    HELD.get_or_init(|| hold(&iter_discharge(), 8.0).unwrap())
+}
+
+/// The fusion power of `burn` over its next 30 s: with every pellet it dips and comes back.
+fn mean_fusion_w(life: &Lifecycle, burn: &mut Burn, heating_w: f64) -> f64 {
+    let mut sum = 0.0;
+    for _ in 0..600 {
+        assert!(burn.advance(life, heating_w, 0.05));
+        sum += burn.flow.fusion_w;
+    }
+    sum / 600.0
+}
+
+/// ITER or SPARC exactly as shipped.
+fn shipped(machine: ReactorMachine) -> ReactorSettings {
+    ReactorSettings::default().with_machine(machine)
+}
+
+/// Where `life` settles with `heating_w`, from half full at 5 keV.
+fn settled(life: &Lifecycle, heating_w: f64) -> Burn {
+    let mut burn = Burn::new(life, 0.5, 5.0).unwrap();
+    for _ in 0..150 {
+        assert!(burn.advance(life, heating_w, 1.0));
+    }
+    burn
+}
+
+#[test]
+fn iter_as_shipped_settles_at_its_500_megawatts_and_ten_times_its_heating() {
+    // The shipped density was chosen for this: `REACTOR_ITER_RUN`.
+    let s = shipped(ReactorMachine::Iter);
+    let life = s.lifecycle(iter_discharge().volume_m3);
+    let mut burn = settled(&life, s.heating_mw * 1.0e6);
+    assert!((burn.time_s - 150.0).abs() < 1e-9);
+    let before = (burn.pellets, burn.tally);
+    let power = mean_fusion_w(&life, &mut burn, s.heating_mw * 1.0e6);
+    println!(
+        "iter at {} keV {power:e}, {} pellets/s, {} Pa, helium {} in gas {}, burned {}",
+        burn.kev,
+        (burn.pellets - before.0) as f64 / 30.0,
+        life.exhaust.pressure_pa(&burn.plasma.gas),
+        burn.contents().helium / burn.contents().fuel(),
+        burn.plasma.gas.helium / burn.plasma.gas.fuel(),
+        (burn.tally.fused - before.1.fused) / (burn.tally.shot.tritium - before.1.shot.tritium)
+    );
+    assert!((power / 500.0e6 - 1.0).abs() < 0.03, "{power:e}");
+    let gain = burn.discharge.gain(power, 50.0e6);
+    assert!((gain / 10.0 - 1.0).abs() < 0.05, "{gain}");
+}
+
+#[test]
+fn a_burn_goes_out_without_heating_and_never_under_the_floor() {
+    let mut life = iter_life(0.7);
+    let mut burn = settled(&life, 50.0e6);
+    let hot = burn.kev;
+    life.discharge.confinement_factor = 0.5;
+    for _ in 0..100 {
+        assert!(burn.advance(&life, 0.0, 1.0));
+    }
+    assert!(hot > 5.0 && burn.kev < 1.0, "{hot} → {}", burn.kev);
+    assert!(burn.kev >= REACTOR_COLDEST_KEV);
+    assert!(burn.flow.fusion_w < 1.0e6);
+}
+
+#[test]
+fn pellets_come_no_faster_than_they_may_and_as_often_as_what_leaves_asks() {
+    let mut life = iter_life(0.7);
+    life.supply.most_per_s = 2.0;
+    // A tenth full, it is short of many: one each half second.
+    let mut burn = Burn::new(&life, 0.1, 5.0).unwrap();
+    for _ in 0..40 {
+        burn.advance(&life, 50.0e6, 0.05);
+    }
+    assert!((4..=5).contains(&burn.pellets), "{}", burn.pellets);
+    assert!((burn.pellets_per_s() - 2.0).abs() < 0.1);
+    // Settled, they make up what is pumped, burned and lost in the tube.
+    life.supply.most_per_s = 16.0;
+    let mut burn = settled(&life, 50.0e6);
+    let (then, was) = (burn.tally, *burn.contents());
+    mean_fusion_w(&life, &mut burn, 50.0e6);
+    let gone = |t: &Tally| t.pumped.fuel() + 2.0 * t.fused + t.spilt.fuel();
+    let kept = burn.contents().fuel() - was.fuel();
+    let shot = burn.tally.shot.fuel() - then.shot.fuel();
+    let used = gone(&burn.tally) - gone(&then) + kept;
+    assert!((shot / used - 1.0).abs() < 0.02, "{shot:e} {used:e}");
+    // A stopped clock shoots none.
+    let pellets = burn.pellets;
+    burn.advance(&life, 50.0e6, 0.0);
+    assert_eq!(burn.pellets, pellets);
+}
+
+#[test]
+fn the_share_inside_a_surface_runs_from_nothing_to_all() {
+    let h = held();
+    assert_eq!((h.inside_at(0.0), h.inside_at(1.0)), (0.0, 1.0));
+    let k = REACTOR_SURFACES / 2;
+    assert!((h.inside_at(h.levels[k]) - h.inside[k]).abs() < 1e-12);
+    let between = h.inside_at(0.5 * (h.levels[k] + h.levels[k + 1]));
+    assert!((between - 0.5 * (h.inside[k] + h.inside[k + 1])).abs() < 1e-12);
+}
+
+#[test]
+fn too_much_gas_under_the_divertor_is_cautioned() {
+    let life = iter_life(0.7);
+    let gas = |pascals: f64| {
+        let one = life.exhaust.pressure_pa(&Contents::mixed(1.0e20, 0.5));
+        Contents::mixed(1.0e20 * pascals / one, 0.5)
+    };
+    assert_eq!(choked(&life, &gas(9.0)), None);
+    assert!(choked(&life, &gas(25.0)).unwrap().starts_with("25 Pa"));
+}
+
+#[test]
+fn a_burn_does_not_depend_on_how_the_frames_fall() {
+    let life = iter_life(0.7);
+    let run = |frames: usize| {
+        let mut burn = Burn::new(&life, 0.2, 2.0).unwrap();
+        for _ in 0..frames {
+            burn.advance(&life, 50.0e6, 4.0 / frames as f64);
+        }
+        [burn.kev, burn.contents().fuel(), burn.contents().helium]
+    };
+    for (coarse, fine) in run(40).into_iter().zip(run(400)) {
+        assert!((coarse / fine - 1.0).abs() < 0.01, "{coarse} {fine}");
+    }
+}
+
+#[test]
+fn hotter_than_the_reactivity_is_known_the_burn_holds_and_says_so() {
+    let mut life = iter_life(0.7);
+    life.discharge.confinement_factor = 3.0;
+    let mut burn = Burn::new(&life, 1.0, 20.0).unwrap();
+    let ran_away = (0..200).any(|_| !burn.advance(&life, 2.0e8, 0.5));
+    assert!(ran_away, "it never did");
+    assert!(burn.kev <= life.hottest_kev() * (1.0 + 1e-9));
+    assert_eq!(Burn::new(&life, 1.0, 50.0), None);
+}
+
+#[test]
+fn the_field_holds_the_pressure_and_everything_drawn_lies_in_the_plasma() {
+    let h = held();
+    let d = iter_discharge();
+    assert!((h.pressure_pa / d.mean_pressure_pa(8.0) - 1.0).abs() < 1e-12);
+    // ITER's edge is about 3.
+    assert!((2.0..5.0).contains(&h.q95), "{}", h.q95);
+    assert_eq!(h.surfaces.len(), REACTOR_SURFACES);
+    assert_eq!(h.levels.len(), h.inside.len());
+    assert!(h.inside.windows(2).all(|w| w[0] < w[1]));
+    assert!((h.inside[REACTOR_SURFACES - 1] - 1.0).abs() < 0.02);
+    for b in h.fuel.iter().chain(&h.reactions) {
+        assert!(h.equilibrium.contains(b.r_m, b.z_m));
+    }
+    // The fuel fuses further in than it lies.
+    let mean =
+        |places: &[Birth]| places.iter().map(|b| b.inside).sum::<f64>() / places.len() as f64;
+    assert!(mean(&h.reactions) < 0.7 * mean(&h.fuel));
+    let count: usize = REACTOR_FIELD_LINES.iter().map(|l| l.1).sum();
+    assert_eq!(h.lines.len(), count);
+    for (level, line) in &h.lines {
+        assert_eq!(line.len(), REACTOR_LINE_POINTS);
+        for [x, y, z] in line {
+            let flux = h.equilibrium.normalised_flux(x.hypot(*z), *y);
+            assert!((flux - level).abs() < 0.02, "{flux} for {level}");
+        }
+    }
+}
+
+#[test]
+fn a_current_too_weak_for_the_pressure_is_refused() {
+    let mut d = iter_discharge();
+    d.machine.current_a = 0.5e6;
+    let why = hold(&d, 15.0).unwrap_err();
+    assert!(why.contains("0.5 MA"), "{why}");
+}
+
+#[test]
+fn the_section_is_brightest_in_the_middle_and_fusion_fades_soonest() {
+    let d = iter_discharge();
+    let full = d.fuel_density_at_m3(0.0);
+    let at = |q| section_values(held(), &d, 8.0, q, full);
+    let (heat, fuel, fusion) = (
+        at(SectionQuantity::Temperature),
+        at(SectionQuantity::Density),
+        at(SectionQuantity::Fusion),
+    );
+    for values in [&heat, &fuel, &fusion] {
+        assert_eq!(values.len(), REACTOR_SURFACES + 1);
+        assert_eq!(values[0], 1.0);
+        assert!(values.windows(2).all(|w| w[1] <= w[0]));
+    }
+    let half = REACTOR_SURFACES / 2;
+    assert!(fusion[half] < heat[half] && heat[half] < fuel[half]);
+    // Half the fuel shows half as bright; the others are against their own most.
+    let mut thin = d;
+    thin.fuel_fraction *= 0.5;
+    let thin = section_values(held(), &thin, 8.0, SectionQuantity::Density, full);
+    assert!((thin[0] - 0.5).abs() < 1e-12);
+}
+
+#[test]
+fn the_fuel_is_as_hot_as_the_plasma_where_it_is_born_and_the_products_as_fast_as_they_should_be() {
+    let d = iter_discharge();
+    let h = held();
+    use crate::physics_utils::plasma::constants::DEUTERON;
+    for (b, [r, _, spread]) in h.fuel.iter().zip(fuel_births(h, &d, DEUTERON, 8.0)) {
+        assert_eq!(b.r_m as f32, r);
+        let kev = DEUTERON.mass_kg * f64::from(spread).powi(2) / JOULES_PER_KEV;
+        assert!((kev / d.temperature_at_kev(8.0, b.inside) - 1.0).abs() < 1e-5);
+    }
+    // 3.5 and 14.1 MeV: some 13 and 51 thousand km/s, the momenta equal and opposite.
+    let [alpha, neutron] = product_speeds_m_s();
+    assert!((alpha / 1.30e7 - 1.0).abs() < 0.01, "{alpha:e}");
+    assert!((neutron / 5.13e7 - 1.0).abs() < 0.02, "{neutron:e}");
+}
+
+#[test]
+fn the_panel_cautions_only_past_a_limit() {
+    let h = held();
+    let calm = settings(ReactorMachine::Iter, 0.7);
+    let volume = h.equilibrium.volume_m3();
+    assert!(cautions(&calm, h, &calm.discharge(volume), 8.0).is_empty());
+    let crowded = settings(ReactorMachine::Iter, 1.5);
+    let said = cautions(&crowded, h, &crowded.discharge(volume), 8.0);
+    assert!(said.iter().any(|s| s.contains("Greenwald")), "{said:?}");
+    let mut weak = settings(ReactorMachine::Iter, 0.9);
+    weak.field_t = 2.0;
+    let said = cautions(&weak, h, &weak.discharge(volume), 9.0);
+    assert!(said.iter().any(|s| s.contains("beta")), "{said:?}");
+    let kinked = HeldPlasma {
+        q95: 1.6,
+        ..h.clone()
+    };
+    let said = cautions(&calm, &kinked, &calm.discharge(volume), 8.0);
+    assert!(said.iter().any(|s| s.contains("kinks")), "{said:?}");
+}
+
+#[test]
+fn choosing_a_machine_sets_its_run_and_every_key_reads_back() {
+    for machine in ReactorMachine::ALL {
+        let run = machine.operation();
+        let s = settings(ReactorMachine::Iter, 0.2).with_machine(machine);
+        assert_eq!((s.machine, s.field_t), (machine, run.field_t));
+        assert_eq!(
+            (s.density_e20, s.heating_mw),
+            (run.density_e20, run.heating_mw)
+        );
+        assert_eq!(
+            (s.pellet_mm3, s.pellets_per_s, s.gas_pa_m3_s),
+            (run.pellet_mm3, run.pellets_per_s, run.gas_pa_m3_s)
+        );
+        assert_eq!(s.start_kev, 5.0, "the rest is kept");
+        assert!(s.check().is_ok());
+        assert_eq!(ReactorMachine::from_key(machine.key()), Some(machine));
+    }
+    for quantity in SectionQuantity::ALL {
+        assert_eq!(SectionQuantity::from_key(quantity.key()), Some(quantity));
+    }
+    let mut bad = settings(ReactorMachine::Iter, 0.7);
+    bad.current_ma = f64::NAN;
+    assert!(bad.check().unwrap_err().contains("current_ma"));
+}
+
+#[test]
+fn sparc_as_shipped_settles_at_the_power_its_docs_give() {
+    // 116 MW, for Creely et al.'s 140: `REACTOR_SPARC_RUN`.
+    let s = shipped(ReactorMachine::Sparc);
+    let volume = Equilibrium::new(s.tokamak(), 0.0).unwrap().volume_m3();
+    let life = s.lifecycle(volume);
+    let mut burn = settled(&life, s.heating_mw * 1.0e6);
+    let shot = burn.pellets;
+    let megawatts = mean_fusion_w(&life, &mut burn, s.heating_mw * 1.0e6) * 1.0e-6;
+    println!(
+        "sparc {megawatts}, {} pellets/s, {} Pa, helium {}",
+        (burn.pellets - shot) as f64 / 30.0,
+        life.exhaust.pressure_pa(&burn.plasma.gas),
+        burn.contents().helium / life.electrons(burn.contents())
+    );
+    assert!((megawatts - 116.0).abs() < 1.5, "{megawatts}");
+}
+
+#[test]
+fn iter_catches_in_some_six_seconds_and_its_helium_takes_a_minute() {
+    // `REACTOR_START_KEV`: nine tenths of the way to where it settles; and its helium the same.
+    let run = ReactorMachine::Iter.operation();
+    let life = shipped(ReactorMachine::Iter).lifecycle(iter_discharge().volume_m3);
+    let end = settled(&life, run.heating_mw * 1.0e6);
+    let mut burn = Burn::new(&life, REACTOR_START_FILL, REACTOR_START_KEV).unwrap();
+    let mut caught = None;
+    while burn.contents().helium < 0.98 * end.contents().helium && burn.time_s < 200.0 {
+        assert!(burn.advance(&life, run.heating_mw * 1.0e6, 0.1));
+        if caught.is_none() && burn.kev > 0.9 * end.kev {
+            caught = Some(burn.time_s);
+        }
+    }
+    let caught = caught.expect("it caught");
+    println!("caught {caught}, helium {}", burn.time_s);
+    assert!((4.0..8.0).contains(&caught), "{caught}");
+    assert!((35.0..65.0).contains(&burn.time_s), "{}", burn.time_s);
+}
+
+#[test]
+fn helium_takes_the_place_of_fuel_and_the_power_falls() {
+    // Full of fuel and hot, at one density: as helium gathers there is less fuel, and less power.
+    let life = iter_life(0.7);
+    let mut burn = Burn::new(&life, 1.0, 10.0).unwrap();
+    for _ in 0..50 {
+        burn.advance(&life, 50.0e6, 0.1);
+    }
+    let (early, first) = (*burn.contents(), burn.flow.fusion_w);
+    for _ in 0..600 {
+        burn.advance(&life, 50.0e6, 0.1);
+    }
+    let late = burn.contents();
+    assert!(late.helium > 2.0 * early.helium);
+    assert!(burn.flow.fusion_w < 0.97 * first);
+    // Two ions of fuel for each of helium, the electrons being as many.
+    // Of each, over the electrons: those go up and down with the pellets.
+    let of = |c: &Contents| {
+        let electrons = life.electrons(c);
+        (c.fuel() / electrons, c.helium / electrons)
+    };
+    let ((fuel, ash), (less, more)) = (of(&early), of(late));
+    let swapped = (fuel - less) / (more - ash);
+    assert!((swapped - 2.0).abs() < 0.05, "{swapped}");
+    // Pumped a quarter as hard, it comes back and chokes the fire further.
+    let mut kept = life;
+    kept.exhaust.speed_m3_s *= 0.25;
+    let choked = settled(&kept, 50.0e6);
+    assert!(choked.contents().helium > 1.3 * late.helium);
+    assert!(choked.flow.fusion_w < 0.9 * burn.flow.fusion_w);
+}
+
+#[test]
+fn with_its_fuel_cut_off_the_plasma_empties_and_goes_out() {
+    let mut life = iter_life(0.7);
+    let mut burn = settled(&life, 50.0e6);
+    let (full, power) = (burn.contents().fuel(), burn.flow.fusion_w);
+    life.supply.most_per_s = 0.0;
+    let put_in = burn.tally.shot;
+    for _ in 0..300 {
+        burn.advance(&life, 50.0e6, 0.1);
+    }
+    assert_eq!(burn.tally.shot, put_in);
+    assert!(burn.contents().fuel() < 0.1 * full);
+    assert!(burn.flow.fusion_w < 0.05 * power);
+    // Until there is next to nothing, which the panel says.
+    for _ in 0..3000 {
+        burn.advance(&life, 0.0, 0.1);
+    }
+    let s = settings(ReactorMachine::Iter, 0.7);
+    let said = cautions(&s, held(), &burn.discharge, burn.kev);
+    assert!(said.iter().any(|s| s.contains("needs fuel")), "{said:?}");
+}
+
+#[test]
+fn the_impurities_are_what_the_published_shares_leave() {
+    // SPARC's 85% fuel and 6% helium with `REACTOR_IMPURITIES` make the plasma of `REACTOR_PLASMA`.
+    let life = settings(ReactorMachine::Sparc, 3.1).lifecycle(20.0);
+    let electrons = 3.1e20 * 20.0;
+    let d = life.discharge_of(&Contents {
+        deuterium: 0.425 * electrons,
+        tritium: 0.425 * electrons,
+        helium: 0.06 * electrons,
+    });
+    for (made, published) in [
+        (d.electron_density_m3, 3.1e20),
+        (d.fuel_fraction, REACTOR_PLASMA.fuel_fraction),
+        (d.ion_fraction, REACTOR_PLASMA.ion_fraction),
+        (d.effective_charge, REACTOR_PLASMA.effective_charge),
+        (d.tritium_share, REACTOR_PLASMA.tritium_share),
+    ] {
+        assert!((made / published - 1.0).abs() < 1e-9, "{made} {published}");
+    }
+}
+
+#[test]
+fn as_many_ions_are_drawn_as_there_are_and_all_stand_for_the_same() {
+    let s = settings(ReactorMachine::Iter, 0.7);
+    let life = iter_life(0.7);
+    let volume = life.discharge.volume_m3;
+    let each = s.ions_each(volume);
+    let mut contents = life.fuel_for(0.7e20);
+    // As it is meant to be, half of the hundred each.
+    let room = [75, 75, 25];
+    assert_eq!(ions_drawn(&contents, each, room), ([50, 50, 0], each));
+    contents.helium = 0.1 * contents.fuel();
+    assert_eq!(ions_drawn(&contents, each, room).0, [50, 50, 10]);
+    // Twice as dense there is no room: fewer, each for more, and still in proportion.
+    contents.deuterium *= 2.0;
+    contents.tritium *= 2.0;
+    let (drawn, more) = ions_drawn(&contents, each, room);
+    assert_eq!(drawn, [75, 75, 8]);
+    assert!((more / each - 4.0 / 3.0).abs() < 1e-9);
+}
+
+#[test]
+fn the_history_goes_back_to_the_start_and_never_grows_too_long() {
+    let life = iter_life(0.7);
+    let mut burn = Burn::new(&life, 0.2, 2.0).unwrap();
+    let mut history = MassHistory::default();
+    history.note(&burn);
+    let first = history.points()[0];
+    assert_eq!(first, (0.0, burn.contents().masses_kg()));
+    for k in 1..5000 {
+        // Only the clock matters here.
+        burn.time_s = 0.1 * f64::from(k);
+        history.note(&burn);
+        assert!(history.points().len() <= REACTOR_HISTORY_POINTS);
+    }
+    let points = history.points();
+    assert_eq!(points[0], first);
+    assert!(points.len() > REACTOR_HISTORY_POINTS / 3);
+    assert!(points.windows(2).all(|w| w[1].0 > w[0].0));
+    assert!(points[points.len() - 1].0 > 490.0);
+}
+
+#[test]
+fn a_minute_at_500_megawatts_costs_a_third_of_a_milligram() {
+    // What the panel should read, by hand: 500 MW for 60 s is 3e10 J, and over c² a third of a milligram.
+    let reactions = 500.0e6 * 60.0 / Reaction::DeuteriumTritium.energy_j();
+    let mg = reactions * mass_lost_kg() * 1.0e6;
+    assert!((mg - 0.334).abs() < 0.002, "{mg}");
+}
+
+#[test]
+fn a_pellet_cools_the_plasma_by_as_much_as_it_adds_to_share_its_heat() {
+    let life = iter_life(0.69);
+    let mut burn = Burn::new(&life, 0.5, 5.0).unwrap();
+    burn.advance(&life, 50.0e6, 120.0);
+    let ions = |burn: &Burn| {
+        let d = &burn.discharge;
+        d.electron_density_m3 * (1.0 + d.ion_fraction)
+    };
+    let (mut fired, mut least, mut most) = (0, f64::INFINITY, 0.0_f64);
+    let mut dilutes = 0.0;
+    while fired < 10 {
+        let (was, there, count) = (burn.kev, ions(&burn), burn.pellets);
+        burn.advance(&life, 50.0e6, 0.002);
+        (least, most) = (least.min(burn.kev), most.max(burn.kev));
+        if burn.pellets > count {
+            fired += 1;
+            dilutes = ions(&burn) / there;
+            // No push, no heat of its own: what was there warms it.
+            assert!((was / burn.kev / dilutes - 1.0).abs() < 0.01);
+        }
+    }
+    let heat = burn.discharge.mean_pressure_pa(burn.kev) * 1.5 * burn.discharge.volume_m3;
+    println!(
+        "pellet: {least:.2} to {most:.2} keV, {dilutes:.4} times as many, {:.1} MJ held, {:.1} to warm it",
+        heat * 1.0e-6,
+        heat * (dilutes - 1.0) * 1.0e-6
+    );
+    assert!((1.02..1.2).contains(&dilutes));
+}

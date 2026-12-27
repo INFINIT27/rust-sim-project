@@ -16,5 +16,6 @@ pub mod constants;
 pub mod controls;
 pub mod menu;
 pub mod mission;
+pub mod panel;
 pub mod placement;
 pub mod popup;

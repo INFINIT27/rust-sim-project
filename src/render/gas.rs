@@ -160,10 +160,16 @@ impl GridView {
 /// material's index. Each corner's normal is the mean, by area, of its faces' that meet within
 /// [`GAS_SMOOTH_EDGE_DEG`] of its own, so round parts are smooth and edges stay sharp.
 pub fn shape_parts(model: &Model, grid: &GridView) -> Vec<(usize, Mesh)> {
+    // Lattice to world is a rotation, so windings hold. In nodes, so a small model's faces do not
+    // underflow.
     let world: Vec<Vec3> = model.corners.iter().map(|&c| grid.world(c)).collect();
-    // Twice each face's area, along its normal; lattice to world is a rotation, so windings hold.
-    // In nodes, so a small model's faces do not underflow.
-    let per_node = 1.0 / grid.cell_m as f32;
+    model_parts(model, &world, 1.0 / grid.cell_m as f32)
+}
+
+/// `model` with its corners at `world`, as [`shape_parts`] makes it: a mesh a material. `per_node` scales
+/// the world to lengths near one, for the faces' areas.
+pub fn model_parts(model: &Model, world: &[Vec3], per_node: f32) -> Vec<(usize, Mesh)> {
+    // Twice each face's area, along its normal.
     let faces: Vec<Vec3> = model
         .triangles
         .iter()

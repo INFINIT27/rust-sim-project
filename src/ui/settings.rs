@@ -41,6 +41,7 @@ use crate::projects::catalog::{CatalogEntry, Project};
 use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::creek::CreekSettings;
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
+use crate::projects::fluids::reactor::{ReactorMachine, ReactorSettings, SectionQuantity};
 use crate::projects::fluids::stream::StreamSettings;
 use crate::projects::interstellar::catalog::ExperimentId;
 use crate::projects::interstellar::constants::{
@@ -105,6 +106,11 @@ pub fn gas(entry: CatalogEntry) -> bool {
     entry == CatalogEntry::Fluids(FluidExperimentId::Gas)
 }
 
+/// The fusion reactor, `experiment_14`.
+pub fn reactor(entry: CatalogEntry) -> bool {
+    entry == CatalogEntry::Fluids(FluidExperimentId::Reactor)
+}
+
 /// Whether a setting that `uses` marks is in use while `running` runs. With nothing running (the
 /// picker) every setting is drawn as in use: there is nothing to compare against.
 pub fn in_use(uses: Uses, running: Option<CatalogEntry>) -> bool {
@@ -136,7 +142,9 @@ pub fn tab_project(tab: SettingsTab) -> Option<Project> {
         | SettingsTab::Collisions
         | SettingsTab::Wormhole
         | SettingsTab::Spacecraft => Some(Project::Interstellar),
-        SettingsTab::Stream | SettingsTab::Creek | SettingsTab::Gas => Some(Project::Fluids),
+        SettingsTab::Stream | SettingsTab::Creek | SettingsTab::Gas | SettingsTab::Reactor => {
+            Some(Project::Fluids)
+        }
     }
 }
 
@@ -154,6 +162,7 @@ pub fn tab_title(tab: SettingsTab) -> &'static str {
         SettingsTab::Stream => "Stream",
         SettingsTab::Creek => "Creek",
         SettingsTab::Gas => "Gas",
+        SettingsTab::Reactor => "Reactor",
     }
 }
 
@@ -171,6 +180,7 @@ pub fn tab_file(tab: SettingsTab) -> &'static str {
         SettingsTab::Stream => "stream.toml",
         SettingsTab::Creek => "creek.toml",
         SettingsTab::Gas => "gas.toml",
+        SettingsTab::Reactor => "reactor.toml",
     }
 }
 
@@ -184,6 +194,7 @@ pub fn tab_uses(tab: SettingsTab) -> Uses {
         SettingsTab::Stream => stream,
         SettingsTab::Creek => creek,
         SettingsTab::Gas => gas,
+        SettingsTab::Reactor => reactor,
     }
 }
 
@@ -293,6 +304,9 @@ pub struct Field<T> {
     pub applies: Applies,
     /// Which experiments use it; `None` for those that use its page.
     pub uses: Option<Uses>,
+    /// A slider beside a [`Kind::Number`], over what is usual given the other settings. The number itself may
+    /// be typed or dragged past the slider's ends, within its own range.
+    pub slide: Option<fn(&T) -> RangeInclusive<f64>>,
     /// When it is enabled, given the other settings of its resource; `None` for always.
     pub enabled: Option<fn(&T) -> bool>,
 }
@@ -305,6 +319,7 @@ impl<T: 'static> Field<T> {
             kind,
             applies: Applies::Now,
             uses: None,
+            slide: None,
             enabled: None,
         }
     }
@@ -421,6 +436,12 @@ impl<T: 'static> Field<T> {
         self
     }
 
+    /// With a slider over `usual` beside the number.
+    pub fn slide(mut self, usual: fn(&T) -> RangeInclusive<f64>) -> Self {
+        self.slide = Some(usual);
+        self
+    }
+
     /// Enabled only when `enabled` says so.
     pub fn enabled_when(mut self, enabled: fn(&T) -> bool) -> Self {
         self.enabled = Some(enabled);
@@ -532,8 +553,24 @@ fn draw_field<T: 'static>(
                 if let Some(places) = decimals {
                     drag = drag.fixed_decimals(*places);
                 }
-                if ui.add(drag).on_hover_text(&hover).changed() {
-                    set(value, number);
+                let Some(usual) = field.slide else {
+                    if ui.add(drag).on_hover_text(&hover).changed() {
+                        set(value, number);
+                    }
+                    return;
+                };
+                // Past an end the slider stays at it, and leaves the number be until it is moved.
+                let usual = usual(value);
+                let mut place = get(value).clamp(*usual.start(), *usual.end());
+                let row = ui.horizontal(|ui| {
+                    let slider = egui::Slider::new(&mut place, usual).show_value(false);
+                    let slid = ui.add(slider).on_hover_text(&hover).changed();
+                    (slid, ui.add(drag).on_hover_text(&hover).changed())
+                });
+                match row.inner {
+                    (true, _) => set(value, place),
+                    (false, true) => set(value, number),
+                    (false, false) => {}
                 }
             }
             Kind::Slider {
@@ -624,6 +661,50 @@ pub fn draw_group<T: Resource + Clone + PartialEq>(
     }
     for note in &group.notes {
         ui.label(egui::RichText::new(*note).weak());
+    }
+}
+
+/// Draw `group` for an experiment's own panel, over `value`: numbers and choices a row each, checkboxes two a
+/// row, and no title. An edit applies as [`draw_group`]'s does.
+pub fn draw_controls<T: Resource + Clone + PartialEq>(
+    ui: &mut egui::Ui,
+    value: &mut ResMut<T>,
+    group: &Group<T>,
+) {
+    let mut copy = (**value).clone();
+    let id = egui::Id::new(("controls", std::any::type_name::<T>(), group.title));
+    egui::Grid::new(id).num_columns(2).show(ui, |ui| {
+        let mut toggles = 0;
+        for (index, field) in group.fields.iter().enumerate() {
+            if let Kind::Toggle { get, set, text } = &field.kind {
+                let mut on = get(&copy);
+                if ui
+                    .checkbox(&mut on, field.label)
+                    .on_hover_text(*text)
+                    .changed()
+                {
+                    set(&mut copy, on);
+                }
+                toggles += 1;
+                if toggles % 2 == 0 {
+                    ui.end_row();
+                }
+            } else {
+                if toggles % 2 == 1 {
+                    ui.end_row();
+                    toggles = 0;
+                }
+                draw_field(ui, id.with(index), &mut copy, field, true, None);
+            }
+        }
+    });
+    if copy != **value {
+        match group.check.map_or(Ok(()), |check| check(&copy)) {
+            Ok(()) => **value = copy,
+            Err(error) => {
+                ui.colored_label(ui.visuals().warn_fg_color, format!("Not applied: {error}"));
+            }
+        }
     }
 }
 
@@ -1765,6 +1846,263 @@ pub fn gas_groups() -> Vec<Group<GasSettings>> {
                     0.01,
                 )
                 .applies(restart),
+            ],
+        )
+        .checked(check),
+    ]
+}
+
+/// Settings > Reactor: `reactor.toml`, the tokamak of `experiment_14`, in groups. The controls and the
+/// views apply at once.
+pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
+    let restart = Applies::OnRestart;
+    let check: Check<ReactorSettings> = ReactorSettings::check;
+    vec![
+        Group::<ReactorSettings>::new(
+            "Controls",
+            vec![
+                Field::<ReactorSettings>::number(
+                    "Heating (MW)",
+                    |g: &ReactorSettings| g.heating_mw,
+                    |g, v| g.heating_mw = v,
+                    0.0..=200.0,
+                    0.5,
+                )
+.slide(|_| 0.0..=100.0)
+                .hint("From outside. Off, only the plasma's own fusion keeps it hot."),
+                Field::<ReactorSettings>::number(
+                    "Density (10²⁰/m³)",
+                    |g| g.density_e20,
+                    |g, v| g.density_e20 = v,
+                    0.05..=10.0,
+                    0.01,
+                )
+.slide(|g| 0.05..=2.5 * g.machine.operation().density_e20)
+                  .hint("What the pellets keep up. Denser fuses more, up to Greenwald's limit."),
+                Field::<ReactorSettings>::number(
+                    "Pellets (at most a second)",
+                    |g| g.pellets_per_s,
+                    |g, v| g.pellets_per_s = v,
+                    0.0..=50.0,
+                    0.1,
+                )
+.slide(|g| 0.0..=2.0 * g.machine.operation().pellets_per_s)
+                .hint(
+                    "Fuel is shot in as ice, one whenever the plasma is half of one short. At 0 there are \
+                     none, and it empties.",
+                ),
+                Field::<ReactorSettings>::number(
+                    "Pellet size (mm³)",
+                    |g| g.pellet_mm3,
+                    |g, v| g.pellet_mm3 = v,
+                    0.1..=1000.0,
+                    1.0,
+                )
+.slide(|g| 0.1..=3.0 * g.machine.operation().pellet_mm3)
+                .hint("Larger ones get further in, come more seldom, and shake the plasma more."),
+                Field::<ReactorSettings>::number(
+                    "Tritium in the pellets",
+                    |g| g.tritium_share,
+                    |g, v| g.tritium_share = v,
+                    0.0..=1.0,
+                    0.01,
+                )
+.slide(|_| 0.0..=1.0)
+                .hint("The rest is deuterium. Half fuses most."),
+                Field::<ReactorSettings>::number(
+                    "Gas (Pa m³/s)",
+                    |g| g.gas_pa_m3_s,
+                    |g, v| g.gas_pa_m3_s = v,
+                    0.0..=1000.0,
+                    1.0,
+                )
+.slide(|g| 0.0..=3.0 * g.machine.operation().gas_pa_m3_s)
+                .hint(
+                    "Deuterium let in at the top. Next to none gets into the plasma: it keeps up the \
+                     divertor's pressure.",
+                ),
+                Field::<ReactorSettings>::number(
+                    "Pumping",
+                    |g| g.pumping,
+                    |g, v| g.pumping = v,
+                    0.0..=10.0,
+                    0.05,
+                )
+.slide(|_| 0.0..=2.0)
+                .hint(
+                    "How hard the divertor's pumps pull, over what it was designed for. Less, and helium \
+                     comes back and crowds out the fuel. 0 is off.",
+                ),
+                Field::<ReactorSettings>::number(
+                    "Field (T)",
+                    |g| g.field_t,
+                    |g, v| g.field_t = v,
+                    1.0..=20.0,
+                    0.05,
+                )
+.slide(|g| 0.5 * g.machine.operation().field_t..=1.5 * g.machine.operation().field_t)
+                .hint("The coils' field at the middle of the plasma."),
+                Field::<ReactorSettings>::number(
+                    "Plasma current (MA)",
+                    |g| g.current_ma,
+                    |g, v| g.current_ma = v,
+                    0.5..=30.0,
+                    0.1,
+                )
+.slide(|g| 0.3 * g.machine.operation().current_ma..=1.5 * g.machine.operation().current_ma)
+                .hint("It twists the field, which is what holds the plasma."),
+                Field::<ReactorSettings>::number(
+                    "Confinement (H)",
+                    |g| g.confinement,
+                    |g, v| g.confinement = v,
+                    0.1..=3.0,
+                    0.01,
+                )
+.slide(|_| 0.3..=2.0)
+                .hint("How well the plasma holds its heat; 1 is the usual, by experiments."),
+                Field::<ReactorSettings>::number(
+                    "Discharge pace",
+                    |g| g.discharge_pace,
+                    |g, v| g.discharge_pace = v,
+                    0.0..=20.0,
+                    0.1,
+                )
+.slide(|_| 0.0..=5.0)
+                .hint(
+                    "Seconds of warming and cooling a real second. The ions have their own clock.",
+                ),
+            ],
+        )
+        .checked(check),
+        Group::<ReactorSettings>::new(
+            "Machine",
+            vec![
+                Field::<ReactorSettings>::choice(
+                    "Machine",
+                    &ReactorMachine::ALL,
+                    |m| m.label().to_string(),
+                    |g| g.machine,
+                    |g, m| *g = g.clone().with_machine(m),
+                )
+                .hint("Choosing one sets its field, current, density, heating, pellets and gas too.")
+                .applies(restart),
+                Field::<ReactorSettings>::number(
+                    "Starting temperature (keV)",
+                    |g| g.start_kev,
+                    |g, v| g.start_kev = v,
+                    0.1..=20.0,
+                    0.1,
+                )
+                .hint("The plasma's average. 1 keV is 11.6 million degrees.")
+                .applies(restart),
+                Field::<ReactorSettings>::number(
+                    "Filled at the start",
+                    |g| g.start_fill,
+                    |g, v| g.start_fill = v,
+                    0.02..=1.0,
+                    0.01,
+                )
+                .hint("The share of the density there before any more fuel is put in.")
+                .applies(restart),
+                Field::<ReactorSettings>::count(
+                    "Fuel ions",
+                    |g| f64::from(g.fuel_ions),
+                    |g, v| g.fuel_ions = v as u32,
+                    2.0..=1_000_000.0,
+                )
+                .applies(restart),
+                Field::<ReactorSettings>::count(
+                    "Reactions",
+                    |g| f64::from(g.reactions),
+                    |g, v| g.reactions = v as u32,
+                    1.0..=10_000.0,
+                )
+                .hint("Followed at once at 1 GW of fusion; fewer at less.")
+                .applies(restart),
+                Field::<ReactorSettings>::count(
+                    "Steps a frame",
+                    |g| f64::from(g.steps_per_frame),
+                    |g, v| g.steps_per_frame = v as u32,
+                    1.0..=512.0,
+                )
+                .hint("More run the ions faster.")
+                .applies(restart),
+                Field::<ReactorSettings>::number(
+                    "Camera speed (m/s)",
+                    |g| f64::from(g.camera_speed_m_s),
+                    |g, v| g.camera_speed_m_s = v as f32,
+                    0.01..=1e3,
+                    0.1,
+                )
+                .applies(restart),
+            ],
+        )
+        .checked(check),
+        Group::<ReactorSettings>::new(
+            "Views",
+            vec![
+                Field::<ReactorSettings>::toggle(
+                    "Fuel",
+                    "Draw the deuterium and tritium",
+                    |g| g.show_fuel,
+                    |g, v| g.show_fuel = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Helium",
+                    "Draw the helium nuclei fusion makes",
+                    |g| g.show_alphas,
+                    |g, v| g.show_alphas = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Neutrons",
+                    "Draw the neutrons fusion makes",
+                    |g| g.show_neutrons,
+                    |g, v| g.show_neutrons = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Fuelling and exhaust",
+                    "Draw the pellets, the gas, and what leaves for the divertor and the pumps",
+                    |g| g.show_exhaust,
+                    |g, v| g.show_exhaust = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Field lines",
+                    "Draw the magnetic field's lines",
+                    |g| g.show_field_lines,
+                    |g, v| g.show_field_lines = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Glow",
+                    "Draw the plasma's glow",
+                    |g| g.show_glow,
+                    |g, v| g.show_glow = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Vessel and coils",
+                    "Draw the machine",
+                    |g| g.show_machine,
+                    |g, v| g.show_machine = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Cut-through panel",
+                    "Show the machine cut through, by temperature and by pressure, at the lower right",
+                    |g| g.show_cutaway,
+                    |g, v| g.show_cutaway = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Section",
+                    "Draw the coloured cut through the plasma",
+                    |g| g.show_section,
+                    |g, v| g.show_section = v,
+                ),
+                Field::<ReactorSettings>::choice(
+                    "Section shows",
+                    &SectionQuantity::ALL,
+                    |q| q.label().to_string(),
+                    |g| g.section,
+                    |g, q| g.section = q,
+                )
+                .hint("Black is none, white the most, which is in the middle."),
             ],
         )
         .checked(check),

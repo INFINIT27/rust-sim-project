@@ -1956,3 +1956,242 @@ pub const GAS_FORCE_HISTORY_STEPS: usize = 65_536;
 ///
 /// **If you change it.** Smaller shows a coarse model's facets; larger rounds off its edges.
 pub const GAS_SMOOTH_EDGE_DEG: f64 = 35.0;
+
+// ---------------------------------------------------------------------------------------------
+// The fusion reactor, experiment_14
+// ---------------------------------------------------------------------------------------------
+
+/// The ions' trails' and the field lines' shader, relative to `assets/`.
+///
+/// **Why this value.** Beside the other shaders.
+///
+/// **Used by.** [`crate::render::reactor::ReactorSegmentsMaterial`].
+///
+/// **If you change it.** Move the file with it.
+pub const REACTOR_SEGMENTS_SHADER_PATH: &str = "shaders/reactor_segments.wgsl";
+
+/// The plasma's glow's shader, relative to `assets/`.
+///
+/// **Why this value.** Beside the other shaders.
+///
+/// **Used by.** [`crate::render::reactor::ReactorGlowMaterial`].
+///
+/// **If you change it.** Move the file with it.
+pub const REACTOR_GLOW_SHADER_PATH: &str = "shaders/reactor_glow.wgsl";
+
+/// The background behind the reactor, sRGB.
+///
+/// **Why this value.** Near black: everything that glows is added to it.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** Lighter washes the ions out.
+pub const REACTOR_BACKGROUND: [f32; 3] = [0.010, 0.012, 0.020];
+
+/// How the ions' trails and the field lines look: linear colour and brightness, then width in metres (in
+/// ITER) and the least width in pixels. Deuterium, tritium, helium just made, neutrons, spent helium,
+/// field lines.
+///
+/// **Why this value.** Colours to tell them apart: ions have none of their own. The fuel is fainter, as there
+/// is much of it. Real sizes would be far too small to see.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_LOOKS: [([f32; 4], [f32; 2]); 6] = [
+    ([0.15, 0.50, 1.00, 1.60], [0.012, 1.3]),
+    ([0.60, 0.25, 1.00, 1.60], [0.012, 1.3]),
+    ([1.00, 0.50, 0.06, 5.00], [0.024, 1.8]),
+    ([0.30, 1.00, 0.50, 3.50], [0.018, 1.6]),
+    ([1.00, 0.42, 0.05, 3.00], [0.014, 1.4]),
+    ([0.30, 0.75, 1.00, 0.22], [0.018, 1.2]),
+];
+
+/// The fuel ions the brightness in [`REACTOR_LOOKS`] is for: more are each drawn fainter.
+///
+/// **Why this value.** As many as are shipped.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** The fuel's brightness goes with it.
+pub const REACTOR_LOOK_IONS: f32 = 60_000.0;
+
+/// Room to draw deuterium, tritium and spent helium, each over the fuel ions asked for.
+///
+/// **Why this value.** Of the fuel as it is meant to be, half is each: this leaves room for half as dense
+/// again, or for one to be three quarters of it. Helium is a few in a hundred of what the plasma holds unless
+/// it chokes.
+///
+/// **Used by.** [`crate::render::reactor::ion_room`].
+///
+/// **If you change it.** More costs memory and time whether they are there or not. With less, each drawn stands
+/// for more sooner.
+pub const REACTOR_ION_ROOM: [f64; 3] = [0.75, 0.75, 0.25];
+
+/// The least pressure the field is worked out for again, in pascals.
+///
+/// **Why this value.** Under a hundredth of ITER's as it burns: too little to bend its field.
+///
+/// **Used by.** [`crate::render::reactor::run_reactor_system`].
+///
+/// **If you change it.** At `0` a plasma dying away has its field worked out for ever.
+pub const REACTOR_LEAST_PRESSURE_PA: f64 = 2.0e3;
+
+/// The plasma's glow: surfaces (counted from the axis, of
+/// [`REACTOR_SURFACES`](crate::projects::fluids::constants::REACTOR_SURFACES)), each with a linear colour
+/// and a brightness.
+///
+/// **Why this value.** The edge is red, hydrogen's strongest visible line (H-alpha, `656 nm`:
+/// <https://en.wikipedia.org/wiki/H-alpha>), as photographs of tokamaks show. The two within are not what
+/// an eye would see: a faint false colour, so the plasma has a body.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** Brighter hides the ions.
+pub const REACTOR_GLOW: [(usize, [f32; 4]); 3] = [
+    (24, [1.00, 0.16, 0.28, 0.060]),
+    (16, [0.75, 0.25, 0.85, 0.022]),
+    (8, [0.55, 0.45, 1.00, 0.030]),
+];
+
+/// How many pieces the glow is made of round the ring.
+///
+/// **Why this value.** One every `30 cm` in ITER.
+///
+/// **Used by.** [`crate::render::reactor::ring_mesh`].
+///
+/// **If you change it.** Fewer show corners.
+pub const REACTOR_RING_PIECES: usize = 128;
+
+/// How the fuelling and the exhaust look, as [`REACTOR_LOOKS`]: what leaves for the pumps, deuterium, tritium
+/// and helium; gas let in; pellets.
+///
+/// **Why this value.** Chosen: the colours of [`REACTOR_LOOKS`], the gas paler, a pellet white-hot.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_STREAK_LOOKS: [([f32; 4], [f32; 2]); 5] = [
+    ([0.15, 0.50, 1.00, 2.60], [0.030, 1.8]),
+    ([0.60, 0.25, 1.00, 2.60], [0.030, 1.8]),
+    ([1.00, 0.50, 0.06, 5.00], [0.034, 2.0]),
+    ([0.45, 0.85, 1.00, 1.40], [0.030, 1.6]),
+    ([1.00, 0.95, 0.85, 14.0], [0.060, 3.0]),
+];
+
+/// Room for as many streaks of each of those.
+///
+/// **Why this value.** Chosen: ITER's burn sends out about a hundred each of deuterium and tritium, and a
+/// handful of helium.
+///
+/// **Used by.** As [`REACTOR_STREAK_LOOKS`].
+///
+/// **If you change it.** All are written every frame. With less, each stands for more sooner.
+pub const REACTOR_STREAK_ROOM: [u32; 5] = [256, 256, 64, 96, 8];
+
+/// A streak leaving the plasma stands for as many ions a second as this share of the fuel it is meant to hold.
+///
+/// **Why this value.** Chosen, for the numbers [`REACTOR_STREAK_ROOM`] gives.
+///
+/// **Used by.** [`crate::render::reactor::run_reactor_system`].
+///
+/// **If you change it.** Less draws more.
+pub const REACTOR_STREAK_SHARE: f64 = 5.0e-4;
+
+/// Streaks of gas for the machine's own flow of it.
+///
+/// **Why this value.** Chosen: each stands for far more than one leaving the plasma does, or it would hide
+/// them.
+///
+/// **Used by.** As [`REACTOR_STREAK_SHARE`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_GAS_STREAKS: f64 = 40.0;
+
+/// How wide the cloud is that a pellet's ions come out of, in metres in ITER.
+///
+/// **Why this value.** Chosen: some centimetres, soon lost as they run along the field.
+///
+/// **Used by.** As [`REACTOR_STREAK_SHARE`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_CLOUD_M: f64 = 0.05;
+
+/// How hot fuel is as it comes off a pellet, in keV.
+///
+/// **Why this value.** Some `30 eV` for the cloud round a pellet of hydrogen: O. Vallhagen et al. (2023),
+/// arXiv:2301.12911, which cites Matsuyama (2022) for it; read 2026-12-26.
+///
+/// **Used by.** As [`REACTOR_CLOUD_M`]. The plasma's average temperature takes the fuel's cold in at once, whatever this is.
+///
+/// **If you change it.** Hotter, and it is off along the field sooner.
+pub const REACTOR_COLD_KEV: f64 = 0.03;
+
+/// How much brighter that fuel is drawn than the rest, over the rest's.
+///
+/// **Why this value.** Chosen: a pellet's cloud stands out against the plasma, and fades as it warms.
+///
+/// **Used by.** As [`REACTOR_CLOUD_M`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_COLD_SHINES: f32 = 8.0;
+
+/// Steps of the ions' clock over which that fuel is drawn warming to the heat of the rest.
+///
+/// **Why this value.** Chosen, to be seen: two or three seconds of watching at `64` steps a frame, some `8 µs` of the
+/// ions' own time. How long it really takes was not worked out.
+///
+/// **Used by.** As [`REACTOR_CLOUD_M`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_WARMS_STEPS: u32 = 10_000;
+
+/// The glow of the plasma's two legs under the X-point: linear colour, and brightness.
+///
+/// **Why this value.** Chosen: the edge's red, brighter, as it is there that the plasma meets gas.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_LEG_GLOW: [f32; 4] = [1.00, 0.20, 0.32, 0.16];
+
+/// The trails: steps between their points and points in each. The fuel's, the helium nuclei's, the
+/// neutrons'.
+///
+/// **Why this value.** A frame is `64` steps. The fuel's reach two frames back. A helium nucleus turns
+/// once in some thirty steps, so a point every two draws its spiral; its trail is five frames long. A
+/// neutron flies straight, `4 cm` a step.
+///
+/// **Used by.** [`crate::render::reactor::ion_groups`].
+///
+/// **If you change it.** Each point more is a ribbon more an ion, every frame.
+pub const REACTOR_TRAILS: [(u32, u32); 3] = [(32, 5), (2, 160), (4, 48)];
+
+/// How much the plasma must warm, cool or change its pressure before the ions, and then the field,
+/// follow: shares.
+///
+/// **Why this value.** Too little to see, and the field, most of a second's work off the frame, is worked
+/// out some dozens of times as a plasma heats up rather than all the time.
+///
+/// **Used by.** [`crate::render::reactor::run_reactor_system`].
+///
+/// **If you change it.** Finer follows closer and works more.
+pub const REACTOR_FOLLOWS: (f64, f64) = (0.01, 0.05);
+
+/// The lights in the ring: how many, and each one's lumens in ITER.
+///
+/// **Why this value.** The plasma's red light on the walls round it.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_LIGHTS: (usize, f32) = (6, 6.0e5);
+
+/// Where the camera starts, in metres in ITER, and what it looks at.
+///
+/// **Why this value.** Before the cut, which is about `+X`, above the middle and to one side.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** The cut faces `+X`: from behind, only coils show.
+pub const REACTOR_CAMERA: ([f32; 3], [f32; 3]) = ([19.5, 7.0, 10.5], [1.5, -0.4, 0.0]);

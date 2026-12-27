@@ -23,6 +23,7 @@ touches `Scene`.
 | `menu.rs` | `MenuState` (open or closed, the page and tab showing, and the action waiting for a key during a rebind), `MenuPage` (Main, Experiments, Settings) / `SettingsTab` (one tab a file in `config/`, `SettingsTab::ALL`), `menu_toggle_system` (`Esc`, and capturing the new key for a rebind), `MenuInputPlugin`. The pages themselves are `ui/menu.rs`. |
 | `mission.rs` | `LaunchRequest`, `launch_input_system`, `LaunchInputPlugin`. `R` asks to pick the body at the crosshair as a rocket's origin or destination. Which spacecraft it launches and the kind of trip are chosen in the `Esc` menu, not by a key; `render/mission.rs` does the picking and flies it. |
 | `placement.rs` | `PlacementState`, `placement_input_system`, `PlacementInputPlugin`. The `B` picker: which interstellar object is selected, and whether a placement has been asked for. |
+| `panel.rs` | `PanelFocus`. Whether a panel has the mouse or the keyboard: a click on it does not capture the cursor, and typing in it does not fly the camera. A right click, in any experiment, gives a captured cursor back. Written by `ui/reactor_hud.rs`. |
 | `popup.rs` | `PopupState`. Whether a dismissible pop-up (the arrival report) is open. While it is, the camera releases the cursor and stands down as it does for the menu, and `Esc` closes the pop-up before it opens the menu. Other keys stay bound. Opened and closed by `ui/arrival.rs`. |
 
 ### Two families of movement axis
@@ -195,8 +196,8 @@ ignoring it, so dismissing the menu cannot reveal a forgotten picker with `Enter
   `yaw = pitch = 0`, so the first mouse pixel after capture jumps the view
   ~54.7° and the demo scene leaves the frustum. Fix is to seed `yaw`/`pitch`
   from the spawn transform.
-- Left-click is read with no egui-focus gate, so clicking the debug overlay
-  grabs the cursor. On macOS `CursorGrabMode::Locked` is a display-global
+- Left-click is read with no egui-focus gate but in the reactor (`PanelFocus`, which only its panel
+  writes), so elsewhere clicking the debug overlay grabs the cursor; a right click lets it go. On macOS `CursorGrabMode::Locked` is a display-global
   dissociation, which freezes the desktop pointer until Escape.
 - The Requirement 10.9 capture-loss check reads `window.cursor.grab_mode`, which
   Bevy only ever writes *outward* to the OS. The branch is unreachable. The

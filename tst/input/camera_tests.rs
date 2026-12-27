@@ -274,6 +274,55 @@ fn movement_from(key: KeyCode) -> Vec3 {
     query.single(app.world()).translation
 }
 
+/// What `free_fly_camera_system` makes of `button` with the panels holding `focus`, the camera having the mouse
+/// or not: whether it has it after.
+fn captured_after(
+    button: MouseButton,
+    focus: crate::input::panel::PanelFocus,
+    before: bool,
+) -> bool {
+    let mut app = app_with_camera();
+    app.insert_resource(focus);
+    let mut query = app.world_mut().query::<&mut FreeFlyController>();
+    query.single_mut(app.world_mut()).captured = before;
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(button);
+    app.update();
+    query.single(app.world()).captured
+}
+
+#[test]
+fn a_click_on_a_panel_does_not_take_the_mouse_and_a_right_click_gives_it_back() {
+    use crate::input::panel::PanelFocus;
+    let nowhere = PanelFocus::default();
+    let over = PanelFocus {
+        pointer: true,
+        keyboard: false,
+    };
+    assert!(captured_after(MouseButton::Left, nowhere, false));
+    assert!(!captured_after(MouseButton::Left, over, false));
+    assert!(!captured_after(MouseButton::Right, nowhere, true));
+    assert!(!captured_after(MouseButton::Right, nowhere, false));
+}
+
+#[test]
+fn typing_into_a_panel_does_not_fly_the_camera() {
+    let mut app = app_with_camera();
+    app.insert_resource(crate::input::panel::PanelFocus {
+        pointer: true,
+        keyboard: true,
+    });
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyE);
+    app.update();
+    let mut query = app
+        .world_mut()
+        .query_filtered::<&Transform, With<Camera3d>>();
+    assert_eq!(query.single(app.world()).translation, Vec3::ZERO);
+}
+
 #[test]
 fn e_moves_up_world_y_and_q_moves_down() {
     // Amendment A8 moved these from world Z to world Y. They are now *aliases* for

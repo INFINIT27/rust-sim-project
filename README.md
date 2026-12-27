@@ -4,7 +4,8 @@
 
 A desktop 3D physics sandbox in Rust and [Bevy](https://bevyengine.org/). It runs a set of
 experiments, each a piece of real physics you can fly around in and watch unfold: gravity at the
-scale of planets and black holes, and water at the scale of a stream. The values come from
+scale of planets and black holes, water at the scale of a stream, wind past a shape, and a fusion
+reactor's plasma. The values come from
 published measurements and the methods from published papers, and the tests hold each one to a
 known result.
 
@@ -55,6 +56,8 @@ The first build compiles Bevy and takes a few minutes. Later builds are incremen
 | `10` | `binary` | Two black holes spiralling together until they merge |
 | `11` | `stream` | Water in a channel, round rocks and over a sill |
 | `12` | `creek` | A shallow creek over gravel, stones, riffles and pools |
+| `13` | `gas` | Wind past a shape: a cylinder, a wing, the Saturn V, a car |
+| `14` | `reactor` | A fusion reactor cut open: heat its plasma till it burns |
 
 Inside the window, `Esc` opens the menu: switch experiment, restart, change settings and key
 bindings, or quit. The main keys:
@@ -62,6 +65,7 @@ bindings, or quit. The main keys:
 | Key | Action |
 | --- | --- |
 | Left-click, then mouse | Capture the cursor and look around |
+| Right-click | Give the cursor back, for the reactor's panel |
 | `W` `A` `S` `D`, `Space` / `Left Ctrl` | Fly forward/left/back/right, up/down |
 | `C` | Cycle camera speed |
 | `P` / `]` / `[` | Pause, or double/halve the time scale |
@@ -104,6 +108,7 @@ concerns live instead (**Not here**).
 | [`src/time/`](src/time/README.md) | The simulation and observer clocks, `TimeStep`, time scaling |
 | [`src/physics_utils/`](src/physics_utils/README.md) | Physical constants and Newtonian formulas |
 | [`src/physics_utils/relativity/`](src/physics_utils/relativity/README.md) | Special and general relativity: Lorentz, Kerr, wormholes, binary black holes |
+| [`src/physics_utils/plasma/`](src/physics_utils/plasma/README.md) | Plasma and fusion: reactivities, a tokamak's field, ion orbits, fuelling and exhaust, the power balance |
 | [`src/fluid/`](src/fluid/README.md) | The shallow-water solver (water on a grid, in metres) and the exact solutions it is tested against |
 | [`src/projects/`](src/projects/README.md) | The simulations, one directory per kind of physics; picking an experiment; adding a new kind |
 | [`src/projects/interstellar/`](src/projects/interstellar/README.md) | The gravity experiments (`1`–`10`): their catalog, data, starting cameras and settings |
@@ -116,7 +121,7 @@ concerns live instead (**Not here**).
 | [`src/performance/`](src/performance/README.md) | The `RGA_*` frame-time switches and the benchmark |
 | [`src/config/`](src/config/README.md) | Loading the settings files: what each may contain, its validation, where the directory is found |
 | [`config/`](config/README.md) | The settings files themselves. Edit and relaunch, or save from the menu |
-| [`assets/`](assets/README.md) | The WGSL shaders the renderer loads, the gas experiment's Blender models, and the real sky's files `fetch-sky` makes |
+| [`assets/`](assets/README.md) | The WGSL shaders the renderer loads, the gas shapes' and the reactor's Blender models, and the real sky's files `fetch-sky` makes |
 | [`tools/`](tools/README.md) | The Blender script that makes those models |
 | [`tst/`](tst/README.md) | How tests are laid out and wired in. `tst/<layer>/` holds the tests for `src/<layer>/` and has its own `README.md` |
 

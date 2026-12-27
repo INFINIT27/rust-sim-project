@@ -44,6 +44,7 @@ use crate::input::constants::{
     LOCK_ZOOM_STEP_PER_LINE, LOOK_SENSITIVITY_RAD_PER_PX, PITCH_LIMIT_MARGIN_RAD,
 };
 use crate::input::menu::MenuState;
+use crate::input::panel::PanelFocus;
 use crate::input::popup::PopupState;
 use bevy::app::PostUpdate;
 use bevy::ecs::entity::Entity;
@@ -294,6 +295,13 @@ pub fn clamp_pitch(pitch: f32) -> f32 {
     pitch.clamp(lower, upper)
 }
 
+/// The menu, the pop-up, and an experiment's own panel: each may be missing.
+type Panels<'w> = (
+    Option<Res<'w, MenuState>>,
+    Option<Res<'w, PopupState>>,
+    Option<Res<'w, PanelFocus>>,
+);
+
 /// Bevy system that drives the free-fly camera each frame.
 ///
 /// Combines the four pieces called out by tasks 8.4–8.7 into a single
@@ -345,9 +353,9 @@ pub fn free_fly_camera_system(
     clock: Res<ObserverClock>,
     (keys, keymap): (Res<ButtonInput<KeyCode>>, Option<Res<KeyMap>>),
     mouse_buttons: Res<ButtonInput<MouseButton>>,
-    // The two panels that stand the camera down; one parameter so the system stays within
+    // What stands the camera down, or has the mouse; one parameter so the system stays within
     // clippy's argument limit.
-    (menu, popup): (Option<Res<MenuState>>, Option<Res<PopupState>>),
+    (menu, popup, panel): Panels,
     mut mouse_motion: EventReader<MouseMotion>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut camera: Query<
@@ -410,8 +418,23 @@ pub fn free_fly_camera_system(
     // Release is no longer a branch here: `Esc` opens the menu (see `input/menu.rs`),
     // and the gate above releases the cursor because the menu is open. The key does what
     // it always did; it just shows you something as well.
+    //
+    // A click on a panel is the panel's, and so are the keys typed into it. The mouse, once captured, is over
+    // nothing: a right click lets it go, to reach one without the menu.
     // ------------------------------------------------------------------
-    if mouse_buttons.just_pressed(MouseButton::Left) {
+    let panel = panel.as_deref().copied().unwrap_or_default();
+    if controller.captured && mouse_buttons.just_pressed(MouseButton::Right) {
+        controller.captured = false;
+        if let Some(window) = primary_window.as_mut() {
+            window.cursor.grab_mode = CursorGrabMode::None;
+            window.cursor.visible = true;
+        }
+    }
+    if panel.keyboard && !controller.captured {
+        mouse_motion.clear();
+        return;
+    }
+    if mouse_buttons.just_pressed(MouseButton::Left) && (controller.captured || !panel.pointer) {
         controller.captured = true;
         if let Some(window) = primary_window.as_mut() {
             window.cursor.grab_mode = CursorGrabMode::Locked;
@@ -566,9 +589,10 @@ pub fn cycle_camera_speed_system(
     keymap: Option<Res<KeyMap>>,
     menu: Option<Res<MenuState>>,
     popup: Option<Res<PopupState>>,
+    panel: Option<Res<PanelFocus>>,
     mut controllers: Query<&mut FreeFlyController>,
 ) {
-    if panel_open(&menu, &popup) {
+    if panel_open(&menu, &popup) || panel.is_some_and(|panel| panel.keyboard) {
         return;
     }
 

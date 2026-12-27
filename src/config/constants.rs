@@ -121,6 +121,15 @@ pub const CREEK_FILE: &str = "creek.toml";
 /// **If you change it.** Rename the shipped file, or the built-in gas is used.
 pub const GAS_FILE: &str = "gas.toml";
 
+/// The reactor file: `experiment_14`'s machine, how it is run, and its views.
+///
+/// **Why this value.** Named for what it sets, as the other files are.
+///
+/// **Used by.** [`crate::config::Config::load`], and the menu's Reactor page, which saves to it.
+///
+/// **If you change it.** Rename the shipped file, or the built-in reactor is used.
+pub const REACTOR_FILE: &str = "reactor.toml";
+
 /// The directory inside `config/` the menu saves to.
 ///
 /// **Why this value.** The user's own settings, apart from the shipped ones. `.gitignore` names it,

@@ -26,6 +26,7 @@ use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings, Sk
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::projects::fluids::creek::{CreekSettings, Step};
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
+use crate::projects::fluids::reactor::{ReactorMachine, ReactorSettings, SectionQuantity};
 use crate::projects::fluids::stream::{Rock, StreamSettings};
 use crate::projects::interstellar::constants::{
     WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
@@ -984,6 +985,179 @@ impl GasFile {
             show_slice: self.show_slice,
             slice,
             slice_height: self.slice_height,
+            camera_speed_m_s: self.camera_speed_m_s,
+        };
+        settings.check()?;
+        Ok(settings)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// reactor.toml
+// ---------------------------------------------------------------------------------------------
+
+/// `reactor.toml`: `experiment_14`'s machine, how it is run, and its views. The machine, the number of
+/// ions and where the discharge starts apply from the next start; the rest as they are changed.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ReactorFile {
+    /// `iter` or `sparc`.
+    pub machine: String,
+    /// The coils' field, `T`; left out, the machine's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field_t: Option<f64>,
+    /// The plasma's current, `MA`; left out, the machine's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_ma: Option<f64>,
+    /// Electrons the pellets are to keep up, `10²⁰` per cubic metre; left out, the machine's run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub density_e20: Option<f64>,
+    /// Heating from outside, `MW`; left out, the machine's run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heating_mw: Option<f64>,
+    /// A pellet's volume, `mm³`; left out, the machine's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pellet_mm3: Option<f64>,
+    /// The most pellets a second; left out, the machine's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pellets_per_s: Option<f64>,
+    /// Deuterium let in as gas, `Pa m³/s`; left out, the machine's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gas_pa_m3_s: Option<f64>,
+    /// The share of the pellets that is tritium.
+    pub tritium_share: f64,
+    /// How hard the pumps pull, over what the divertor was designed for.
+    pub pumping: f64,
+    /// How well the plasma holds its heat, over the usual.
+    pub confinement: f64,
+    /// The average temperature it starts at, `keV`.
+    pub start_kev: f64,
+    /// The share of the density there at the start.
+    pub start_fill: f64,
+    /// Seconds of the discharge a real second.
+    pub discharge_pace: f64,
+    /// Fuel ions followed.
+    pub fuel_ions: u32,
+    /// Reactions followed at once at `1 GW`.
+    pub reactions: u32,
+    /// The ions' steps a frame.
+    pub steps_per_frame: u32,
+    /// Whether the fuel is drawn.
+    pub show_fuel: bool,
+    /// Whether the helium nuclei fusion makes are drawn.
+    pub show_alphas: bool,
+    /// Whether its neutrons are drawn.
+    pub show_neutrons: bool,
+    /// Whether the pellets, the gas and what leaves for the pumps are drawn.
+    pub show_exhaust: bool,
+    /// Whether field lines are drawn.
+    pub show_field_lines: bool,
+    /// Whether the plasma's glow is drawn.
+    pub show_glow: bool,
+    /// Whether the vessel and the coils are drawn.
+    pub show_machine: bool,
+    /// Whether the panel with the cut through the whole machine is shown.
+    pub show_cutaway: bool,
+    /// Whether the coloured cut through the plasma is drawn.
+    pub show_section: bool,
+    /// `temperature`, `density` or `fusion`.
+    pub section: String,
+    /// The camera's speed, `m/s`.
+    pub camera_speed_m_s: f32,
+}
+
+impl Default for ReactorFile {
+    /// The default settings, but with how the machine is run left to the machine, so a file that names
+    /// only a machine runs it as it should be.
+    fn default() -> Self {
+        Self {
+            field_t: None,
+            current_ma: None,
+            density_e20: None,
+            heating_mw: None,
+            pellet_mm3: None,
+            pellets_per_s: None,
+            gas_pa_m3_s: None,
+            ..Self::from_runtime(&ReactorSettings::default())
+        }
+    }
+}
+
+impl ReactorFile {
+    /// The file that describes `settings`.
+    pub fn from_runtime(settings: &ReactorSettings) -> Self {
+        Self {
+            machine: settings.machine.key().to_string(),
+            field_t: Some(settings.field_t),
+            current_ma: Some(settings.current_ma),
+            density_e20: Some(settings.density_e20),
+            heating_mw: Some(settings.heating_mw),
+            pellet_mm3: Some(settings.pellet_mm3),
+            pellets_per_s: Some(settings.pellets_per_s),
+            gas_pa_m3_s: Some(settings.gas_pa_m3_s),
+            tritium_share: settings.tritium_share,
+            pumping: settings.pumping,
+            confinement: settings.confinement,
+            start_kev: settings.start_kev,
+            start_fill: settings.start_fill,
+            discharge_pace: settings.discharge_pace,
+            fuel_ions: settings.fuel_ions,
+            reactions: settings.reactions,
+            steps_per_frame: settings.steps_per_frame,
+            show_fuel: settings.show_fuel,
+            show_alphas: settings.show_alphas,
+            show_neutrons: settings.show_neutrons,
+            show_exhaust: settings.show_exhaust,
+            show_field_lines: settings.show_field_lines,
+            show_glow: settings.show_glow,
+            show_machine: settings.show_machine,
+            show_cutaway: settings.show_cutaway,
+            show_section: settings.show_section,
+            section: settings.section.key().to_string(),
+            camera_speed_m_s: settings.camera_speed_m_s,
+        }
+    }
+
+    /// The [`ReactorSettings`] this file describes, or a message naming the bad key: the checks are
+    /// [`ReactorSettings::check`]'s, which the menu applies to an edit too.
+    pub fn into_runtime(self) -> Result<ReactorSettings, String> {
+        let machine = ReactorMachine::from_key(&self.machine)
+            .ok_or_else(|| format!("`machine` must be iter or sparc, got \"{}\"", self.machine))?;
+        let section = SectionQuantity::from_key(&self.section).ok_or_else(|| {
+            format!(
+                "`section` must be temperature, density or fusion, got \"{}\"",
+                self.section
+            )
+        })?;
+        let run = machine.operation();
+        let settings = ReactorSettings {
+            machine,
+            field_t: self.field_t.unwrap_or(run.field_t),
+            current_ma: self.current_ma.unwrap_or(run.current_ma),
+            density_e20: self.density_e20.unwrap_or(run.density_e20),
+            heating_mw: self.heating_mw.unwrap_or(run.heating_mw),
+            pellet_mm3: self.pellet_mm3.unwrap_or(run.pellet_mm3),
+            pellets_per_s: self.pellets_per_s.unwrap_or(run.pellets_per_s),
+            gas_pa_m3_s: self.gas_pa_m3_s.unwrap_or(run.gas_pa_m3_s),
+            tritium_share: self.tritium_share,
+            pumping: self.pumping,
+            confinement: self.confinement,
+            start_kev: self.start_kev,
+            start_fill: self.start_fill,
+            discharge_pace: self.discharge_pace,
+            fuel_ions: self.fuel_ions,
+            reactions: self.reactions,
+            steps_per_frame: self.steps_per_frame,
+            show_fuel: self.show_fuel,
+            show_alphas: self.show_alphas,
+            show_neutrons: self.show_neutrons,
+            show_exhaust: self.show_exhaust,
+            show_field_lines: self.show_field_lines,
+            show_glow: self.show_glow,
+            show_machine: self.show_machine,
+            show_cutaway: self.show_cutaway,
+            show_section: self.show_section,
+            section,
             camera_speed_m_s: self.camera_speed_m_s,
         };
         settings.check()?;
