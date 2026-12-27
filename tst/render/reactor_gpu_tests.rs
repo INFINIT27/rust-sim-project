@@ -5,7 +5,8 @@
 //! feature (the default); see `tst/README.md`.
 
 use super::*;
-use crate::projects::fluids::reactor::{ReactorMachine, SectionQuantity};
+use crate::projects::fluids::pulse::Stage;
+use crate::projects::fluids::reactor::{EdgeChoice, ReactorMachine, SectionQuantity};
 use bevy::asset::AssetApp;
 use std::time::Duration;
 
@@ -22,6 +23,8 @@ fn settings() -> ReactorSettings {
         gas_pa_m3_s: 100.0,
         pumping: 1.0,
         confinement: 1.0,
+        edge: EdgeChoice::High,
+        pulse: false,
         start_kev: 6.0,
         start_fill: 1.0,
         // Frames here are short: this makes seconds of them.
@@ -37,6 +40,8 @@ fn settings() -> ReactorSettings {
         show_glow: true,
         show_machine: true,
         show_cutaway: true,
+        disruptions: false,
+        cut_open: true,
         show_section: true,
         section: SectionQuantity::Temperature,
         camera_speed_m_s: 5.0,
@@ -73,7 +78,15 @@ fn run_until(app: &mut App, what: &str, done: impl Fn(&ReactorView) -> bool) {
         if done(view) {
             return;
         }
-        assert!(start.elapsed() < Duration::from_secs(20), "never: {what}");
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "never: {what}; at {:.1} s {:.1} MW, {:?}, {:?}, refused {:?}",
+            view.burn.time_s,
+            view.burn.flow.fusion_w * 1.0e-6,
+            view.pulse,
+            view.burn.disruption,
+            view.refused
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -133,6 +146,95 @@ fn the_reactor_runs_and_answers_its_controls() {
     app.world_mut().resource_mut::<ReactorSettings>().current_ma = 0.5;
     run_until(&mut app, "a refusal", |v| v.refused.is_some());
     assert!(!view(&app).ions.has_failed());
+}
+
+#[test]
+fn a_plasma_pushed_past_its_limit_is_lost_and_another_can_be_started() {
+    let mut app = app(
+        ReactorSettings {
+            disruptions: true,
+            ..settings()
+        },
+        true,
+    );
+    run_until(&mut app, "ions in flight", |v| v.ions.time_s() > 0.0);
+    assert!(view(&app).burn.disruption.is_none());
+    // Too much current for so little field: its edge winds round less than twice.
+    let mut asked = app.world_mut().resource_mut::<ReactorSettings>();
+    asked.field_t = 2.0;
+    run_until(&mut app, "a disruption", |v| v.burn.disruption.is_some());
+    run_until(&mut app, "its end", |v| {
+        v.burn.disruption.is_some_and(|d| d.is_over())
+    });
+    app.update();
+    let ions = view(&app).ions.read_ions(DEUTERIUM);
+    let left = ions.iter().filter(|i| i.warmth > 0.0).count();
+    assert!(left < 5, "{left} still fly");
+    let settings = view(&app).settings.clone();
+    let mut parts = app.world_mut().query::<(&ReactorPart, &Visibility)>();
+    for (part, visibility) in parts.iter(app.world()) {
+        let gone = matches!(
+            part,
+            ReactorPart::FieldLines | ReactorPart::Section | ReactorPart::Glow
+        );
+        let seen = *visibility != Visibility::Hidden;
+        assert_eq!(seen, part.is_shown(&settings) && !gone, "{part:?}");
+    }
+    // Put right, and lit again.
+    app.world_mut().resource_mut::<ReactorSettings>().field_t = 5.3;
+    app.world_mut().resource_mut::<ReactorView>().start_again = true;
+    run_until(&mut app, "a new discharge", |v| {
+        v.burn.disruption.is_none() && v.held.equilibrium.machine().field_t == 5.3
+    });
+    run_until(&mut app, "it goes on", |v| v.burn.time_s > 1.5);
+    assert!(view(&app).burn.disruption.is_none());
+    assert!(!view(&app).ions.has_failed());
+}
+
+#[test]
+fn a_pulse_runs_from_beginning_to_end_with_its_field_and_another_follows() {
+    let machine = ReactorMachine::Sparc;
+    let mut app = app(
+        ReactorSettings {
+            edge: EdgeChoice::Auto,
+            pulse: true,
+            disruptions: true,
+            start_kev: 2.0,
+            discharge_pace: 1.5,
+            ..settings().with_machine(machine)
+        },
+        true,
+    );
+    let full = machine.operation().current_ma;
+    let stage = |v: &ReactorView| v.pulse.expect("a pulse").stage;
+    run_until(&mut app, "ions in flight", |v| v.ions.time_s() > 0.0);
+    assert!(view(&app).settings.current_ma < 0.4 * full);
+    run_until(&mut app, "full current", |v| stage(v) == Stage::Burning);
+    run_until(&mut app, "a burn", |v| v.burn.flow.fusion_w > 8.0e7);
+    // The field is worked out on a thread of its own, which may have to wait its turn: the discharge waits for it.
+    let pace = |app: &mut App, pace: f64| {
+        let mut asked = app.world_mut().resource_mut::<ReactorSettings>();
+        asked.discharge_pace = pace;
+    };
+    pace(&mut app, 0.0);
+    run_until(&mut app, "its field", |v| {
+        let field = v.held.equilibrium.machine().current_a * 1.0e-6;
+        (field / full - 1.0).abs() < 0.06
+    });
+    pace(&mut app, 1.5);
+    // What is asked for is kept apart from what is run.
+    assert_eq!(view(&app).asked.current_ma, full);
+    app.world_mut().resource_mut::<ReactorView>().end_pulse = true;
+    run_until(&mut app, "its end", |v| {
+        stage(v) == Stage::Over && v.burn.disruption.is_some_and(|d| d.is_over())
+    });
+    let v = view(&app);
+    assert_eq!(v.burn.disruption.unwrap().limit, None);
+    assert!(v.refused.is_none() && !v.ions.has_failed());
+    app.world_mut().resource_mut::<ReactorView>().start_again = true;
+    run_until(&mut app, "another", |v| {
+        stage(v) == Stage::Rising && v.burn.disruption.is_none() && v.burn.time_s > 1.0
+    });
 }
 
 /// How many of group `index` are in flight.
@@ -254,6 +356,13 @@ fn a_part_switched_off_is_hidden_and_pause_stops_both_clocks() {
     app.world_mut().resource_mut::<ReactorSettings>().show_glow = false;
     app.update();
     assert!(hidden(&mut app, ReactorPart::Glow));
+
+    // Whole, the machine has its missing piece, and no coloured cut.
+    assert!(hidden(&mut app, ReactorPart::Lid));
+    app.world_mut().resource_mut::<ReactorSettings>().cut_open = false;
+    app.update();
+    assert!(!hidden(&mut app, ReactorPart::Lid) && !hidden(&mut app, ReactorPart::Machine));
+    assert!(hidden(&mut app, ReactorPart::Section));
 
     app.world_mut().resource_mut::<ReactorView>().paused = true;
     app.update();

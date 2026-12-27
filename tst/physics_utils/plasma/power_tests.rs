@@ -24,6 +24,8 @@ fn sparc() -> Discharge {
         fuel_fraction: 0.85,
         tritium_share: 0.5,
         ion_fraction: 0.85 + 0.06 + oxygen,
+        // Their masses against a deuteron's: a triton's 1.5, helium's 2, oxygen's 8.
+        exchange_charge: 0.425 * (1.0 + 1.0 / 1.5) + 0.06 * 2.0 + oxygen * 8.0,
         effective_charge: 1.5,
         temperature_peaking: 2.5,
         density_peaking: 1.33,
@@ -31,7 +33,7 @@ fn sparc() -> Discharge {
         fuel_peaking: 1.23,
         radiation_factor: 2.25,
         confinement_factor: 1.0,
-        ohmic_w: 1.7e6,
+        mode: Mode::High,
     }
 }
 
@@ -46,7 +48,7 @@ fn reckoned_from_averages(d: &Discharge, kev: f64) -> (f64, f64, f64) {
     let leaked = d.leaked_w(thermal)
         * (d.line_density_m3() / d.electron_density_m3).powf(0.41 / (1.0 - 0.69));
     let charged = d.fusion_w(kev).unwrap() * Reaction::DeuteriumTritium.charged_fraction();
-    let heating = d.radiated_w(kev) + leaked - charged - d.ohmic_w;
+    let heating = d.radiated_w(kev) + leaked - charged - 1.7e6;
     (thermal, leaked, heating)
 }
 
@@ -60,7 +62,7 @@ fn sparc_performs_as_published() {
     // 0.81 s for 0.77 s, 10.6 MW for 11.1 MW, Q 10.6 for 11.0.
     assert!((thermal / leaked / 0.77 - 1.0).abs() < 0.06);
     assert!((heating - 11.1e6).abs() < 1.0e6, "{heating:e}");
-    assert!((d.gain(fusion, heating) - 11.0).abs() < 0.7);
+    assert!((fusion / (heating + 1.7e6) - 11.0).abs() < 0.7);
 }
 
 #[test]
@@ -70,8 +72,83 @@ fn with_its_profiles_summed_sparc_gains_less() {
     let flow = d.flow(SPARC_KEV).unwrap();
     let (thermal, ..) = reckoned_from_averages(&d, SPARC_KEV);
     assert!((flow.thermal_j / thermal - 1.15).abs() < 0.02);
-    let q = d.gain(flow.fusion_w, d.heating_needed_w(SPARC_KEV).unwrap());
+    let q = flow.gain(d.heating_needed_w(SPARC_KEV).unwrap());
     assert!((q - 6.0).abs() < 0.1, "{q}");
+}
+
+/// Table 2's "Full-field L-mode".
+fn sparc_low() -> Discharge {
+    Discharge {
+        electron_density_m3: 1.4e20,
+        fuel_peaking: 1.41,
+        density_peaking: 1.51,
+        mode: Mode::Low,
+        ..sparc()
+    }
+}
+
+#[test]
+fn sparc_in_l_mode_fuses_as_published_and_holds_its_heat_a_quarter_less_long() {
+    // 55 MW. Its heat is held 0.44 s in theirs; the fit as PROCESS prints it gives 0.33 with the same ingredients, and why is not
+    // known: they do not write out the one they use.
+    let d = sparc_low();
+    let fusion = d.fusion_w(9.7).unwrap();
+    let (thermal, _, _) = reckoned_from_averages(&d, 9.7);
+    let leaked = d.leaked_w(thermal);
+    println!(
+        "{fusion:e} {} {leaked:e} {:e}",
+        thermal / leaked,
+        d.radiated_w(9.7)
+    );
+    assert!((fusion / 55.0e6 - 1.0).abs() < 0.1, "{fusion:e}");
+    assert!((thermal / leaked - 0.33).abs() < 0.01);
+}
+
+#[test]
+fn h_mode_takes_what_is_published_for_sparc() {
+    // Hughes et al. (2020), §2: the least is at 1.9e20 along a line, and 21 MW there with half tritium.
+    let easiest = sparc().easiest_m3();
+    assert!((easiest / 1.9e20 - 1.0).abs() < 0.02, "{easiest:e}");
+    let at = |line_m3: f64| {
+        let d = sparc();
+        Discharge {
+            electron_density_m3: line_m3 / d.line_density_m3() * d.electron_density_m3,
+            ..d
+        }
+    };
+    let least = at(easiest).threshold_w();
+    assert!((least / 21.0e6 - 1.0).abs() < 0.12, "{least:e}");
+    assert!(at(0.7 * easiest).threshold_w() > least);
+    assert!(at(1.5 * easiest).threshold_w() > least);
+}
+
+#[test]
+fn h_mode_is_kept_on_less_than_it_takes_to_get_in() {
+    let low = sparc_low();
+    let takes = low.threshold_w();
+    assert_eq!(low.next_mode(1.01 * takes), Mode::High);
+    assert_eq!(low.next_mode(0.99 * takes), Mode::Low);
+    let high = Discharge {
+        mode: Mode::High,
+        ..low
+    };
+    assert_eq!(high.next_mode(1.01 * H_MODE_KEPT * takes), Mode::High);
+    assert_eq!(high.next_mode(0.99 * H_MODE_KEPT * takes), Mode::Low);
+    // And holds more heat for the same power.
+    let flow = |d: &Discharge| d.flow(8.0).unwrap();
+    assert!(flow(&high).leaked_w < 0.6 * flow(&low).leaked_w);
+}
+
+#[test]
+fn iters_surface_is_its_shapes() {
+    // An ellipse's, by Ramanujan's perimeter, is within a few percent: the lean takes little.
+    let (a, b) = (2.0_f64, 3.7_f64);
+    let h = ((a - b) / (a + b)).powi(2);
+    let round = PI * (a + b) * (1.0 + 3.0 * h / (10.0 + (4.0 - 3.0 * h).sqrt()));
+    let ellipse = 2.0 * PI * 6.2 * round;
+    let ours = ITER.surface_m2();
+    println!("{ours} {ellipse}");
+    assert!((ours / ellipse - 1.0).abs() < 0.05, "{ours} {ellipse}");
 }
 
 #[test]
@@ -163,6 +240,46 @@ fn an_even_mix_fuses_most_and_one_fuel_alone_not_at_all() {
 }
 
 #[test]
+fn only_the_ions_fuse_and_only_the_electrons_shine() {
+    let d = iter();
+    let heat = Heat {
+        electrons_kev: 6.0,
+        ions_kev: 9.0,
+        fast_j: 2.0e7,
+    };
+    let flow = d.flow(heat).unwrap();
+    assert_eq!(flow.fusion_w, d.fusion_w(9.0).unwrap());
+    assert_eq!(flow.radiated_w, d.radiated_w(6.0));
+    assert!(flow.exchanged_w < 0.0, "the ions are the hotter");
+    let [electrons, ions] = d.heat_capacities_j_kev();
+    assert!((flow.thermal_j / (6.0 * electrons + 9.0 * ions) - 1.0).abs() < 1.0e-12);
+    // The fast helium presses too.
+    let more = d.mean_pressure_pa(heat) * 1.5 * d.volume_m3 - flow.thermal_j;
+    assert!((more / 2.0e7 - 1.0).abs() < 1.0e-9);
+}
+
+#[test]
+fn an_even_plasma_shares_heat_as_the_formula_says() {
+    // No profiles, pure deuterium: 3 n (m_e/m_D)/τ_e, over the volume.
+    let d = Discharge {
+        temperature_peaking: 1.0,
+        density_peaking: 1.0,
+        fuel_peaking: 1.0,
+        exchange_charge: 1.0,
+        ..iter()
+    };
+    let by_hand =
+        3.0 * 1.0e20 * 9.109_383_7e-31 / DEUTERON.mass_kg / electron_collision_s(1.0e20, 7.0)
+            * JOULES_PER_KEV
+            * 840.0;
+    let ours = d.sharing(7.0).exchange_w_kev;
+    assert!(
+        (ours / by_hand - 1.0).abs() < 1.0e-6,
+        "{ours:e} {by_hand:e}"
+    );
+}
+
+#[test]
 fn the_pressure_from_place_to_place_averages_to_the_mean() {
     let discharge = Discharge {
         machine: super::super::constants::SPARC,
@@ -171,13 +288,14 @@ fn the_pressure_from_place_to_place_averages_to_the_mean() {
         fuel_fraction: 0.85,
         tritium_share: 0.5,
         ion_fraction: 0.92,
+        exchange_charge: 0.85,
         effective_charge: 1.5,
         temperature_peaking: 2.5,
         density_peaking: 1.3,
         fuel_peaking: 1.4,
         radiation_factor: 1.0,
         confinement_factor: 1.0,
-        ohmic_w: 0.0,
+        mode: Mode::High,
     };
     let steps = 10_000;
     let mean = (0..steps)

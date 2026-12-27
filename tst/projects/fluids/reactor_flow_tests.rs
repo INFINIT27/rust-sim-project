@@ -65,10 +65,18 @@ fn gas_is_not_drawn_where_the_room_it_goes_round_in_is_cut_away() {
     let gas = Path::part_gas(points.clone(), |_| true);
     assert!(!gas.is_seen(0.0) && !gas.is_seen(2.0));
     assert!(gas.is_seen(gas.length_m()));
-    assert!(tail(&gas, 2.0, 1.0, 1.0).chunks(8).all(|s| s[3] == 0.0));
+    assert!(tail(&gas, 2.0, 1.0, 1.0, true)
+        .chunks(8)
+        .all(|s| s[3] == 0.0));
+    // Of a machine that is whole, all of it is.
+    assert!(tail(&gas, 2.0, 1.0, 1.0, false)
+        .chunks(8)
+        .all(|s| s[3] > 0.0));
     let plasma = Path::new(points);
     assert!(plasma.is_seen(0.5));
-    assert!(tail(&plasma, 1.0, 0.5, 1.0).chunks(8).all(|s| s[3] > 0.0));
+    assert!(tail(&plasma, 1.0, 0.5, 1.0, true)
+        .chunks(8)
+        .all(|s| s[3] > 0.0));
 }
 
 #[test]
@@ -227,7 +235,7 @@ fn as_many_streaks_are_lit_as_asked_and_they_move_on_at_their_speed() {
             .filter(|s| s[3] > 0.0)
             .count()
     };
-    let at = |count, clock| streaks(&paths, count, 20, 1, clock, 2.0, 0.5);
+    let at = |count, clock| streaks(&paths, count, 20, 1, clock, (2.0, 0.5), true);
     for count in [0, 7, 20, 50] {
         let drawn = at(count, 0.3);
         assert_eq!(drawn.len(), 20 * REACTOR_STREAK_PIECES * SEGMENT_FLOATS);
@@ -246,7 +254,7 @@ fn as_many_streaks_are_lit_as_asked_and_they_move_on_at_their_speed() {
     let moved = (0..20).filter(|&k| (apart_m(head(&then, k), head(&now, k)) - 0.2).abs() < 1e-3);
     assert!(moved.count() >= 17);
     // No ways, no streaks.
-    assert_eq!(lit(&streaks(&[], 9, 20, 0, 0.0, 2.0, 0.5)), 0);
+    assert_eq!(lit(&streaks(&[], 9, 20, 0, 0.0, (2.0, 0.5), true)), 0);
 }
 
 #[test]

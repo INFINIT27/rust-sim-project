@@ -42,7 +42,7 @@ use bevy::pbr::{
 };
 use bevy::prelude::{
     default, AlphaMode, App, ButtonInput, Camera, ClearColor, Color, Commands, Component,
-    DetectChanges, EventReader, IntoSystemConfigs, KeyCode, Mesh, PerspectiveProjection, Plugin,
+    DetectChangesMut, EventReader, IntoSystemConfigs, KeyCode, Mesh, PerspectiveProjection, Plugin,
     Query, Real, Res, ResMut, Resource, StateScoped, Time, Transform, Update, Visibility,
 };
 use bevy::reflect::TypePath;
@@ -64,18 +64,21 @@ use crate::input::camera::{CameraSettings, OwnSpeed};
 use crate::input::panel::PanelFocus;
 use crate::physics_utils::plasma::constants::PELLET_ARRIVES;
 use crate::physics_utils::plasma::constants::{ALPHA, DEUTERON, ITER, TRITON};
+use crate::physics_utils::plasma::disruption::{Disruption, Limit};
 use crate::physics_utils::plasma::orbit;
 use crate::physics_utils::plasma::particles::{Contents, Lifecycle};
-use crate::physics_utils::plasma::power::Discharge;
+use crate::physics_utils::plasma::power::{Discharge, Heat};
 use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::constants::{
-    REACTOR_FULL_POWER_W, REACTOR_HALF_CUT_DEG, REACTOR_PELLET_DRAWN_M_S, REACTOR_PRODUCT_LIFE_S,
-    REACTOR_STREAK_LONG_M, REACTOR_STREAK_M_S, REACTOR_STREAK_PIECES, REACTOR_TUBE_DEG,
+    REACTOR_DISRUPTION_SLOWED, REACTOR_FULL_POWER_W, REACTOR_HALF_CUT_DEG,
+    REACTOR_PELLET_DRAWN_M_S, REACTOR_PRODUCT_LIFE_S, REACTOR_STREAK_LONG_M, REACTOR_STREAK_M_S,
+    REACTOR_STREAK_PIECES, REACTOR_TUBE_DEG,
 };
 use crate::projects::fluids::gas::models_dir;
+use crate::projects::fluids::pulse::Pulse;
 use crate::projects::fluids::reactor::{
-    at_speed, fuel_births, hold, ions_drawn, product_speeds_m_s, section_values, Burn, HeldPlasma,
-    MassHistory, ReactorSettings,
+    at_speed, fuel_births, hold, ions_drawn, limit_passed, product_speeds_m_s, section_values,
+    Burn, HeldPlasma, History, Moment, ReactorSettings,
 };
 use crate::projects::fluids::reactor_flow::{
     pellet_track, streaks, vessel_scale, Flight, SEGMENT_FLOATS,
@@ -196,6 +199,8 @@ impl Material for ReactorGlowMaterial {
 pub enum ReactorPart {
     /// The vessel and the coils.
     Machine,
+    /// The piece of them that is cut out.
+    Lid,
     /// Deuterium and tritium.
     Fuel,
     /// Helium: nuclei just made, and those spent.
@@ -217,13 +222,14 @@ impl ReactorPart {
     pub fn is_shown(self, settings: &ReactorSettings) -> bool {
         match self {
             Self::Machine => settings.show_machine,
+            Self::Lid => settings.show_machine && !settings.cut_open,
             Self::Fuel => settings.show_fuel,
             Self::Alphas => settings.show_alphas,
             Self::Neutrons => settings.show_neutrons,
             Self::Exhaust => settings.show_exhaust,
             Self::FieldLines => settings.show_field_lines,
             Self::Glow => settings.show_glow,
-            Self::Section => settings.show_section,
+            Self::Section => settings.show_section && settings.cut_open,
         }
     }
 }
@@ -247,12 +253,16 @@ type Asked = [f64; 3];
 /// The running reactor.
 #[derive(Resource)]
 pub struct ReactorView {
-    /// The settings it runs by now.
+    /// The settings it runs by at this moment: [`asked`](Self::asked), as its pulse has them.
     pub settings: ReactorSettings,
+    /// The settings asked for.
+    pub asked: ReactorSettings,
+    /// Its pulse, unless it runs for as long as wanted.
+    pub pulse: Option<Pulse>,
     /// The plasma: what is in it, its temperature and its power.
     pub burn: Burn,
-    /// The mass of what was in it.
-    pub history: MassHistory,
+    /// What it did since it started.
+    pub history: History,
     /// How many ions each fuel or spent helium ion drawn stands for.
     pub ions_each: f64,
     /// The field that holds it.
@@ -271,13 +281,17 @@ pub struct ReactorView {
     pub beyond: bool,
     /// Whether it is stopped.
     pub paused: bool,
+    /// Whether a new discharge has been asked for, in the place of this one.
+    pub start_again: bool,
+    /// Whether its pulse has been asked to end.
+    pub end_pulse: bool,
     /// Steps a frame: the settings', changed by the keys.
     pub steps_per_frame: u32,
     /// Seconds of the ions' time a real second, over the last second.
     pub ion_pace: f64,
     gpu: GpuDevice,
     drawn: Drawn,
-    asked: Asked,
+    solved: Asked,
     working: Option<Task<Result<HeldPlasma, String>>>,
     /// The temperature the ions were last set to.
     ions_kev: f64,
@@ -596,8 +610,8 @@ fn write_streaks(view: &ReactorView, counts: [u32; 4]) {
             room,
             kind,
             view.flow_s,
-            REACTOR_STREAK_M_S * scale,
-            long_m * scale,
+            (REACTOR_STREAK_M_S * scale, long_m * scale),
+            view.settings.cut_open,
         );
         write(&view.drawn.streaks[kind], &segments);
     }
@@ -631,13 +645,13 @@ fn shown(visible: bool) -> Visibility {
     }
 }
 
-/// What the field depends on, for `discharge` at `kev`.
-fn asks(discharge: &Discharge, kev: f64) -> Asked {
+/// What the field depends on, for `discharge` as hot as `heat`.
+fn asks(discharge: &Discharge, heat: Heat) -> Asked {
     let machine = discharge.machine;
     [
         machine.field_t,
         machine.current_a,
-        discharge.mean_pressure_pa(kev),
+        discharge.mean_pressure_pa(heat),
     ]
 }
 
@@ -695,15 +709,16 @@ pub fn spawn_reactor_system(
     let Some(shape) = shape else {
         return fail(&mut commands, "the machine holds no plasma".into());
     };
-    let life = settings.lifecycle(shape.volume_m3());
-    let Some(burn) = Burn::new(&life, settings.start_fill, kev) else {
+    let (pulse, now) = begin(&settings);
+    let life = now.lifecycle(shape.volume_m3());
+    let Some(burn) = Burn::new(&life, first_fill(&settings), kev) else {
         return fail(&mut commands, "reactor.toml: `start_kev` is too hot".into());
     };
     let discharge = burn.discharge;
     let least_each = settings.ions_each(shape.volume_m3());
     let (drawn_ions, ions_each) =
         ions_drawn(burn.contents(), least_each, ion_room(settings.fuel_ions));
-    let held = match hold(&discharge, kev) {
+    let held = match hold(&discharge, burn.heat) {
         Ok(held) => Arc::new(held),
         Err(why) => return fail(&mut commands, why),
     };
@@ -732,34 +747,42 @@ pub fn spawn_reactor_system(
     );
 
     // The machine.
-    let model_file = models_dir().join("reactor.obj");
     let mut cut = None;
-    match read_model(&model_file.to_string_lossy()) {
-        Ok(model) => {
-            cut = Some(Arc::new(VesselCut::new(&model)));
-            let corners = machine_corners(&model, scale);
-            for (material, mesh) in model_parts(&model, &corners, 1.0 / scale) {
-                let look = &model.materials[material];
-                let [red, green, blue] = look.colour;
-                commands.spawn((
-                    PbrBundle {
-                        mesh: meshes.add(mesh),
-                        material: materials.add(StandardMaterial {
-                            base_color: Color::linear_rgb(red, green, blue),
-                            perceptual_roughness: look.roughness,
-                            metallic: look.metallic,
-                            ..default()
-                        }),
-                        visibility: shown(settings.show_machine),
-                        ..default()
-                    },
-                    ReactorPart::Machine,
-                    scope.clone(),
-                ));
+    for (file, part) in [
+        ("reactor.obj", ReactorPart::Machine),
+        ("reactor_lid.obj", ReactorPart::Lid),
+    ] {
+        let model = match read_model(&models_dir().join(file).to_string_lossy()) {
+            Ok(model) => model,
+            // The plasma can be watched without it.
+            Err(why) => {
+                bevy::log::warn!("reactor: {why}");
+                continue;
             }
+        };
+        if part == ReactorPart::Machine {
+            cut = Some(Arc::new(VesselCut::new(&model)));
         }
-        // The plasma can be watched without it.
-        Err(why) => bevy::log::warn!("reactor: {why}"),
+        let corners = machine_corners(&model, scale);
+        for (material, mesh) in model_parts(&model, &corners, 1.0 / scale) {
+            let look = &model.materials[material];
+            let [red, green, blue] = look.colour;
+            commands.spawn((
+                PbrBundle {
+                    mesh: meshes.add(mesh),
+                    material: materials.add(StandardMaterial {
+                        base_color: Color::linear_rgb(red, green, blue),
+                        perceptual_roughness: look.roughness,
+                        metallic: look.metallic,
+                        ..default()
+                    }),
+                    visibility: shown(part.is_shown(&settings)),
+                    ..default()
+                },
+                part,
+                scope.clone(),
+            ));
+        }
     }
 
     // The trails and the field lines.
@@ -921,7 +944,7 @@ pub fn spawn_reactor_system(
             PbrBundle {
                 mesh: mesh.clone(),
                 material: paint.clone(),
-                visibility: shown(settings.show_section),
+                visibility: shown(ReactorPart::Section.is_shown(&settings)),
                 ..default()
             },
             ReactorPart::Section,
@@ -988,9 +1011,11 @@ pub fn spawn_reactor_system(
     ));
 
     commands.insert_resource(ReactorView {
-        settings: settings.clone(),
+        settings: now,
+        asked: settings.clone(),
+        pulse,
         burn,
-        history: MassHistory::default(),
+        history: History::default(),
         ions_each,
         cut,
         ions,
@@ -1001,6 +1026,8 @@ pub fn spawn_reactor_system(
         refused: None,
         beyond: false,
         paused: false,
+        start_again: false,
+        end_pulse: false,
         steps_per_frame: settings.steps_per_frame,
         ion_pace: 0.0,
         gpu,
@@ -1011,7 +1038,7 @@ pub fn spawn_reactor_system(
             lines,
             streaks: streak_buffers,
         },
-        asked: asks(&discharge, kev),
+        solved: asks(&discharge, burn.heat),
         working: None,
         ions_kev: kev,
         painted_fuel: burn.contents().fuel(),
@@ -1053,6 +1080,22 @@ pub fn reactor_keys_system(
     }
 }
 
+/// The pulse `settings` ask for, if they do, and the settings it begins with.
+fn begin(settings: &ReactorSettings) -> (Option<Pulse>, ReactorSettings) {
+    let pulse = settings.pulse.then(|| Pulse::new(settings));
+    let now = pulse.map_or_else(|| settings.clone(), |p| p.run(settings));
+    (pulse, now)
+}
+
+/// How full of the fuel asked for it starts: a pulse has all its little current is to have.
+fn first_fill(settings: &ReactorSettings) -> f64 {
+    if settings.pulse {
+        1.0
+    } else {
+        settings.start_fill
+    }
+}
+
 /// Whether any of `now` is further than `share` from `then`. Pressures under
 /// [`REACTOR_LEAST_PRESSURE_PA`] are all one.
 fn has_moved(now: Asked, then: Asked, share: f64) -> bool {
@@ -1090,25 +1133,36 @@ pub fn run_reactor_system(
     }
     let view = &mut *view;
     // What the menu can change at once; the machine and the ions are the run's own.
-    let mut repaint = view.settings.section != settings.section;
-    let before = view.settings.clone();
-    view.settings = ReactorSettings {
-        machine: view.settings.machine,
-        fuel_ions: view.settings.fuel_ions,
-        reactions: view.settings.reactions,
-        steps_per_frame: view.settings.steps_per_frame,
+    let mut repaint = view.asked.section != settings.section;
+    let before = view.asked.clone();
+    view.asked = ReactorSettings {
+        machine: before.machine,
+        fuel_ions: before.fuel_ions,
+        reactions: before.reactions,
+        steps_per_frame: before.steps_per_frame,
         ..settings.clone()
     };
-    if settings.machine != view.settings.machine {
+    if settings.machine != before.machine {
         // Another machine has been chosen for the next start: this one keeps its own controls.
-        view.settings.field_t = before.field_t;
-        view.settings.current_ma = before.current_ma;
-        view.settings.density_e20 = before.density_e20;
-        view.settings.heating_mw = before.heating_mw;
-        view.settings.pellet_mm3 = before.pellet_mm3;
-        view.settings.pellets_per_s = before.pellets_per_s;
-        view.settings.gas_pa_m3_s = before.gas_pa_m3_s;
+        view.asked.field_t = before.field_t;
+        view.asked.current_ma = before.current_ma;
+        view.asked.density_e20 = before.density_e20;
+        view.asked.heating_mw = before.heating_mw;
+        view.asked.pellet_mm3 = before.pellet_mm3;
+        view.asked.pellets_per_s = before.pellets_per_s;
+        view.asked.gas_pa_m3_s = before.gas_pa_m3_s;
     }
+    let again = std::mem::take(&mut view.start_again);
+    if again {
+        view.pulse = begin(&view.asked).0;
+    }
+    if let (true, Some(pulse)) = (std::mem::take(&mut view.end_pulse), &mut view.pulse) {
+        pulse.end();
+    }
+    view.settings = match &view.pulse {
+        Some(pulse) => pulse.run(&view.asked),
+        None => view.asked.clone(),
+    };
     let life = view.settings.lifecycle(view.held.equilibrium.volume_m3());
     // A stall, or a window dragged, is not time to catch up. Paused, no time passes, but the field and the
     // current are still what they are set to.
@@ -1117,12 +1171,47 @@ pub fn run_reactor_system(
     } else {
         f64::from(time.delta_seconds()).min(0.1)
     };
-    let span = real_s * view.settings.discharge_pace;
+    if again {
+        // The settings' start was checked when this one began, and is not among what changes at once.
+        if let Some(burn) = Burn::new(&life, first_fill(&view.asked), view.asked.start_kev) {
+            view.burn = burn;
+            view.history = History::default();
+            view.pellets_seen = 0;
+            view.flights.clear();
+            view.refused = None;
+        }
+    }
+    let ending = view.burn.disruption.is_some_and(|d| !d.is_over());
+    let quickened = match &view.pulse {
+        _ if ending => 1.0 / REACTOR_DISRUPTION_SLOWED,
+        Some(pulse) => pulse.quickened(&view.asked),
+        None => 1.0,
+    };
+    let span = real_s * view.settings.discharge_pace * quickened;
     view.beyond = !view
         .burn
         .advance(&life, view.settings.heating_mw * 1.0e6, span);
-    view.history.note(&view.burn);
-    let (kev, discharge) = (view.burn.kev, view.burn.discharge);
+    if view.settings.disruptions {
+        let limit = if view.refused.is_some() {
+            Some(Limit::Balance)
+        } else {
+            limit_passed(
+                &view.settings,
+                &view.held,
+                &view.burn.discharge,
+                view.burn.heat,
+            )
+        };
+        view.burn.watch(limit, span);
+    }
+    if let Some(pulse) = &mut view.pulse {
+        pulse.advance(&view.asked, &mut view.burn, span);
+    }
+    let heating_w = view.settings.heating_mw * 1.0e6;
+    view.history.note(Moment::of(&view.burn, heating_w));
+    let (heat, discharge) = (view.burn.heat, view.burn.discharge);
+    // What fuses, and is drawn.
+    let kev = heat.ions_kev;
 
     // A field that is ready.
     if view.working.as_ref().is_some_and(Task::is_finished) {
@@ -1154,11 +1243,15 @@ pub fn run_reactor_system(
         }
     }
     let (ions_follow, field_follows) = REACTOR_FOLLOWS;
-    let now = asks(&discharge, kev);
-    if view.working.is_none() && has_moved(now, view.asked, field_follows) {
-        view.asked = now;
+    let now = asks(&discharge, heat);
+    // What a disruption leaves is held by nothing.
+    if view.burn.disruption.is_none()
+        && view.working.is_none()
+        && has_moved(now, view.solved, field_follows)
+    {
+        view.solved = now;
         view.working =
-            Some(AsyncComputeTaskPool::get().spawn(async move { hold(&discharge, kev) }));
+            Some(AsyncComputeTaskPool::get().spawn(async move { hold(&discharge, heat) }));
     }
 
     // Pellets in flight. At a pace that shoots several a frame, one of them is seen.
@@ -1171,7 +1264,7 @@ pub fn run_reactor_system(
     if view.burn.pellets > view.pellets_seen {
         view.pellets_seen = view.burn.pellets;
         let ions = PELLET_ARRIVES * life.supply.pellet.atoms();
-        let (path, left) = pellet_track(&view.held, &discharge, kev, ions);
+        let (path, left) = pellet_track(&view.held, &discharge, heat.electrons_kev, ions);
         let flight = Flight {
             path,
             left,
@@ -1203,8 +1296,14 @@ pub fn run_reactor_system(
         let share = (REACTOR_COLD_KEV / kev).min(1.0).sqrt();
         view.ions.set_cold(group, share, REACTOR_WARMS_STEPS);
     }
-    let leaving = life.leaving_per_s(&view.burn.plasma);
-    write_streaks(view, streak_counts(&view.settings, &life, &leaving));
+    // Of a plasma that disrupts nothing follows the field to the plates, and the gas is shut off.
+    let streaks = if view.burn.disruption.is_some() {
+        [0; 4]
+    } else {
+        let leaving = life.leaving_per_s(&view.burn.plasma);
+        streak_counts(&view.settings, &life, &leaving)
+    };
+    write_streaks(view, streaks);
 
     // The ions as many and as hot as the plasma's, and fusing as often.
     let in_it = landed(
@@ -1230,6 +1329,9 @@ pub fn run_reactor_system(
         view.ions_kev = kev;
         repaint = true;
     }
+    for group in [DEUTERIUM, TRITIUM, ASH] {
+        view.ions.turn(group, view.burn.turning_rad_s());
+    }
     let letting = reactions_shown(view.settings.reactions, view.burn.flow.fusion_w);
     view.ions.set_active(ALPHAS, letting);
     view.ions.set_active(NEUTRONS, letting);
@@ -1242,7 +1344,7 @@ pub fn run_reactor_system(
             &discharge,
             kev,
             view.settings.section,
-            fullest_m3(&view.settings),
+            fullest_m3(&view.asked),
         );
         for (around, mesh) in &view.drawn.section {
             meshes.insert(mesh, section_mesh(&view.held, &values, *around));
@@ -1259,6 +1361,14 @@ pub fn run_reactor_system(
     }
 }
 
+/// How much brighter than it was a plasma shines as it disrupts: most when half its heat is gone.
+pub fn flash(disruption: Option<&Disruption>) -> f32 {
+    disruption.map_or(1.0, |d| {
+        let left = d.heat_left();
+        1.0 + REACTOR_FLASH * (4.0 * left * (1.0 - left)) as f32
+    })
+}
+
 /// The glow and its light, as bright as the plasma is dense: over the density its machine is run at.
 pub fn reactor_glow_system(
     view: Option<ResMut<ReactorView>>,
@@ -1269,7 +1379,8 @@ pub fn reactor_glow_system(
         return;
     };
     let usual = view.settings.machine.operation().density_e20 * 1.0e20;
-    let shining = (view.burn.discharge.electron_density_m3 / usual).clamp(0.0, 2.0) as f32;
+    let dense = (view.burn.discharge.electron_density_m3 / usual).clamp(0.0, 2.0) as f32;
+    let shining = dense * flash(view.burn.disruption.as_ref());
     // Too little to see.
     if (shining - view.shining).abs() < 0.005 {
         return;
@@ -1296,17 +1407,22 @@ pub fn reactor_glow_system(
     view.shining = shining;
 }
 
-/// The views' switches, as the menu changes them.
+/// The views' switches, as the menu changes them, but for the field and the cut of a plasma that is no more.
 pub fn reactor_view_settings_system(
     settings: Res<ReactorSettings>,
     view: Option<Res<ReactorView>>,
     mut parts: Query<(&ReactorPart, &mut Visibility)>,
 ) {
-    if view.is_none() || !settings.is_changed() {
+    let Some(view) = view else {
         return;
-    }
+    };
+    let gone = view.burn.disruption.is_some_and(|d| d.is_over());
     for (part, mut visibility) in &mut parts {
-        *visibility = shown(part.is_shown(&settings));
+        let of_plasma = matches!(
+            part,
+            ReactorPart::FieldLines | ReactorPart::Glow | ReactorPart::Section
+        );
+        visibility.set_if_neq(shown(part.is_shown(&settings) && !(gone && of_plasma)));
     }
 }
 

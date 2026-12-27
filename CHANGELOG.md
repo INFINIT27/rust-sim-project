@@ -7,6 +7,34 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-27
+
+### Added
+
+- **A banner says when the reactor is critical**, at the top of the window: "Critical State:" and the cause, by how much, and whatever
+  else is wrong under it (`ui::reactor_banner`, `reactor_parts::criticals`). It has a disruption, the inner wall or the divertor's plates
+  melting, the magnet coils' steel giving way, the plasma's own limits, and too much heat on the divertor. The panels no longer
+  say these. The coils' stress is new: it goes as the field's square, and gives way at `1.5` times ITER's design, some `6.5 T`; SPARC's own
+  margin was not found, and ITER's is used. Only the plasma's limits end a run.
+- **The reactor runs as a pulse**, from beginning to end (`projects::fluids::pulse`; `pulse = false` for as long as you like, as before). The
+  current is brought up and the fuel with it, all the heating is put in until the plasma is in H-mode (SPARC with little more than half its
+  fuel, as at its full density `25 MW` are not enough), and it burns until the coils' flux is
+  used up; then the current is brought down and what is left let go. A button ends it early. The flux follows from the plasma's
+  resistance (`plasma::current`), not from a set time: ITER burns for about `480 s` and SPARC for `15`, for the `400` and `10` they
+  are designed for. The two ramps are shown in some fifteen seconds each.
+- **L-mode and H-mode** (`plasma::power::Mode`; `edge` in `reactor.toml`, "Confinement mode" in the menu). A plasma holds its heat about
+  twice as long once enough heating crosses its edge: Martin et al.'s fit, as Hughes et al. (2020) and PROCESS give it. It keeps that down to half the
+  power, chosen within what was measured.
+- **Graphs of the run** in the reactor's panel: power, temperature, gain and current since the start, beside the mass there was. The one under
+  the pointer reads out its moment.
+- **The reactor can be drawn whole** (`cut_open = false`, or "Cut open" in the menu), with the piece that is cut out put back
+  (`assets/models/reactor_lid.obj`). It is cut open unless told otherwise.
+
+### Changed
+
+- **The current's own heat is worked out**, for both machines, where SPARC had its published `1.7 MW` and ITER none: `2.1` and `1.0 MW`. SPARC
+  settles at `120 MW` for `116`. With its heating off a plasma now stays near `2 keV`, and does not go cold.
+
 ## 2026-12-26
 
 ### Added
@@ -62,6 +90,19 @@ one exists. The convention is specified in
 - **The reactor's controls are in its own panel**, the ones the menu has that act at once, so it can be run without
   opening the menu. Each number has a slider over what is usual for the machine (`Field::slide`); the number beside it
   can be typed or dragged past the slider's ends. A click on a panel no longer takes the mouse, and in every experiment a right click gives it back.
+- **Helium heats the reactor's plasma as it slows down, and ions and electrons have their own temperatures** (`plasma::power`,
+  `plasma::collisions`). Only ions fuse, only electrons radiate, and they pass heat to each other. In ITER some `34 MJ` is
+  held by helium still slowing down, two thirds of it bound for the electrons. Dense as these plasmas are, the two settle within `1%` of
+  each other, so ITER's `494 MW` and SPARC's `116 MW` stay as they were. Half the outside heating goes to each: chosen.
+- **The ring turns** (`particles::Torque`): pushed by ITER's beams and by itself, at some `16` thousand radians a second, for a
+  published `10` at the edge and `17` to `22` in the middle. The ions drawn go round with it, a tenth of their own speed, so it hardly shows;
+  the panel has the figure. SPARC's `44` rests on a guess.
+- **The section is coloured on a fixed scale**, to `300` million `°C`, as the cut-through panel's: a cold plasma is dark, where it
+  was as bright as a hot one.
+- **A plasma held past a limit is lost** (`plasma::disruption`). Too dense, too much pressure, too much current for the field, or more pressure
+  than any field holds, for a second, and it disrupts: ITER's heat strikes the walls in `1.5 ms`, at some `200 GW`, and its
+  current dies in `34 ms`, drawn fifty times slower with a flash. The panel says why, with a button to start again. `disruptions = false`
+  leaves the cautions alone, as before. Once it is lost, the panels say there is no plasma, and the gas and exhaust stop. Forces on the vessel, the plasma's drift into it and runaway electrons are not simulated.
 
 ## 2026-12-23
 

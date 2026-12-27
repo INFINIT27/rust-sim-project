@@ -79,6 +79,40 @@ fn the_machine_as_modelled_goes_round_the_plasma_and_not_into_it() {
 }
 
 #[test]
+fn the_lid_fills_the_opening_and_nothing_else() {
+    let model = read_model(&models_dir().join("reactor_lid.obj").to_string_lossy()).unwrap();
+    let corners = machine_corners(&model, 1.0);
+    let plasma = Equilibrium::new(ITER, 0.0).unwrap();
+    let mut widest: f32 = 0.0;
+    for c in &corners {
+        let out = c.x.hypot(c.z);
+        assert!(
+            !plasma.contains(f64::from(out), f64::from(c.y)),
+            "{c} is in the plasma"
+        );
+        widest = widest.max(c.z.atan2(c.x).to_degrees().abs());
+    }
+    // To the opening's edges, and past them by no more than what stood across one: a coil, a block, a port.
+    let edge = REACTOR_HALF_CUT_DEG as f32;
+    assert!((edge..edge + 10.0).contains(&widest), "{widest}");
+    // Every coil of the eighteen is in one model or the other.
+    let rest = read_model(&models_dir().join("reactor.obj").to_string_lossy()).unwrap();
+    let rest = machine_corners(&rest, 1.0);
+    for k in 0..18 {
+        let turn = (20.0 * k as f32 + 10.0).to_radians();
+        // The outer rim of its case.
+        let stands = |all: &[Vec3]| {
+            all.iter().any(|c| {
+                let along = c.x * turn.cos() + c.z * turn.sin();
+                let across = c.z * turn.cos() - c.x * turn.sin();
+                (along - 11.2).abs() < 0.02 && (across.abs() - 0.36).abs() < 0.01 && c.y.abs() < 0.1
+            })
+        };
+        assert!(stands(&corners) != stands(&rest), "coil {k}");
+    }
+}
+
+#[test]
 fn what_goes_in_and_out_is_drawn_through_the_modelled_ports() {
     use crate::projects::fluids::constants::*;
     let model = read_model(&models_dir().join("reactor.obj").to_string_lossy()).unwrap();
@@ -255,6 +289,16 @@ fn the_field_is_asked_for_again_only_past_a_share() {
 
 #[test]
 fn every_part_has_its_own_switch() {
+    let whole = ReactorSettings {
+        cut_open: false,
+        ..ReactorSettings::default()
+    };
+    let open = ReactorSettings {
+        cut_open: true,
+        ..whole.clone()
+    };
+    assert!(ReactorPart::Lid.is_shown(&whole) && !ReactorPart::Section.is_shown(&whole));
+    assert!(!ReactorPart::Lid.is_shown(&open) && ReactorPart::Section.is_shown(&open));
     let mut none = ReactorSettings::default();
     for switch in [
         &mut none.show_machine,

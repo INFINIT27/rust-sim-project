@@ -24,6 +24,8 @@ fn settings(machine: ReactorMachine, density_e20: f64) -> ReactorSettings {
         gas_pa_m3_s: 0.0,
         pumping: 1.0,
         confinement: 1.0,
+        edge: EdgeChoice::High,
+        pulse: false,
         start_kev: 5.0,
         start_fill: 0.5,
         discharge_pace: 1.0,
@@ -38,6 +40,8 @@ fn settings(machine: ReactorMachine, density_e20: f64) -> ReactorSettings {
         show_glow: true,
         show_machine: true,
         show_cutaway: true,
+        disruptions: false,
+        cut_open: true,
         show_section: true,
         section: SectionQuantity::Temperature,
         camera_speed_m_s: 5.0,
@@ -73,7 +77,11 @@ fn mean_fusion_w(life: &Lifecycle, burn: &mut Burn, heating_w: f64) -> f64 {
 
 /// ITER or SPARC exactly as shipped.
 fn shipped(machine: ReactorMachine) -> ReactorSettings {
-    ReactorSettings::default().with_machine(machine)
+    ReactorSettings {
+        // In the mode its figures are for, whatever it takes to get there.
+        edge: EdgeChoice::High,
+        ..ReactorSettings::default().with_machine(machine)
+    }
 }
 
 /// Where `life` settles with `heating_w`, from half full at 5 keV.
@@ -94,6 +102,7 @@ fn iter_as_shipped_settles_at_its_500_megawatts_and_ten_times_its_heating() {
     assert!((burn.time_s - 150.0).abs() < 1e-9);
     let before = (burn.pellets, burn.tally);
     let power = mean_fusion_w(&life, &mut burn, s.heating_mw * 1.0e6);
+    println!("iter {:?} {:?}", burn.heat, burn.flow);
     println!(
         "iter at {} keV {power:e}, {} pellets/s, {} Pa, helium {} in gas {}, burned {}",
         burn.kev,
@@ -104,12 +113,12 @@ fn iter_as_shipped_settles_at_its_500_megawatts_and_ten_times_its_heating() {
         (burn.tally.fused - before.1.fused) / (burn.tally.shot.tritium - before.1.shot.tritium)
     );
     assert!((power / 500.0e6 - 1.0).abs() < 0.03, "{power:e}");
-    let gain = burn.discharge.gain(power, 50.0e6);
+    let gain = power / (50.0e6 + burn.flow.driving.ohmic_w);
     assert!((gain / 10.0 - 1.0).abs() < 0.05, "{gain}");
 }
 
 #[test]
-fn a_burn_goes_out_without_heating_and_never_under_the_floor() {
+fn a_burn_goes_out_without_heating_and_only_its_current_warms_it() {
     let mut life = iter_life(0.7);
     let mut burn = settled(&life, 50.0e6);
     let hot = burn.kev;
@@ -117,9 +126,10 @@ fn a_burn_goes_out_without_heating_and_never_under_the_floor() {
     for _ in 0..100 {
         assert!(burn.advance(&life, 0.0, 1.0));
     }
-    assert!(hot > 5.0 && burn.kev < 1.0, "{hot} → {}", burn.kev);
+    // Its own current keeps it from going quite cold.
+    assert!(hot > 5.0 && burn.kev < 2.5, "{hot} → {}", burn.kev);
     assert!(burn.kev >= REACTOR_COLDEST_KEV);
-    assert!(burn.flow.fusion_w < 1.0e6);
+    assert!(burn.flow.fusion_w < 1.0e7);
 }
 
 #[test]
@@ -245,16 +255,31 @@ fn the_section_is_brightest_in_the_middle_and_fusion_fades_soonest() {
     );
     for values in [&heat, &fuel, &fusion] {
         assert_eq!(values.len(), REACTOR_SURFACES + 1);
-        assert_eq!(values[0], 1.0);
         assert!(values.windows(2).all(|w| w[1] <= w[0]));
     }
-    let half = REACTOR_SURFACES / 2;
-    assert!(fusion[half] < heat[half] && heat[half] < fuel[half]);
-    // Half the fuel shows half as bright; the others are against their own most.
+    assert_eq!(fuel[0], 1.0);
+    let half = |values: &[f64]| values[REACTOR_SURFACES / 2] / values[0];
+    assert!(half(&fusion) < half(&heat) && half(&heat) < half(&fuel));
+    // Half the fuel shows half as bright.
     let mut thin = d;
     thin.fuel_fraction *= 0.5;
     let thin = section_values(held(), &thin, 8.0, SectionQuantity::Density, full);
     assert!((thin[0] - 0.5).abs() < 1e-12);
+}
+
+#[test]
+fn the_section_of_a_cold_plasma_is_dark_and_of_one_at_the_top_of_the_scale_full() {
+    let d = iter_discharge();
+    let full = d.fuel_density_at_m3(0.0);
+    let top = REACTOR_HOTTEST_C * BOLTZMANN_J_K / JOULES_PER_KEV;
+    let average = top / d.temperature_at_kev(1.0, 0.0);
+    for quantity in [SectionQuantity::Temperature, SectionQuantity::Fusion] {
+        let middle = |kev| section_values(held(), &d, kev, quantity, full)[0];
+        assert!((middle(average) - 1.0).abs() < 1e-9);
+        assert!(middle(0.5 * average) < 0.51);
+        // As a disruption leaves it.
+        assert!(middle(0.01) < 0.01);
+    }
 }
 
 #[test]
@@ -274,24 +299,43 @@ fn the_fuel_is_as_hot_as_the_plasma_where_it_is_born_and_the_products_as_fast_as
 }
 
 #[test]
-fn the_panel_cautions_only_past_a_limit() {
+fn only_a_limit_that_is_passed_is_said_to_be() {
     let h = held();
     let calm = settings(ReactorMachine::Iter, 0.7);
     let volume = h.equilibrium.volume_m3();
-    assert!(cautions(&calm, h, &calm.discharge(volume), 8.0).is_empty());
+    let passed = |s: &ReactorSettings, h: &HeldPlasma, kev: f64| {
+        let discharge = s.discharge(volume);
+        let all = limits_passed(s, h, &discharge, kev);
+        assert_eq!(
+            limit_passed(s, h, &discharge, kev),
+            all.first().map(|p| p.0)
+        );
+        all
+    };
+    assert!(passed(&calm, h, 8.0).is_empty());
     let crowded = settings(ReactorMachine::Iter, 1.5);
-    let said = cautions(&crowded, h, &crowded.discharge(volume), 8.0);
-    assert!(said.iter().any(|s| s.contains("Greenwald")), "{said:?}");
+    let said = passed(&crowded, h, 8.0);
+    assert!(
+        said[0].0 == Limit::Density && said[0].1.contains("Greenwald"),
+        "{said:?}"
+    );
     let mut weak = settings(ReactorMachine::Iter, 0.9);
     weak.field_t = 2.0;
-    let said = cautions(&weak, h, &weak.discharge(volume), 9.0);
-    assert!(said.iter().any(|s| s.contains("beta")), "{said:?}");
+    let said = passed(&weak, h, 9.0);
+    assert!(
+        said.iter()
+            .any(|(limit, by)| *limit == Limit::Pressure && by.contains("beta")),
+        "{said:?}"
+    );
     let kinked = HeldPlasma {
         q95: 1.6,
         ..h.clone()
     };
-    let said = cautions(&calm, &kinked, &calm.discharge(volume), 8.0);
-    assert!(said.iter().any(|s| s.contains("kinks")), "{said:?}");
+    let said = passed(&calm, &kinked, 8.0);
+    assert!(
+        said[0].0 == Limit::Kink && said[0].1.contains("kinks"),
+        "{said:?}"
+    );
 }
 
 #[test]
@@ -322,20 +366,21 @@ fn choosing_a_machine_sets_its_run_and_every_key_reads_back() {
 
 #[test]
 fn sparc_as_shipped_settles_at_the_power_its_docs_give() {
-    // 116 MW, for Creely et al.'s 140: `REACTOR_SPARC_RUN`.
+    // 120 MW, for Creely et al.'s 140: `REACTOR_SPARC_RUN`.
     let s = shipped(ReactorMachine::Sparc);
     let volume = Equilibrium::new(s.tokamak(), 0.0).unwrap().volume_m3();
     let life = s.lifecycle(volume);
     let mut burn = settled(&life, s.heating_mw * 1.0e6);
     let shot = burn.pellets;
     let megawatts = mean_fusion_w(&life, &mut burn, s.heating_mw * 1.0e6) * 1.0e-6;
+    println!("sparc {:?} {:?}", burn.heat, burn.flow);
     println!(
         "sparc {megawatts}, {} pellets/s, {} Pa, helium {}",
         (burn.pellets - shot) as f64 / 30.0,
         life.exhaust.pressure_pa(&burn.plasma.gas),
         burn.contents().helium / life.electrons(burn.contents())
     );
-    assert!((megawatts - 116.0).abs() < 1.5, "{megawatts}");
+    assert!((megawatts - 120.0).abs() < 1.5, "{megawatts}");
 }
 
 #[test]
@@ -408,8 +453,9 @@ fn with_its_fuel_cut_off_the_plasma_empties_and_goes_out() {
         burn.advance(&life, 0.0, 0.1);
     }
     let s = settings(ReactorMachine::Iter, 0.7);
-    let said = cautions(&s, held(), &burn.discharge, burn.kev);
-    assert!(said.iter().any(|s| s.contains("needs fuel")), "{said:?}");
+    let said = starved(&s, &burn.discharge).unwrap();
+    assert!(said.contains("needs fuel"), "{said}");
+    assert_eq!(starved(&s, &s.discharge(burn.discharge.volume_m3)), None);
 }
 
 #[test]
@@ -457,21 +503,27 @@ fn as_many_ions_are_drawn_as_there_are_and_all_stand_for_the_same() {
 fn the_history_goes_back_to_the_start_and_never_grows_too_long() {
     let life = iter_life(0.7);
     let mut burn = Burn::new(&life, 0.2, 2.0).unwrap();
-    let mut history = MassHistory::default();
-    history.note(&burn);
+    let mut history = History::default();
+    history.note(Moment::of(&burn, 50.0e6));
     let first = history.points()[0];
-    assert_eq!(first, (0.0, burn.contents().masses_kg()));
+    assert_eq!(
+        (first.time_s, first.masses_kg),
+        (0.0, burn.contents().masses_kg())
+    );
+    let put_in = 50.0e6 + burn.flow.driving.ohmic_w;
+    assert_eq!(first.gain(), burn.flow.fusion_w / put_in);
+    assert_eq!(Moment::of(&burn, 0.0).gain(), 0.0);
     for k in 1..5000 {
         // Only the clock matters here.
         burn.time_s = 0.1 * f64::from(k);
-        history.note(&burn);
+        history.note(Moment::of(&burn, 50.0e6));
         assert!(history.points().len() <= REACTOR_HISTORY_POINTS);
     }
     let points = history.points();
     assert_eq!(points[0], first);
     assert!(points.len() > REACTOR_HISTORY_POINTS / 3);
-    assert!(points.windows(2).all(|w| w[1].0 > w[0].0));
-    assert!(points[points.len() - 1].0 > 490.0);
+    assert!(points.windows(2).all(|w| w[1].time_s > w[0].time_s));
+    assert!(points[points.len() - 1].time_s > 490.0);
 }
 
 #[test]
@@ -480,6 +532,100 @@ fn a_minute_at_500_megawatts_costs_a_third_of_a_milligram() {
     let reactions = 500.0e6 * 60.0 / Reaction::DeuteriumTritium.energy_j();
     let mg = reactions * mass_lost_kg() * 1.0e6;
     assert!((mg - 0.334).abs() < 0.002, "{mg}");
+}
+
+#[test]
+fn a_plasma_past_a_limit_is_lost_and_one_that_comes_back_in_time_is_not() {
+    let life = iter_life(0.7);
+    let mut burn = settled(&life, 50.0e6);
+    let s = settings(ReactorMachine::Iter, 0.7);
+    assert_eq!(limit_passed(&s, held(), &burn.discharge, burn.heat), None);
+    burn.watch(Some(Limit::Density), 0.9);
+    burn.watch(None, 0.1);
+    burn.watch(Some(Limit::Density), 0.9);
+    assert_eq!(burn.disruption, None);
+    let before = burn;
+    burn.watch(Some(Limit::Density), 0.2);
+    let begun = burn.disruption.expect("past it for over a second");
+    // Some 300 MJ and the fast helium's, in 1.5 ms.
+    assert!(
+        (3.0e8..4.0e8).contains(&begun.heat_j()),
+        "{}",
+        begun.heat_j()
+    );
+    let count = |b: &Burn| b.contents().plus(&b.plasma.gas).plus(&b.tally.pumped);
+    let mut last = burn.kev;
+    while !burn.disruption.unwrap().is_over() {
+        assert!(burn.advance(&life, 50.0e6, 1.0e-4));
+        assert!(burn.kev <= last * (1.0 + 1.0e-9));
+        last = burn.kev;
+    }
+    // Cold, empty, still, and nothing fuses; every ion is in the gas or the pumps, for all the heating.
+    assert!(
+        burn.kev < 0.02 && burn.flow.fusion_w < 1.0,
+        "{:?}",
+        burn.heat
+    );
+    assert!(burn.contents().fuel() < 1.0e-5 * before.contents().fuel());
+    let (was, is) = (count(&before), count(&burn));
+    assert!((is.fuel() / was.fuel() - 1.0).abs() < 1.0e-9);
+    assert!((is.helium / was.helium - 1.0).abs() < 1.0e-9);
+    assert!((0.03..0.04).contains(&(burn.time_s - before.time_s)));
+    // Nor is it fed.
+    burn.advance(&life, 50.0e6, 5.0);
+    assert_eq!(burn.pellets, before.pellets);
+    assert!(burn.heat.electrons_kev.is_finite() && burn.flow.confinement_s.is_finite());
+}
+
+#[test]
+fn each_limit_is_told_apart() {
+    let h = held();
+    let volume = h.equilibrium.volume_m3();
+    let calm = settings(ReactorMachine::Iter, 0.7);
+    let crowded = settings(ReactorMachine::Iter, 1.5);
+    assert_eq!(
+        limit_passed(&crowded, h, &crowded.discharge(volume), 5.0),
+        Some(Limit::Density)
+    );
+    let mut weak = settings(ReactorMachine::Iter, 0.9);
+    weak.field_t = 2.0;
+    assert_eq!(
+        limit_passed(&weak, h, &weak.discharge(volume), 9.0),
+        Some(Limit::Pressure)
+    );
+    let kinked = HeldPlasma {
+        q95: 1.6,
+        ..h.clone()
+    };
+    assert_eq!(
+        limit_passed(&calm, &kinked, &calm.discharge(volume), 8.0),
+        Some(Limit::Kink)
+    );
+}
+
+#[test]
+fn both_machines_as_shipped_stay_within_their_limits_from_the_start() {
+    for machine in ReactorMachine::ALL {
+        let s = shipped(machine);
+        let volume = Equilibrium::new(s.tokamak(), 0.0).unwrap().volume_m3();
+        let life = s.lifecycle(volume);
+        let mut burn = Burn::new(&life, s.start_fill, s.start_kev).unwrap();
+        for _ in 0..600 {
+            burn.advance(&life, s.heating_mw * 1.0e6, 0.1);
+            let d = &burn.discharge;
+            assert!(d.line_density_m3() < s.tokamak().greenwald_density_m3());
+            assert!(normalised_beta(&s, d, burn.heat) < REACTOR_BETA_CAUTION);
+        }
+        println!("{machine:?} turns at {} rad/s", burn.turning_rad_s());
+        let expected = if machine == ReactorMachine::Iter {
+            1.0e4..2.2e4
+        } else {
+            1.0e4..1.0e5
+        };
+        assert!(expected.contains(&burn.turning_rad_s()));
+        let end = hold(&burn.discharge, burn.heat).unwrap();
+        assert_eq!(limit_passed(&s, &end, &burn.discharge, burn.heat), None);
+    }
 }
 
 #[test]

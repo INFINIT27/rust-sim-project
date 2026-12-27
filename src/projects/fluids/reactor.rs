@@ -23,18 +23,19 @@
 //! [`ReactorSettings`] (`config/reactor.toml`) becomes a [`Lifecycle`] ([`ReactorSettings::lifecycle`]),
 //! which [`Burn`] runs: what is in the plasma, how hot, and the [`Discharge`] that makes. [`hold`] gives
 //! the [`HeldPlasma`]: the field in balance with its pressure, and all that is drawn from it.
-//! [`MassHistory`] remembers what was in it. `render::reactor` runs and draws them.
+//! [`History`] remembers what it did, and [`super::pulse`] runs it from beginning to end. `render::reactor` runs and draws them.
 
-use crate::physics_utils::plasma::constants::{ITER, JOULES_PER_KEV, SPARC};
+use crate::physics_utils::plasma::constants::{BOLTZMANN_J_K, ITER, JOULES_PER_KEV, SPARC};
+use crate::physics_utils::plasma::disruption::{Disruption, Limit};
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::physics_utils::plasma::fusion::Reaction;
 use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::orbit::{self, Species};
 use crate::physics_utils::plasma::particles::{
-    gas_atoms_per_s, Contents, Exhaust, Lifecycle, Plasma, Supply, Tally,
+    gas_atoms_per_s, Contents, Edge, Exhaust, Lifecycle, Plasma, Supply, Tally, Torque,
 };
 use crate::physics_utils::plasma::pellet::Pellet;
-use crate::physics_utils::plasma::power::{Discharge, PowerFlow};
+use crate::physics_utils::plasma::power::{Discharge, Heat, Mode, PowerFlow};
 use crate::physics_utils::plasma::tables::{births, volume_inside, Birth, FieldTable};
 use crate::projects::fluids::constants::*;
 use crate::projects::fluids::reactor_flow::{exhaust_paths, gas_paths, legs_m, vessel_scale, Path};
@@ -119,12 +120,87 @@ impl ReactorMachine {
         }
     }
 
-    /// The heat its current makes in the plasma, `W`: SPARC's as published. ITER's was not found, and
-    /// is left out.
-    pub fn ohmic_w(self) -> f64 {
+    /// The flux its coils can give a pulse, and what of it is gone before there is a plasma to speak of, in webers.
+    pub fn flux_wb(self) -> (f64, f64) {
         match self {
-            Self::Iter => 0.0,
-            Self::Sparc => REACTOR_SPARC_OHMIC_W,
+            Self::Iter => REACTOR_ITER_FLUX_WB,
+            Self::Sparc => REACTOR_SPARC_FLUX_WB,
+        }
+    }
+
+    /// How fast its current is brought up, and down, in megaamperes a second.
+    pub fn ramps_ma_s(self) -> (f64, f64) {
+        match self {
+            Self::Iter => REACTOR_ITER_RAMPS_MA_S,
+            Self::Sparc => REACTOR_SPARC_RAMPS_MA_S,
+        }
+    }
+
+    /// All the heating it is built with, in megawatts.
+    pub fn installed_mw(self) -> f64 {
+        match self {
+            Self::Iter => REACTOR_ITER_INSTALLED_MW,
+            Self::Sparc => REACTOR_SPARC_INSTALLED_MW,
+        }
+    }
+
+    /// What turns its plasma. SPARC has no beams to.
+    pub fn torque(self) -> Torque {
+        match self {
+            Self::Iter => REACTOR_TORQUE,
+            Self::Sparc => Torque {
+                beams_nm_w: 0.0,
+                ..REACTOR_TORQUE
+            },
+        }
+    }
+}
+
+/// Which mode the plasma is let be in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EdgeChoice {
+    /// The one its heating is enough for.
+    #[default]
+    Auto,
+    /// H-mode, whatever its heating.
+    High,
+    /// L-mode, whatever its heating.
+    Low,
+}
+
+impl EdgeChoice {
+    /// All of them.
+    pub const ALL: [Self; 3] = [Self::Auto, Self::High, Self::Low];
+
+    /// Its name in `reactor.toml`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::High => "high",
+            Self::Low => "low",
+        }
+    }
+
+    /// The choice `reactor.toml`'s `key` names.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|e| e.key() == key)
+    }
+
+    /// Its name for the menu.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "By its heating",
+            Self::High => "Always H-mode",
+            Self::Low => "Always L-mode",
+        }
+    }
+
+    /// What that is to the plasma.
+    pub fn edge(self) -> Edge {
+        match self {
+            Self::Auto => Edge::Follows,
+            Self::High => Edge::Kept(Mode::High),
+            Self::Low => Edge::Kept(Mode::Low),
         }
     }
 }
@@ -194,6 +270,11 @@ pub struct ReactorSettings {
     pub pumping: f64,
     /// How well the plasma holds its heat, over the usual.
     pub confinement: f64,
+    /// Which of its two modes it is in.
+    pub edge: EdgeChoice,
+    /// Whether it is run as a pulse, its current up from little and down again, or at full current for as long as wanted. For the
+    /// next start.
+    pub pulse: bool,
     /// The average temperature it starts at, `keV`.
     pub start_kev: f64,
     /// The share of the density asked for that is there at the start.
@@ -222,7 +303,11 @@ pub struct ReactorSettings {
     pub show_machine: bool,
     /// Whether the panel with the cut through the whole machine is.
     pub show_cutaway: bool,
-    /// Whether the coloured cut through the plasma is.
+    /// Whether a plasma past a limit is lost, and not only cautioned about.
+    pub disruptions: bool,
+    /// Whether the machine is drawn cut open, or whole.
+    pub cut_open: bool,
+    /// Whether the coloured cut through the plasma is, where the machine is cut open.
     pub show_section: bool,
     /// What it is coloured by.
     pub section: SectionQuantity,
@@ -246,6 +331,8 @@ impl Default for ReactorSettings {
             gas_pa_m3_s: run.gas_pa_m3_s,
             pumping: 1.0,
             confinement: 1.0,
+            edge: EdgeChoice::Auto,
+            pulse: true,
             start_kev: REACTOR_START_KEV,
             start_fill: REACTOR_START_FILL,
             discharge_pace: 1.0,
@@ -260,6 +347,8 @@ impl Default for ReactorSettings {
             show_glow: true,
             show_machine: true,
             show_cutaway: true,
+            disruptions: true,
+            cut_open: true,
             show_section: true,
             section: SectionQuantity::Temperature,
             camera_speed_m_s: REACTOR_CAMERA_SPEED_M_S,
@@ -342,7 +431,6 @@ impl ReactorSettings {
             volume_m3,
             electron_density_m3: self.density_e20 * 1.0e20,
             confinement_factor: self.confinement,
-            ohmic_w: self.machine.ohmic_w(),
             ..REACTOR_PLASMA
         }
     }
@@ -367,6 +455,9 @@ impl ReactorSettings {
                 usual_m3_s,
                 volume_m3: REACTOR_DIVERTOR_SHARE * volume_m3,
             },
+            heats_ions: REACTOR_HEATS_IONS,
+            torque: self.machine.torque(),
+            edge: self.edge.edge(),
         }
     }
 
@@ -385,8 +476,10 @@ pub struct Burn {
     pub plasma: Plasma,
     /// The discharge that makes.
     pub discharge: Discharge,
-    /// The average temperature.
+    /// The ions' average temperature: what fuses.
     pub kev: f64,
+    /// That, the electrons', and the energy of the helium still slowing down.
+    pub heat: Heat,
     /// Where the power goes.
     pub flow: PowerFlow,
     /// What has gone in and out since the start. What was there at the start is not in it.
@@ -399,6 +492,10 @@ pub struct Burn {
     pub since_pellet_s: f64,
     /// How long before that the one before was; nothing before there have been two.
     pub between_pellets_s: f64,
+    /// How long it has been past a limit.
+    pub past_limit_s: f64,
+    /// Its end, once one has come.
+    pub disruption: Option<Disruption>,
 }
 
 impl Burn {
@@ -409,23 +506,26 @@ impl Burn {
             return None;
         }
         let plasma = life.plasma_at(life.fuel_for(fill * life.supply.wanted_m3), kev);
-        let (discharge, kev, flow) = life.look(&plasma);
+        let (discharge, heat, flow) = life.look(&plasma);
         Some(Self {
             plasma,
             discharge,
-            kev,
+            kev: heat.ions_kev,
+            heat,
             flow,
             tally: Tally::default(),
             time_s: 0.0,
             pellets: 0,
             since_pellet_s: f64::INFINITY,
             between_pellets_s: 0.0,
+            past_limit_s: 0.0,
+            disruption: None,
         })
     }
 
     /// Pellets a second lately: by the last two, or how long there has been none.
     pub fn pellets_per_s(&self) -> f64 {
-        if self.between_pellets_s > 0.0 {
+        if self.between_pellets_s > 0.0 && self.disruption.is_none() {
             1.0 / self.between_pellets_s.max(self.since_pellet_s)
         } else {
             0.0
@@ -433,8 +533,13 @@ impl Burn {
     }
 
     /// `span_s` later, with `heating_w` from outside. Never colder than [`REACTOR_COLDEST_KEV`]. `false` if
-    /// it would be hotter than the reactivity is known for: its heat is held there, and the rest goes on.
+    /// it would be hotter than the reactivity is known for: its heat is held there, and the rest goes on. Once it
+    /// disrupts it only comes apart, whatever is put in.
     pub fn advance(&mut self, life: &Lifecycle, heating_w: f64, span_s: f64) -> bool {
+        if let Some(disruption) = self.disruption {
+            self.come_apart(life, disruption, span_s);
+            return true;
+        }
         let steps = (span_s / REACTOR_DISCHARGE_STEP_S).ceil().max(1.0);
         let step_s = span_s / steps;
         let mut known = true;
@@ -460,9 +565,68 @@ impl Burn {
             self.tally = self.tally.plus(&gone);
             known = !beyond;
         }
-        (self.discharge, self.kev, self.flow) = life.look(&self.plasma);
+        (self.discharge, self.heat, self.flow) = life.look(&self.plasma);
+        self.kev = self.heat.ions_kev;
         self.time_s += span_s;
         known
+    }
+
+    /// Count how long the plasma has been past `limit`, if it is past one, and have it disrupt after
+    /// [`REACTOR_LIMIT_GRACE_S`].
+    pub fn watch(&mut self, limit: Option<Limit>, span_s: f64) {
+        let Some(limit) = limit else {
+            self.past_limit_s = 0.0;
+            return;
+        };
+        self.past_limit_s += span_s;
+        if self.disruption.is_none() && self.past_limit_s > REACTOR_LIMIT_GRACE_S {
+            let d = &self.discharge;
+            self.disruption = Some(Disruption::new(limit, &d.machine, d.volume_m3, self.plasma));
+        }
+    }
+
+    /// Let what is left of it go, as at the end of a pulse: it comes apart as one that disrupts does.
+    pub fn let_go(&mut self) {
+        if self.disruption.is_none() {
+            let d = &self.discharge;
+            self.disruption = Some(Disruption::new(None, &d.machine, d.volume_m3, self.plasma));
+        }
+    }
+
+    /// `span_s` more of `disruption`, the pellets and the gas shut off: the heat goes to the walls, and the ions after it, to be pumped away as gas.
+    fn come_apart(&mut self, life: &Lifecycle, mut disruption: Disruption, span_s: f64) {
+        disruption.since_s += span_s;
+        let was = life.discharge_of(&disruption.from.contents);
+        let [electrons, ions] = was.heat_capacities_j_kev();
+        let contents = disruption.contents();
+        let [electrons_now, ions_now] = life.discharge_of(&contents).heat_capacities_j_kev();
+        let kev = |heat_j: f64, holds: f64| disruption.kev(heat_j / holds);
+        // All that has left it since it began, and what the pumps have taken of the gas in this step.
+        let out = self.plasma.contents.plus(&contents.times(-1.0));
+        let gas = self.plasma.gas.plus(&out);
+        let drawn = -(-span_s * life.exhaust.speed_m3_s / life.exhaust.volume_m3).exp_m1();
+        let pumped = gas.times(drawn);
+        self.plasma = Plasma {
+            contents,
+            gas: gas.times(1.0 - drawn),
+            electrons_j: kev(disruption.from.electrons_j, electrons) * electrons_now,
+            ions_j: kev(disruption.from.ions_j, ions) * ions_now,
+            fast_j: disruption.from.fast_j * disruption.heat_left(),
+            spin_kg_m2_s: disruption.from.spin_kg_m2_s * contents.fuel()
+                / disruption.from.contents.fuel().max(1.0),
+            mode: Mode::Low,
+        };
+        self.tally.pumped = self.tally.pumped.plus(&pumped);
+        self.disruption = Some(disruption);
+        (self.discharge, self.heat, self.flow) = life.look(&self.plasma);
+        self.kev = self.heat.ions_kev;
+        self.time_s += span_s;
+    }
+
+    /// How fast the ring turns, in radians a second.
+    pub fn turning_rad_s(&self) -> f64 {
+        self.plasma
+            .turning_rad_s(self.discharge.machine.major_radius_m)
     }
 
     /// What is in the plasma.
@@ -476,15 +640,69 @@ impl Burn {
     }
 }
 
-/// The mass of deuterium, tritium and helium in the plasma since it started, evenly in time and never
-/// more than [`REACTOR_HISTORY_POINTS`]: once full, every other is dropped.
+/// What a [`History`] keeps of one moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moment {
+    /// When.
+    pub time_s: f64,
+    /// The kilograms of deuterium, tritium and helium in the plasma.
+    pub masses_kg: [f64; 3],
+    /// The power fusion makes.
+    pub fusion_w: f64,
+    /// The power put in: from outside, and to drive the current.
+    pub put_in_w: f64,
+    /// Whether any of it was from outside.
+    pub is_heated: bool,
+    /// The average temperature of the ions.
+    pub ions_kev: f64,
+    /// The electrons'.
+    pub electrons_kev: f64,
+    /// The plasma's current, in amperes.
+    pub current_a: f64,
+}
+
+impl Moment {
+    /// `burn` now, with `heating_w` from outside.
+    pub fn of(burn: &Burn, heating_w: f64) -> Self {
+        // Of a plasma let go or lost, nothing is driven or heated.
+        let left = burn.disruption.map_or(1.0, |d| d.current_left());
+        let put_in_w = if burn.disruption.is_some() {
+            0.0
+        } else {
+            heating_w + burn.flow.driving.ohmic_w
+        };
+        Self {
+            time_s: burn.time_s,
+            masses_kg: burn.contents().masses_kg(),
+            fusion_w: burn.flow.fusion_w,
+            put_in_w,
+            is_heated: burn.disruption.is_none() && heating_w > 0.0,
+            ions_kev: burn.heat.ions_kev,
+            electrons_kev: burn.heat.electrons_kev,
+            current_a: left * burn.discharge.machine.current_a,
+        }
+    }
+
+    /// `Q`: what fusion makes over what is put in. `0` with no heating from outside, when it says nothing: turned off, it would leap
+    /// for the seconds the plasma takes to cool.
+    pub fn gain(&self) -> f64 {
+        if self.is_heated {
+            self.fusion_w / self.put_in_w
+        } else {
+            0.0
+        }
+    }
+}
+
+/// The plasma since it started, evenly in time and never more than [`REACTOR_HISTORY_POINTS`] moments: once full, every
+/// other is dropped.
 #[derive(Clone, Debug, PartialEq)]
-pub struct MassHistory {
-    points: Vec<(f64, [f64; 3])>,
+pub struct History {
+    points: Vec<Moment>,
     every_s: f64,
 }
 
-impl Default for MassHistory {
+impl Default for History {
     fn default() -> Self {
         Self {
             points: Vec::new(),
@@ -493,11 +711,11 @@ impl Default for MassHistory {
     }
 }
 
-impl MassHistory {
-    /// Remember `burn` as it is now, if it is time to.
-    pub fn note(&mut self, burn: &Burn) {
-        if let Some((last, _)) = self.points.last() {
-            if burn.time_s < last + self.every_s {
+impl History {
+    /// Remember `now`, if it is time to.
+    pub fn note(&mut self, now: Moment) {
+        if let Some(last) = self.points.last() {
+            if now.time_s < last.time_s + self.every_s {
                 return;
             }
         }
@@ -509,11 +727,11 @@ impl MassHistory {
             });
             self.every_s *= 2.0;
         }
-        self.points.push((burn.time_s, burn.contents().masses_kg()));
+        self.points.push(now);
     }
 
-    /// The time, and the kilograms of deuterium, tritium and helium then.
-    pub fn points(&self) -> &[(f64, [f64; 3])] {
+    /// The moments, the first first.
+    pub fn points(&self) -> &[Moment] {
         &self.points
     }
 }
@@ -562,6 +780,13 @@ pub struct HeldPlasma {
 }
 
 impl HeldPlasma {
+    /// The edge's safety factor in `discharge`, whose field or current may have moved on since this was worked out: as one over the
+    /// other.
+    pub fn q95_in(&self, discharge: &Discharge) -> f64 {
+        let (then, now) = (self.equilibrium.machine(), &discharge.machine);
+        self.q95 * (now.field_t / then.field_t) * (then.current_a / now.current_a)
+    }
+
     /// The share of the volume inside the surface at `level`, by [`inside`](Self::inside).
     pub fn inside_at(&self, level: f64) -> f64 {
         let k = self.levels.partition_point(|&l| l < level);
@@ -580,14 +805,15 @@ impl HeldPlasma {
     }
 }
 
-/// The field of `discharge`'s machine in balance with its plasma at `kev`. Takes most of a second: do it off
+/// The field of `discharge`'s machine in balance with its plasma, as hot as `heat`. Takes most of a second: do it off
 /// the frame.
 ///
 /// # Errors
 ///
 /// If the current cannot hold that pressure.
-pub fn hold(discharge: &Discharge, kev: f64) -> Result<HeldPlasma, String> {
-    let (machine, pressure_pa) = (discharge.machine, discharge.mean_pressure_pa(kev));
+pub fn hold(discharge: &Discharge, heat: impl Into<Heat>) -> Result<HeldPlasma, String> {
+    let heat = heat.into();
+    let (machine, pressure_pa) = (discharge.machine, discharge.mean_pressure_pa(heat));
     let equilibrium = Equilibrium::with_mean_pressure(machine, pressure_pa).ok_or_else(|| {
         format!(
             "a current of {:.1} MA cannot hold a plasma at {:.0} kPa: a real one would be lost",
@@ -600,7 +826,7 @@ pub fn hold(discharge: &Discharge, kev: f64) -> Result<HeldPlasma, String> {
         discharge.fuel_density_at_m3(x)
     });
     let reactions = births(&equilibrium, REACTOR_BIRTHS, |x| {
-        fusion_at(discharge, kev, x)
+        fusion_at(discharge, heat.ions_kev, x)
     });
     // Evenly far apart: the flux goes as the square of the way out.
     let levels: Vec<f64> = (1..=REACTOR_SURFACES)
@@ -669,11 +895,18 @@ pub fn fuel_births(
 /// How much is fused where `inside` of the volume is further in, in no unit: against elsewhere, whatever
 /// the mix of the fuel.
 pub fn fusion_at(discharge: &Discharge, kev: f64, inside: f64) -> f64 {
-    let here = discharge.temperature_at_kev(kev, inside);
+    fused(
+        discharge.fuel_density_at_m3(inside),
+        discharge.temperature_at_kev(kev, inside),
+    )
+}
+
+/// How much `fuel_m3` fuses at `kev`, in [`fusion_at`]'s measure.
+fn fused(fuel_m3: f64, kev: f64) -> f64 {
     let reactivity = Reaction::DeuteriumTritium
-        .reactivity_m3_s(here)
+        .reactivity_m3_s(kev)
         .unwrap_or(0.0);
-    (discharge.fuel_density_at_m3(inside) * 1.0e-20).powi(2) * reactivity * 1.0e22
+    (fuel_m3 * 1.0e-20).powi(2) * reactivity * 1.0e22
 }
 
 /// `places`, each with `speed_m_s`.
@@ -692,8 +925,9 @@ pub fn product_speeds_m_s() -> [f64; 2] {
         .map(|(species, kev)| orbit::speed_m_s(species, kev * JOULES_PER_KEV))
 }
 
-/// `quantity` in the plasma's middle and on each of [`HeldPlasma::surfaces`], over its most; the fuel's
-/// density over `full_m3`, so it fades as the fuel goes.
+/// `quantity` in the plasma's middle and on each of [`HeldPlasma::surfaces`], over fixed tops, so that it fades as the
+/// plasma does: the temperature over [`REACTOR_HOTTEST_C`], the fuel's density over `full_m3`, and what fuses over
+/// what that much fuel would, that hot.
 pub fn section_values(
     held: &HeldPlasma,
     discharge: &Discharge,
@@ -706,9 +940,11 @@ pub fn section_values(
         SectionQuantity::Density => discharge.fuel_density_at_m3(x),
         SectionQuantity::Fusion => fusion_at(discharge, kev, x),
     };
+    let hottest_kev = REACTOR_HOTTEST_C * BOLTZMANN_J_K / JOULES_PER_KEV;
     let most = match quantity {
         SectionQuantity::Density => full_m3,
-        SectionQuantity::Temperature | SectionQuantity::Fusion => at(0.0),
+        SectionQuantity::Temperature => hottest_kev,
+        SectionQuantity::Fusion => fused(full_m3, hottest_kev),
     }
     .max(f64::MIN_POSITIVE);
     std::iter::once(&0.0)
@@ -728,46 +964,68 @@ pub fn choked(life: &Lifecycle, gas: &Contents) -> Option<String> {
     })
 }
 
-/// What the plasma is near or past that would end a real one. None of it is simulated.
-pub fn cautions(
+/// The first of [`limits_passed`], if any: what ends it, by [`Burn::watch`].
+pub fn limit_passed(
     settings: &ReactorSettings,
     held: &HeldPlasma,
     discharge: &Discharge,
-    kev: f64,
-) -> Vec<String> {
+    heat: impl Into<Heat>,
+) -> Option<Limit> {
+    let all = limits_passed(settings, held, discharge, heat);
+    all.first().map(|&(limit, _)| limit)
+}
+
+/// Whether there is next to nothing left of the plasma, in words.
+pub fn starved(settings: &ReactorSettings, discharge: &Discharge) -> Option<String> {
+    (discharge.electron_density_m3 < REACTOR_GONE * settings.density_e20 * 1.0e20)
+        .then(|| "The plasma has all but gone: it needs fuel.".into())
+}
+
+/// Every limit the plasma is past, and by how much: what would end a real one, and ends this one if
+/// [`ReactorSettings::disruptions`] says so.
+pub fn limits_passed(
+    settings: &ReactorSettings,
+    held: &HeldPlasma,
+    discharge: &Discharge,
+    heat: impl Into<Heat>,
+) -> Vec<(Limit, String)> {
     let mut said = Vec::new();
-    if discharge.electron_density_m3 < REACTOR_GONE * settings.density_e20 * 1.0e20 {
-        said.push("The plasma has all but gone: it needs fuel.".into());
-    }
     let machine = settings.tokamak();
     let crowded = discharge.line_density_m3() / machine.greenwald_density_m3();
     if crowded > 1.0 {
-        said.push(format!(
+        let by = format!(
             "{crowded:.2} of Greenwald's density limit: a real plasma would cool at its edge and end."
-        ));
+        );
+        said.push((Limit::Density, by));
     }
-    let beta = normalised_beta(settings, discharge, kev);
+    let beta = normalised_beta(settings, discharge, heat);
     if beta > REACTOR_BETA_CAUTION {
-        said.push(format!(
+        let by = format!(
             "Normalised beta {beta:.1}: above about {REACTOR_BETA_CAUTION} a real plasma tends to break up."
-        ));
+        );
+        said.push((Limit::Pressure, by));
     }
-    if held.q95 < REACTOR_Q_CAUTION {
-        said.push(format!(
-            "Edge safety factor {:.1}: below {REACTOR_Q_CAUTION} a real plasma kinks and ends.",
-            held.q95
-        ));
+    let q95 = held.q95_in(discharge);
+    if q95 < REACTOR_Q_CAUTION {
+        let by = format!(
+            "Edge safety factor {q95:.1}: below {REACTOR_Q_CAUTION} a real plasma kinks and ends."
+        );
+        said.push((Limit::Kink, by));
     }
     said
 }
 
-/// The plasma's normalised beta at `kev`.
-pub fn normalised_beta(settings: &ReactorSettings, discharge: &Discharge, kev: f64) -> f64 {
+/// The plasma's normalised beta, as hot as `heat`.
+pub fn normalised_beta(
+    settings: &ReactorSettings,
+    discharge: &Discharge,
+    heat: impl Into<Heat>,
+) -> f64 {
     let magnetic = settings.field_t.powi(2)
         / (2.0 * crate::physics_utils::plasma::constants::VACUUM_PERMEABILITY);
     settings
         .tokamak()
-        .normalised_beta(discharge.mean_pressure_pa(kev) / magnetic)
+        .normalised_beta(discharge.mean_pressure_pa(heat) / magnetic)
 }
 
 #[cfg(test)]

@@ -868,7 +868,7 @@ fn a_gas_file_naming_a_shape_but_no_box_gets_the_box_that_fits_it() {
 
 #[test]
 fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
-    use crate::projects::fluids::reactor::{ReactorMachine, SectionQuantity};
+    use crate::projects::fluids::reactor::{EdgeChoice, ReactorMachine, SectionQuantity};
     let read = |text: &str| {
         toml::from_str::<ReactorFile>(text)
             .map_err(|e| e.to_string())
@@ -904,6 +904,7 @@ fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
     for (text, key) in [
         ("machine = \"jet\"", "machine"),
         ("section = \"colour\"", "section"),
+        ("edge = \"middle\"", "edge"),
         ("density_e20 = 0.0", "density_e20"),
         ("start_kev = 90.0", "start_kev"),
         ("pumping = -1.0", "pumping"),
@@ -918,6 +919,10 @@ fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
     saved.show_glow = false;
     saved.show_exhaust = false;
     saved.show_cutaway = false;
+    saved.cut_open = false;
+    saved.disruptions = false;
+    saved.edge = EdgeChoice::Low;
+    saved.pulse = false;
     saved.pumping = 0.5;
     let reloaded = save_and_reload(REACTOR_FILE, &ReactorFile::from_runtime(&saved));
     assert_eq!(reloaded.reactor, saved);

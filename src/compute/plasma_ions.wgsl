@@ -32,8 +32,9 @@ struct Params {
     // where ions newly let be born come in: R, Z, the angle round the ring, and how wide (0: anywhere, as
     // the others)
     cloud: vec4<f32>,
-    // for those that come in there: their speed over what it will be, the steps they take to warm (0: none), and
-    // two unused
+    // for those that come in there: their speed over what it will be, the steps they take to warm (0: none);
+    // then for a hot group, how much faster the plasma turns about the axis than at the last steps, and how fast it
+    // does, in radians a second
     cold: vec4<f32>,
 }
 
@@ -120,6 +121,12 @@ fn between(at: vec2<f32>) -> vec4<f32> {
     return mix(low, high, t.y);
 }
 
+// The way round the ring at `p`, as the plasma's current goes: e_y x the way out.
+fn round_at(p: vec3<f32>) -> vec3<f32> {
+    let out = p / length(p.xz);
+    return vec3<f32>(out.z, 0.0, -out.x);
+}
+
 // The ion `i` born again. The same seed, number and birth give the same place and direction in every
 // group, so two products of one reaction leave from one place.
 fn born(i: u32, births: u32, age: u32, let_in_now: bool) -> Ion {
@@ -140,6 +147,11 @@ fn born(i: u32, births: u32, age: u32, let_in_now: bool) -> Ion {
         // Out of a pellet.
         where_at = params.cloud.xy + params.cloud.w * vec2<f32>(normal(), normal());
         around = params.cloud.z + params.cloud.w * normal() / where_at.x;
+    }
+    if ((params.kind.w & THERMAL) != 0u) {
+        // It moves among ions that go round with the plasma.
+        let here = vec3<f32>(cos(around), 0.0, sin(around));
+        velocity += params.cold.w * where_at.x * round_at(here);
     }
     var ion: Ion;
     ion.warm = length(velocity);
@@ -180,6 +192,13 @@ fn push(@builtin(global_invocation_id) id: vec3<u32>) {
     ion.velocity *= params.motion.w;
     ion.speed *= params.motion.w;
     ion.warm *= params.motion.w;
+    if (ion.speed > 0.0 && params.cold.z != 0.0) {
+        // The plasma turns faster, or slower, and takes it along.
+        let share = ion.warm / ion.speed;
+        ion.velocity += params.cold.z * length(ion.position.xz) * round_at(ion.position);
+        ion.speed = length(ion.velocity);
+        ion.warm = share * ion.speed;
+    }
     if (ion.speed > 0.0 && ion.speed < ion.warm) {
         // Its energy rises evenly to what it will have.
         var speed = ion.warm;

@@ -21,7 +21,9 @@ use crate::physics_utils::plasma::vessel::{
     cooled_surface_c, magnetic_pressure_pa, soaking_surface_c,
 };
 use crate::projects::fluids::constants::*;
-use crate::projects::fluids::reactor::{Burn, HeldPlasma, ReactorMachine, ReactorSettings};
+use crate::projects::fluids::reactor::{
+    limits_passed, Burn, HeldPlasma, ReactorMachine, ReactorSettings,
+};
 use crate::projects::fluids::reactor_flow::vessel_scale;
 
 /// A part of the machine.
@@ -110,23 +112,93 @@ impl Loads {
         let k = Part::NAMED.iter().position(|&p| p == part);
         k.map_or(PartState::default(), |k| self.states[k])
     }
+}
 
-    /// What of this would end a real machine's shot, or the machine.
-    pub fn cautions(&self) -> Vec<String> {
-        let mut said = Vec::new();
-        let megawatts = self.target_w_m2 * 1.0e-6;
-        if self.target_w_m2 > REACTOR_TARGET_MOST_W_M2 {
-            said.push(format!(
-                "{megawatts:.0} MW/m² on the divertor's plates: ITER's are to bear {:.0} for ten seconds.",
-                REACTOR_TARGET_MOST_W_M2 * 1.0e-6
-            ));
-        }
-        let hottest = self.state(Part::Target).temperature_c;
-        if hottest.is_some_and(|c| c > REACTOR_TUNGSTEN_MELTS_C) {
-            said.push("The divertor's tungsten would have melted.".into());
-        }
-        said
+/// Something that would end a real machine's shot, or the machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Critical {
+    /// What it is, to follow "Critical State: ".
+    pub cause: String,
+    /// By how much, or what it does.
+    pub detail: String,
+}
+
+/// All that is critical now, the worst first: a plasma that is lost, what has melted, coils pushed past what their
+/// steel bears, the limits the plasma is past, and more heat on the divertor than it is made for.
+///
+/// Only a limit of the plasma ends the run; the machine here is not harmed. That a coil would stop
+/// superconducting, perhaps before its steel yields, is not worked out.
+pub fn criticals(
+    settings: &ReactorSettings,
+    held: &HeldPlasma,
+    burn: &Burn,
+    loads: &Loads,
+) -> Vec<Critical> {
+    let mut all = Vec::new();
+    let mut add = |cause: String, detail: String| all.push(Critical { cause, detail });
+    // One let go at the end of its pulse is not.
+    if let Some((lost, limit)) = burn.disruption.as_ref().and_then(|d| Some((d, d.limit?))) {
+        add(
+            format!("the plasma disrupted: {}", limit.told()),
+            format!(
+                "{:.0} MJ struck the walls in {:.1} ms.",
+                lost.heat_j() * 1.0e-6,
+                lost.thermal_s * 1.0e3
+            ),
+        );
     }
+    for (part, name) in [
+        (Part::FirstWall, "inner wall"),
+        (Part::Target, "divertor's plates"),
+    ] {
+        let hot = loads.state(part).temperature_c;
+        if let Some(hot) = hot.filter(|&c| c > REACTOR_TUNGSTEN_MELTS_C) {
+            add(
+                format!("temperature melts the {name}"),
+                format!(
+                    "{hot:.0} °C at the surface: tungsten melts at {REACTOR_TUNGSTEN_MELTS_C:.0} °C."
+                ),
+            );
+        }
+    }
+    // The push on a coil, and so the stress in it, goes as the square of its field.
+    let designed_t = settings.machine.operation().field_t;
+    let pushed = (settings.field_t / designed_t).powi(2);
+    if pushed > REACTOR_COIL_MARGIN {
+        let detail = match settings.machine {
+            ReactorMachine::Iter => format!(
+                "About {:.0} MPa in their steel at {:.1} T: it yields at some {:.0} MPa.",
+                pushed * REACTOR_ITER_COIL_PA * 1.0e-6,
+                settings.field_t,
+                REACTOR_COIL_MARGIN * REACTOR_ITER_COIL_PA * 1.0e-6
+            ),
+            ReactorMachine::Sparc => format!(
+                "{pushed:.1} times the force they have at {designed_t:.1} T: ITER's yield at \
+                 {REACTOR_COIL_MARGIN} times, and SPARC's own margin is not known."
+            ),
+        };
+        add(
+            "structural stress, the magnet coils' steel gives way".into(),
+            detail,
+        );
+    }
+    // Of a plasma that is lost there is nothing left to pass a limit.
+    if burn.disruption.is_none() {
+        for (limit, by) in limits_passed(settings, held, &burn.discharge, burn.heat) {
+            add(limit.threatens().into(), by);
+        }
+    }
+    if loads.target_w_m2 > REACTOR_TARGET_MOST_W_M2 {
+        add(
+            "too much heat on the divertor's plates".into(),
+            format!(
+                "{:.0} MW/m²: ITER's are to bear {:.0} for ten seconds.",
+                loads.target_w_m2 * 1.0e-6,
+                REACTOR_TARGET_MOST_W_M2 * 1.0e-6
+            ),
+        );
+    }
+    all
 }
 
 /// How `burn` loads the machine.

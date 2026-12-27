@@ -12,6 +12,7 @@
 //! | [`creek`] | `experiment_12`: a shallow creek, built from `config/creek.toml`. |
 //! | [`gas`] | `experiment_13`: wind past a shape, built from `config/gas.toml`: the air, the lattice's units, the shape, and the shedding frequency against Roshko's. |
 //! | [`reactor`] | `experiment_14`: a fusion reactor, a tokamak's burning plasma, built from `config/reactor.toml`. |
+//! | [`pulse`] | Its pulse: the current brought up, the burn, the current brought down, and the flux that takes. |
 //! | [`reactor_flow`] | The way into its plasma and out: pellets, gas, the divertor and the pumps. |
 //! | [`reactor_parts`] | Its machine's parts: where each is in a cut through it, how hot, and how hard pressed. |
 //! | [`constants`] | The shipped stream, creek, gas and reactor, and the flows they give. |
@@ -27,6 +28,7 @@ pub mod catalog;
 pub mod constants;
 pub mod creek;
 pub mod gas;
+pub mod pulse;
 pub mod reactor;
 pub mod reactor_flow;
 pub mod reactor_parts;

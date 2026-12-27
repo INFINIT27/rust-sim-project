@@ -3,12 +3,12 @@
 //!
 //! ```text
 //! the plasma     dN_D/dt  = gas in − R − N_D/τ_p      dN_He/dt = R − N_He/τ_α      and pellets, each at once
-//!                dN_T/dt  =        − R − N_T/τ_p      dW/dt    = P_charged + P_ohmic + P_aux − P_rad − W/τ_E
+//!                dN_T/dt  =        − R − N_T/τ_p      and the heat of electrons, ions and fast helium: `power`
 //! the divertor   dG/dt    = N/τ + gas that did not get in − G S/V                  for each of the three
 //! ```
 //!
 //! `N` are ions in the whole plasma, `R` reactions a second, `G` atoms in the `V` of gas under the divertor,
-//! and `S` the pumps' speed. The heat `W` is shared by whatever is in the plasma, so fuel, which comes in
+//! and `S` the pumps' speed. The heat is shared by whatever is in the plasma, so fuel, which comes in
 //! cold, cools it; and as helium brings two electrons, at a density held steady it takes the place of
 //! two ions of fuel.
 //!
@@ -22,13 +22,29 @@
 //!
 //! - deuterium and tritium are counted apart, so they need not be equal;
 //! - fuel comes in pellets, one at a time ([`Lifecycle::fire`]), not as an even flow;
-//! - a helium nucleus gives up its energy and joins the rest at once: he has it take `0.24 s`;
+//! - a helium nucleus is counted with the rest at once, though its energy is given up as it slows
+//!   ([`super::power`]);
 //! - impurities keep their share of the electrons, rather than their number, so the plasma can be filled
 //!   from nearly empty.
 //!
 //! The pumps' part, `G S`, is that of J. F. Parisi et al. (2024), "Tritium-Lean Fusion Power Plants with
 //! Asymmetric Deuterium-Tritium Transport and Pumping", arXiv:2410.05238, eq. (27) (read the same day). Helium
 //! is pumped as fast as the rest.
+//!
+//! # Turning
+//!
+//! The ring turns about the machine's axis at `ω`, pushed by the beams that heat it and by itself:
+//!
+//! ```text
+//! dL/dt = T_beams + T_own − L/τ_φ          L = M R₀² ω
+//! ```
+//!
+//! That is eq. (1) of C. Chrystal et al. (2017), "Predicting rotation for ITER via studies of intrinsic torque and
+//! momentum transport in DIII-D", Phys. Plasmas 24, doi:10.1063/1.4979194 (accepted manuscript read
+//! 2026-12-26), for the plasma as one body and in time. **Taken here:** momentum leaks as heat does, `τ_φ = τ_E`; the push of
+//! its own goes as the heat leaking out, so that it turns faster the more heat it holds. A pellet brings mass and no
+//! turning, and slows it. What turning does to how well heat is held is left out: the fit for that is of
+//! plasmas that turned.
 //!
 //! # Coming back from the wall
 //!
@@ -50,7 +66,7 @@ use super::constants::{
 };
 use super::fusion::Reaction;
 use super::pellet::Pellet;
-use super::power::{Discharge, PowerFlow};
+use super::power::{Discharge, Heat, Mode, PowerFlow};
 
 /// Ions, or atoms, of each kind but impurities: in the whole plasma, or in the gas under it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -214,14 +230,64 @@ pub struct Plasma {
     pub contents: Contents,
     /// The gas under its divertor, in atoms.
     pub gas: Contents,
-    /// The heat in it.
-    pub thermal_j: f64,
+    /// The heat of its electrons.
+    pub electrons_j: f64,
+    /// The heat of its ions.
+    pub ions_j: f64,
+    /// The energy of the helium still slowing down in it.
+    pub fast_j: f64,
+    /// Its angular momentum about the machine's axis, the way its current goes.
+    pub spin_kg_m2_s: f64,
+    /// Which of its two states it is in.
+    pub mode: Mode,
+}
+
+impl Plasma {
+    /// The heat of its electrons and ions.
+    pub fn thermal_j(&self) -> f64 {
+        self.electrons_j + self.ions_j
+    }
+
+    /// How fast it turns about the axis `major_radius_m` away, in radians a second, all of it alike.
+    pub fn turning_rad_s(&self, major_radius_m: f64) -> f64 {
+        let mass_kg: f64 = self.contents.masses_kg().iter().sum();
+        self.spin_kg_m2_s / (mass_kg * major_radius_m.powi(2)).max(f64::MIN_POSITIVE)
+    }
+}
+
+/// What turns the plasma, the way its current goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Torque {
+    /// Newton metres for each watt of heating from outside.
+    pub beams_nm_w: f64,
+    /// Newton metres for each watt of heat leaking out: its own.
+    pub own_nm_w: f64,
+}
+
+/// Which mode a plasma is in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Edge {
+    /// The one its heating is enough for.
+    #[default]
+    Follows,
+    /// Always this one.
+    Kept(Mode),
+}
+
+impl Edge {
+    /// The mode of `discharge`, which is in its own, `flow` being its power and `heating_w` that from outside.
+    fn mode(self, discharge: &Discharge, flow: &PowerFlow, heating_w: f64) -> Mode {
+        match self {
+            Self::Kept(mode) => mode,
+            Self::Follows => discharge.next_mode(flow.crossing_w(heating_w)),
+        }
+    }
 }
 
 /// What a plasma's life follows from: its machine and profiles, its impurities, its fuelling.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lifecycle {
-    /// The machine, the volume, the profiles and the losses. Its density and what it is made of are not
+    /// The machine, the volume, the profiles and the losses. Its density, its mode and what it is made of are not
     /// read: the [`Plasma`]'s are.
     pub discharge: Discharge,
     /// Everything but fuel and helium.
@@ -230,11 +296,18 @@ pub struct Lifecycle {
     pub supply: Supply,
     /// The divertor and its pumps.
     pub exhaust: Exhaust,
+    /// The share of the heating from outside that goes to the ions; the electrons get the rest.
+    pub heats_ions: f64,
+    /// What turns it.
+    pub torque: Torque,
+    /// Which mode it is in.
+    pub edge: Edge,
 }
 
-/// The state and the tally as numbers to integrate: deuterium, tritium, helium, heat; the same three in the
-/// divertor; reactions, gas let in, pumped away (three).
-type Numbers = [f64; 12];
+/// The state and the tally as numbers to integrate: deuterium, tritium, helium; the heat of electrons, ions and fast
+/// helium; the same three kinds in the divertor; reactions, gas let in, pumped away (three);
+/// angular momentum.
+type Numbers = [f64; 15];
 
 impl Lifecycle {
     /// The electrons `contents` come with, impurities' too.
@@ -262,6 +335,12 @@ impl Lifecycle {
                 self.supply.pellet.tritium_share
             },
             ion_fraction: fuel + helium + dirt.electron_share / dirt.charge,
+            // An impurity's nucleus weighs a deuteron for each of its charges.
+            exchange_charge: (contents.deuterium
+                + contents.tritium * DEUTERON.mass_kg / TRITON.mass_kg
+                + 4.0 * contents.helium * DEUTERON.mass_kg / ALPHA.mass_kg)
+                / electrons
+                + dirt.electron_share,
             effective_charge: fuel
                 + 4.0 * helium
                 + dirt.electron_share * dirt.charge
@@ -276,29 +355,69 @@ impl Lifecycle {
         MAX_REACTIVITY_KEV / self.discharge.temperature_at_kev(1.0, 0.0) * (1.0 - 1.0e-12)
     }
 
-    /// `contents` at an average of `kev`, over an empty divertor.
+    /// `contents` at an average of `kev`, electrons and ions alike, over an empty divertor, with no helium
+    /// slowing down.
     pub fn plasma_at(&self, contents: Contents, kev: f64) -> Plasma {
+        let [electrons, ions] = self.discharge_of(&contents).heat_capacities_j_kev();
         Plasma {
             contents,
             gas: Contents::default(),
-            thermal_j: self.discharge_of(&contents).thermal_j(kev),
+            electrons_j: electrons * kev,
+            ions_j: ions * kev,
+            fast_j: 0.0,
+            spin_kg_m2_s: 0.0,
+            mode: match self.edge {
+                Edge::Kept(mode) => mode,
+                Edge::Follows => Mode::Low,
+            },
         }
     }
 
-    /// The average temperature of `plasma`, made as `discharge` says.
-    fn kev(discharge: &Discharge, plasma: &Plasma) -> f64 {
-        plasma.thermal_j / discharge.thermal_j(1.0)
+    /// How hot `plasma` is, made as `discharge` says, no hotter than [`hottest_kev`](Self::hottest_kev).
+    fn heat(&self, discharge: &Discharge, plasma: &Plasma) -> Heat {
+        let [electrons, ions] = discharge.heat_capacities_j_kev();
+        let most = self.hottest_kev();
+        Heat {
+            electrons_kev: (plasma.electrons_j / electrons).clamp(0.0, most),
+            ions_kev: (plasma.ions_j / ions).clamp(0.0, most),
+            fast_j: plasma.fast_j,
+        }
     }
 
-    /// `plasma`'s discharge, its average temperature, no hotter than [`hottest_kev`](Self::hottest_kev),
-    /// and where its power goes.
-    pub fn look(&self, plasma: &Plasma) -> (Discharge, f64, PowerFlow) {
-        let discharge = self.discharge_of(&plasma.contents);
-        let kev = Self::kev(&discharge, plasma).clamp(0.0, self.hottest_kev());
+    /// `plasma`'s discharge, how hot it is, no hotter than [`hottest_kev`](Self::hottest_kev), and where its power
+    /// goes.
+    pub fn look(&self, plasma: &Plasma) -> (Discharge, Heat, PowerFlow) {
+        let discharge = Discharge {
+            mode: plasma.mode,
+            ..self.discharge_of(&plasma.contents)
+        };
+        let heat = self.heat(&discharge, plasma);
         let flow = discharge
-            .flow(kev)
+            .flow(heat)
             .expect("no hotter than the reactivity is known for");
-        (discharge, kev, flow)
+        (discharge, heat, flow)
+    }
+
+    /// `plasma` once its parts have shared their heat for `span_s`: the fast helium's given up, and electrons and ions
+    /// nearer to one temperature. Exact but for the rates being those at its start, so it holds
+    /// however quick they are: in a cold plasma, far quicker than a step.
+    fn shared(&self, plasma: &Plasma, span_s: f64) -> Plasma {
+        let discharge = self.discharge_of(&plasma.contents);
+        let sharing = discharge.sharing(self.heat(&discharge, plasma));
+        let gone = |rate: f64| -(-rate * span_s).exp_m1();
+        let given = plasma.fast_j * gone(1.0 / sharing.fast_s);
+        let electrons_j = plasma.electrons_j + given * (1.0 - sharing.to_ions);
+        let ions_j = plasma.ions_j + given * sharing.to_ions;
+        let [electrons, ions] = discharge.heat_capacities_j_kev();
+        let both = electrons * ions / (electrons + ions);
+        let apart = electrons_j / electrons - ions_j / ions;
+        let passed = both * apart * gone(sharing.exchange_w_kev / both);
+        Plasma {
+            electrons_j: electrons_j - passed,
+            ions_j: ions_j + passed,
+            fast_j: plasma.fast_j - given,
+            ..*plasma
+        }
     }
 
     /// A pellet shot into `plasma`, if it is short of electrons by half of one's or more: the plasma with it, and
@@ -350,8 +469,9 @@ impl Lifecycle {
         }
     }
 
-    /// What `numbers` change by a second.
-    fn rates(&self, numbers: &Numbers, heating_w: f64) -> Numbers {
+    /// What `numbers` change by a second, but for the heat the plasma's parts give each other
+    /// ([`shared`](Self::shared)).
+    fn rates(&self, numbers: &Numbers, mode: Mode, heating_w: f64) -> Numbers {
         let ions = |at: usize| Contents {
             deuterium: numbers[at].max(0.0),
             tritium: numbers[at + 1].max(0.0),
@@ -359,8 +479,12 @@ impl Lifecycle {
         };
         let plasma = Plasma {
             contents: ions(0),
-            gas: ions(4),
-            thermal_j: numbers[3].max(0.0),
+            gas: ions(6),
+            electrons_j: numbers[3].max(0.0),
+            ions_j: numbers[4].max(0.0),
+            fast_j: numbers[5].max(0.0),
+            spin_kg_m2_s: numbers[14],
+            mode,
         };
         let (discharge, _, flow) = self.look(&plasma);
         let out = self.leaving(&plasma.contents, &discharge, &flow);
@@ -374,13 +498,18 @@ impl Lifecycle {
         let pumped = plasma
             .gas
             .times(self.exhaust.speed_m3_s / self.exhaust.volume_m3);
-        let warming =
-            flow.charged_w + discharge.ohmic_w + heating_w - flow.radiated_w - flow.leaked_w;
+        let electrons = plasma.electrons_j / plasma.thermal_j().max(f64::MIN_POSITIVE);
+        let to_ions_w = self.heats_ions * heating_w;
         [
             reaching - fused - out.deuterium,
             -fused - out.tritium,
             fused - out.helium,
-            warming,
+            flow.driving.ohmic_w + heating_w
+                - to_ions_w
+                - flow.radiated_w
+                - electrons * flow.leaked_w,
+            to_ions_w - (1.0 - electrons) * flow.leaked_w,
+            flow.charged_w,
             out.deuterium + let_in - reaching - pumped.deuterium,
             out.tritium - pumped.tritium,
             out.helium - pumped.helium,
@@ -389,11 +518,13 @@ impl Lifecycle {
             pumped.deuterium,
             pumped.tritium,
             pumped.helium,
+            self.torque.beams_nm_w * heating_w + self.torque.own_nm_w * flow.leaked_w
+                - plasma.spin_kg_m2_s / flow.confinement_s.min(LONGEST_HEAT_HOLD_S),
         ]
     }
 
-    /// `plasma` `step_s` later with `heating_w` from outside, by one fourth-order Runge–Kutta step, and
-    /// what went in and out meanwhile, but for pellets ([`fire`](Self::fire)). Kept between `coldest_kev` and [`hottest_kev`](Self::hottest_kev);
+    /// `plasma` `step_s` later with `heating_w` from outside, by one fourth-order Runge–Kutta step between two halves
+    /// of the sharing of its heat, and what went in and out meanwhile, but for pellets ([`fire`](Self::fire)). Kept between `coldest_kev` and [`hottest_kev`](Self::hottest_kev);
     /// the last says whether it would have gone past that. `step_s` should be well under `τ_E`.
     pub fn advance(
         &self,
@@ -402,17 +533,21 @@ impl Lifecycle {
         coldest_kev: f64,
         step_s: f64,
     ) -> (Plasma, Tally, bool) {
+        let plasma = self.shared(plasma, 0.5 * step_s);
         let (c, g) = (plasma.contents, plasma.gas);
-        let mut start = [0.0; 12];
-        start[..4].copy_from_slice(&[c.deuterium, c.tritium, c.helium, plasma.thermal_j]);
-        start[4..7].copy_from_slice(&[g.deuterium, g.tritium, g.helium]);
+        let mut start = [0.0; 15];
+        start[14] = plasma.spin_kg_m2_s;
+        start[..3].copy_from_slice(&[c.deuterium, c.tritium, c.helium]);
+        start[3..6].copy_from_slice(&[plasma.electrons_j, plasma.ions_j, plasma.fast_j]);
+        start[6..9].copy_from_slice(&[g.deuterium, g.tritium, g.helium]);
         let after = |rates: &Numbers, span: f64| -> Numbers {
             std::array::from_fn(|i| start[i] + span * rates[i])
         };
-        let k1 = self.rates(&start, heating_w);
-        let k2 = self.rates(&after(&k1, 0.5 * step_s), heating_w);
-        let k3 = self.rates(&after(&k2, 0.5 * step_s), heating_w);
-        let k4 = self.rates(&after(&k3, step_s), heating_w);
+        let mode = plasma.mode;
+        let k1 = self.rates(&start, mode, heating_w);
+        let k2 = self.rates(&after(&k1, 0.5 * step_s), mode, heating_w);
+        let k3 = self.rates(&after(&k2, 0.5 * step_s), mode, heating_w);
+        let k4 = self.rates(&after(&k3, step_s), mode, heating_w);
         let end: Numbers = std::array::from_fn(|i| {
             start[i] + step_s / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i])
         });
@@ -421,21 +556,34 @@ impl Lifecycle {
             tritium: end[at + 1].max(0.0),
             helium: end[at + 2].max(0.0),
         };
-        let contents = ions(0);
-        let one_kev = self.discharge_of(&contents).thermal_j(1.0);
-        let (least, most) = (coldest_kev * one_kev, self.hottest_kev() * one_kev);
-        let next = Plasma {
-            contents,
-            gas: ions(4),
-            thermal_j: end[3].clamp(least, most),
+        let mut next = Plasma {
+            contents: ions(0),
+            gas: ions(6),
+            electrons_j: end[3].max(0.0),
+            ions_j: end[4].max(0.0),
+            fast_j: end[5].max(0.0),
+            spin_kg_m2_s: end[14],
+            mode,
         };
+        next = self.shared(&next, 0.5 * step_s);
+        let [electrons, ions_hold] = self.discharge_of(&next.contents).heat_capacities_j_kev();
+        let most = self.hottest_kev();
+        let beyond = next.electrons_j > most * electrons || next.ions_j > most * ions_hold;
+        next.electrons_j = next
+            .electrons_j
+            .clamp(coldest_kev * electrons, most * electrons);
+        next.ions_j = next.ions_j.clamp(coldest_kev * ions_hold, most * ions_hold);
+        if self.edge != Edge::Kept(mode) {
+            let (discharge, _, flow) = self.look(&next);
+            next.mode = self.edge.mode(&discharge, &flow, heating_w);
+        }
         let tally = Tally {
-            fused: end[7],
-            puffed: end[8],
-            pumped: ions(9),
+            fused: end[9],
+            puffed: end[10],
+            pumped: ions(11),
             ..Tally::default()
         };
-        (next, tally, end[3] > most)
+        (next, tally, beyond)
     }
 }
 

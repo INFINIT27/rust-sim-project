@@ -2,7 +2,8 @@
 //! running reactor, on a GPU.
 
 use super::*;
-use crate::projects::fluids::reactor::{hold, ReactorMachine};
+use crate::physics_utils::plasma::disruption::Limit;
+use crate::projects::fluids::reactor::{hold, EdgeChoice, ReactorMachine};
 
 /// ITER at 50 MW, at `kev`.
 fn iter(kev: f64) -> (ReactorSettings, Discharge, Burn) {
@@ -12,6 +13,7 @@ fn iter(kev: f64) -> (ReactorSettings, Discharge, Burn) {
         density_e20: 0.75,
         heating_mw: 50.0,
         confinement: 1.0,
+        edge: EdgeChoice::High,
         ..ReactorSettings::default().with_machine(ReactorMachine::Iter)
     };
     let burn = Burn::new(&settings.lifecycle(840.0), 1.0, kev).unwrap();
@@ -77,14 +79,18 @@ fn the_flow_rows_say_what_goes_in_and_what_the_pumps_take() {
 #[test]
 fn the_chart_fills_its_square() {
     let (settings, _, mut burn) = iter(8.0);
-    let mut history = MassHistory::default();
-    let (none, _) = chart_lines(&history);
+    let mut history = History::default();
+    let masses: [&dyn Fn(&Moment) -> f64; 3] = [&|m| m.masses_kg[0], &|m| m.masses_kg[1], &|m| {
+        m.masses_kg[2]
+    }];
+    let (none, _) = chart_lines(&history, &masses, f64::INFINITY);
+    assert!(moment_at(&history, 0.5).is_none());
     assert!(none.iter().all(Vec::is_empty));
     for _ in 0..10 {
-        history.note(&burn);
+        history.note(Moment::of(&burn, 50.0e6));
         burn.advance(&settings.lifecycle(840.0), 50.0e6, 1.0);
     }
-    let (lines, most) = chart_lines(&history);
+    let (lines, most) = chart_lines(&history, &masses, f64::INFINITY);
     let points: Vec<[f32; 2]> = lines.concat();
     assert_eq!(points.len(), 30);
     assert!(points.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
@@ -94,15 +100,88 @@ fn the_chart_fills_its_square() {
     );
     assert_eq!((lines[0][0][0], lines[0][9][0]), (0.0, 1.0));
     assert!(most > 1.0e-5);
+    // Held to a top, what is over it runs along it.
+    let (held, top) = chart_lines(&history, &masses, 0.5 * most);
+    assert_eq!(top, 0.5 * most);
+    assert!(held.concat().iter().all(|p| p[1] <= 1.0));
+    // Under the pointer is the moment nearest to it.
+    for (along, seconds) in [
+        (-1.0, 0.0),
+        (0.0, 0.0),
+        (0.54, 5.0),
+        (0.57, 5.0),
+        (2.0, 9.0),
+    ] {
+        assert_eq!(
+            moment_at(&history, along).unwrap().time_s,
+            seconds,
+            "{along}"
+        );
+    }
+}
+
+#[test]
+fn a_disruption_is_told_with_its_numbers() {
+    let (_, d, burn) = iter(10.0);
+    let mut end = Disruption::new(Limit::Kink, &d.machine, d.volume_m3, burn.plasma);
+    end.since_s = end.thermal_s + 0.5 * end.current_s;
+    let said = disruption_text(&end);
+    assert!(
+        said.contains("kinked") && said.contains("1.50 ms"),
+        "{said}"
+    );
+    assert!(said.contains("50 % of its current"), "{said}");
+    end.since_s = 1.0;
+    assert!(disruption_text(&end).contains("died in"));
+    // Nor does the panel go on about a plasma that is not there.
+    let (s, d, mut lost) = iter(10.0);
+    let held = hold(&d, 10.0).unwrap();
+    let labels = |burn: &Burn| -> Vec<_> {
+        let rows = plasma_rows(&s, &burn.discharge, burn, &held);
+        rows.into_iter().map(|r| (r.label, r.value)).collect()
+    };
+    assert!(labels(&lost).len() > 9);
+    lost.watch(Some(Limit::Kink), 2.0);
+    lost.advance(&s.lifecycle(840.0), 5.0e7, 1.0);
+    let rows = labels(&lost);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1], ("Plasma", "none".to_string()));
+    assert_eq!(lost.pellets_per_s(), 0.0);
+}
+
+#[test]
+fn a_pulses_rows_say_where_it_is_and_what_is_left() {
+    let (settings, _, mut burn) = iter(8.0);
+    let mut pulse = Pulse::new(&settings);
+    let rows = |pulse: &Pulse, burn: &Burn| {
+        let rows = pulse_rows(pulse, &settings, burn);
+        rows.into_iter().map(|r| r.value).collect::<Vec<_>>()
+    };
+    let rising = rows(&pulse, &burn);
+    assert!(
+        rising[0].starts_with("current rising: 4.0 of 15.0 MA"),
+        "{rising:?}"
+    );
+    assert!(rising[1].contains(" of 252 Wb left"), "{rising:?}");
+    pulse.stage = Stage::Burning;
+    pulse.lit = true;
+    pulse.burned_s = 12.0;
+    let burning = rows(&pulse, &burn);
+    assert_eq!(burning[0], "burning: for 12 s so far");
+    assert!(burning[1].ends_with(" s more"));
+    // Let go at its end, it is not said to have disrupted.
+    burn.let_go();
+    let said = disruption_text(burn.disruption.as_ref().unwrap());
+    assert!(said.starts_with("The pulse is over"), "{said}");
 }
 
 #[test]
 fn the_gain_says_what_it_means() {
-    let (_, d, cold) = iter(2.0);
-    assert!(gain_text(&d, &cold, 50.0e6).ends_with("less than it takes"));
-    let (_, d, hot) = iter(10.0);
-    assert!(gain_text(&d, &hot, 50.0e6).ends_with("it mostly heats itself"));
-    assert!(gain_text(&d, &hot, 0.0).starts_with("no heating"));
+    let (_, _, cold) = iter(2.0);
+    assert!(gain_text(&cold, 50.0e6).ends_with("less than it takes"));
+    let (_, _, hot) = iter(10.0);
+    assert!(gain_text(&hot, 50.0e6).ends_with("it mostly heats itself"));
+    assert!(gain_text(&hot, 0.0).starts_with("no heating"));
 }
 
 #[test]

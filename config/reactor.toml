@@ -29,13 +29,24 @@ tritium_share = 0.5
 pumping = 1.0
 # How well the plasma holds its heat, over the usual by experiments.
 confinement = 1.0
+# Which of its two modes the plasma is in: auto, the one its heating is enough for; high (H-mode, which holds
+# its heat about twice as long) or low (L-mode), whatever its heating.
+edge = "auto"
+# Whether a plasma held past a limit (density, beta, edge safety factor, or no balance at all) for a second is
+# lost, as a real one would be. The panel then has a button to start another.
+disruptions = true
 # How many seconds of the plasma's warming and cooling pass a real second. The ions run on a clock
 # of their own, in slow motion.
 discharge_pace = 1.0
 
+# Whether it is run as a pulse, as a real one is: the current brought up from about a quarter, the fuel with it;
+# then burning, for as long as the coils' flux lasts; then brought down and let go. false runs it at full
+# current for as long as you like.
+pulse = true
 # The average temperature it starts at, in keV (1 keV is 11.6 million degrees).
 start_kev = 2.0
-# How full it is at the start: the share of the density above.
+# How full it is at the start: the share of the density above. A pulse starts with all the fuel its current
+# is to have.
 start_fill = 0.2
 # Fuel ions followed; reactions followed at once at a gigawatt of fusion (fewer at less); and the
 # ions' steps a frame.
@@ -54,8 +65,10 @@ show_exhaust = true
 show_field_lines = true
 show_glow = true
 show_machine = true
-# The coloured cut through the plasma, and what colours it: temperature, density or fusion.
+# Whether the machine is cut open to see in, or whole.
+cut_open = true
 # The panel at the lower right: a cut through the whole machine, by temperature and by pressure.
 show_cutaway = true
+# The coloured cut through the plasma, where the machine is cut open, and what colours it: temperature, density or fusion.
 show_section = true
 section = "temperature"
