@@ -31,9 +31,11 @@
 //! - [`kinematics`] — position, velocity, acceleration, and time under constant
 //!   acceleration, plus [`kinematics::MotionState`] to carry the three together.
 //! - [`relativity`] — special relativity: `β` and `γ`, time dilation, length contraction, and the
-//!   velocity transformation between two inertial frames. The one sub-directory here, because it is
-//!   the one topic with its own constant (`c`), its own domain rule (`|v| < c`), and its own error
+//!   velocity transformation between two inertial frames. A sub-directory, because it is a
+//!   topic with its own constant (`c`), its own domain rule (`|v| < c`), and its own error
 //!   convention (`Option`, not a benign fallback).
+//! - [`plasma`] — plasma and fusion, a sub-directory too: how often nuclei fuse, the magnetic field that
+//!   holds a tokamak's plasma, an ion's path in it, and the power balance.
 //!
 //! Everything is scalar `f64` along a single caller-chosen axis, with sign
 //! carrying direction. A caller working in 3-D applies these componentwise, and
@@ -45,6 +47,7 @@ pub mod kinematics;
 pub mod newtons_laws;
 pub mod physics_constants;
 pub mod physics_formulas;
+pub mod plasma;
 pub mod relativity;
 pub mod soft_contact;
 pub mod thermal;

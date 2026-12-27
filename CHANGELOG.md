@@ -7,6 +7,62 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-26
+
+### Added
+
+- **The physics of a fusion reactor** (`physics_utils::plasma`), the foundation of `experiment_14`. `fusion`: Bosch & Hale's reactivities for D-T, D-D and D-³He, within `0.6%` of
+  the ENDF/B-VIII.1 nuclear data for D-T. `equilibrium`: an exact solution of the Grad–Shafranov equation
+  for a D-shaped plasma, with an X-point under it, `q₉₅` as ITER's, and `782 m³` for ITER's published `840`. `orbit`: Boris's step; `3.5 MeV` alphas
+  stay in ITER's field and are lost without the plasma's current. `power`: the plasma's heating,
+  losses and gain; from SPARC's published plasma it gives `131 MW` for `140 MW`, and `Q = 10.6` for `11` when
+  put together from averages as they seem to, `6.0` with the profiles summed.
+- **A tokamak's ions on the GPU** (`compute::plasma_ions`): fuel, alphas and neutrons, each followed along
+  its own orbit in the field, with a trail to draw. After `3 µs` they are within `2 mm` (a deuteron) and `1 cm`
+  (an alpha) of the `f64` orbits. About `2 700` million ion steps a second on an RTX 4070 SUPER.
+- **A fusion reactor** (`experiment_14`: `cargo run --release -- reactor`). ITER cut open, its vessel and
+  coils a Blender model (`tools/blender/reactor.py`); the plasma's glow, field lines, and a cut through it coloured by
+  temperature, density or fusion; `60 000` fuel ions, and the helium nuclei and neutrons they make, each on
+  its own path. SPARC too, in the same vessel scaled down.
+- **Its controls work as it runs** (Settings > Reactor, `config/reactor.toml`): heating, density, field, current
+  and confinement. The plasma warms or cools at real time, its field is worked out again to hold it, and
+  as many reactions are drawn as its power says. The panel gives the temperature, fusion power, `Q`, where
+  the power goes, and a caution past a limit. ITER's density is chosen to give its `500 MW`; SPARC settles at
+  `116 MW` for its published `140`. Disruptions are not simulated.
+- **The reactor's plasma gains and loses mass** (`physics_utils::plasma::particles`). It was a fixed `85%` fuel and
+  `6%` helium, however long it burned. Now deuterium, tritium and helium are each counted, after Vitela
+  (2004), arXiv:physics/0410118: fuel comes in, burns to helium, and all of it leaks out. It starts a
+  fifth full and fills in seconds; helium then gathers for most of a minute, crowds out fuel, and
+  the power falls back from its peak. As many ions are drawn as there are, helium that has given up its energy
+  among them, and the glow dims as the plasma thins. The panel gives and charts each mass, with what was put in, fused,
+  pumped away and turned to energy. New controls: `tritium_share`, `start_fill`. ITER's density, chosen for its
+  `500 MW`, is `0.69e20`.
+- **Its fuel and its exhaust have a way in and a way out.** Fuel is shot in as pellets of ice from the inner
+  wall (`plasma::pellet`; US ITER's: `92 mm³` at `300 m/s`), one whenever the plasma is half of one short. They
+  boil away by neutral gas shielding, `31 cm` into ITER's plasma, and the ions drawn come out where they do. Deuterium
+  gas comes in at the top. What leaves the plasma follows the field past the X-point down to the divertor's plates,
+  turns to gas and is pumped: in ITER at `2.3 Pa`, with `4.4%` of the tritium shot burned. With the pumps turned
+  down more comes back, and helium chokes the burn. The model has the guide tube and its injector, gas valves, a
+  divertor fitted to the plasma's legs, and six pumps; what comes off a plate goes on round the ring to the next one. New controls: `pellets_per_s`, `pellet_mm3`,
+  `gas_pa_m3_s`, `pumping`, `show_exhaust`; new rows in the panel. The streaks drawn for gas and exhaust, and
+  the pellets, go far slower than the real ones; what has become gas goes slower still, so it crowds in the ducts.
+- **The reactor cut through, by temperature and by pressure** (`ui::reactor_cutaway`, lower right). Half the
+  machine twice over, cut from the Blender model itself (`fluids::reactor_parts`), and the plasma in it, with
+  a table: ITER's middle at some `280 million °C`, the plates under it at `1100 °C`, the coils beside it at `-269`. The
+  water, helium and design loads are ITER's (*Design Requirements and Guidelines, Level 2*, 2001); the surfaces follow from the heat
+  on them (`plasma::vessel`). How narrow a strip that heat falls on is chosen, to give the `10 MW/m²` the divertor is designed for. SPARC's parts that
+  no source was found for are grey. `show_cutaway` turns it off.
+- **The reactor's exhaust goes out through ducts.** It was drawn through the vessel's wall. Now each pump's duct begins at a
+  hole in both the vessel's shells, passes between two coils, and is open along a side beyond them, as its pump is, so
+  what is in it can be seen. Off the plates the gas goes through the gaps beside the dome and round under the outer plates to
+  a duct; a test holds every way to the model, through no wall. It is not drawn where the machine is cut away.
+- **New fuel comes in cold.** The ions off a pellet are drawn white and all but still, at some `30 eV`, and warm to the
+  heat of the rest over a few seconds of watching (`GpuPlasma::set_cold`). How long is chosen, to be seen; the plasma's
+  temperature drops at once, as before.
+- **The reactor's controls are in its own panel**, the ones the menu has that act at once, so it can be run without
+  opening the menu. Each number has a slider over what is usual for the machine (`Field::slide`); the number beside it
+  can be typed or dragged past the slider's ends. A click on a panel no longer takes the mouse, and in every experiment a right click gives it back.
+
 ## 2026-12-23
 
 ### Added

@@ -6,7 +6,7 @@
 > ticks, and copies it back now and then. And the stream's shallow water on a grid
 > (`shallow_water.wgsl`, `GpuShallowWater`), and the gas past a shape on a D3Q19 lattice
 > (`lattice_boltzmann.wgsl`, `GpuGas`) with its smoke and flow lines (`gas_tracers.wgsl`,
-> `GpuGasTracers`).
+> `GpuGasTracers`). And a tokamak's ions (`plasma_ions.wgsl`, `GpuPlasma`).
 > **Edit here to:** change a GPU kernel, the algorithms, the tree, the workgroup or leaf size, how
 > the device is chosen, or the `RGA_GPU_PHYSICS` switch.
 > **Not here:** the CPU physics it mirrors is in [`collision/`](../collision/README.md) and
@@ -39,6 +39,8 @@ and the heat the contacts make. The app falls back to the CPU for everything els
 | `lattice_boltzmann.wgsl` | The transcription of `fluid/gas_twin.rs`, function for function: `step` (one thread a node: pull, Bouzidi on the shape's links, the open end, the regularized collision with Smagorinsky; its `[u, ρ]` to `fields`; its workgroup's sum of its links' force to `partial`) and `sum_force` (one workgroup: the partial sums, the rest force, the step's force appended to the history). |
 | `gas_tracers.rs` | `GpuGasTracers`: the smoke and flow lines through the gas, on the gas's own device, reading its `fields`. `TracerSetup` (particles, the bands they are shaded in, lines, their points, a particle's life, a streak's length, how far back the average flow reaches) and the `Rake` they start from; `initial_smoke` spreads the first particles evenly over the layer, so the smoke is there from the first frame. `submit` queues the passes after the gas's steps; the segments stay on the GPU for `render::gas` to draw. `with_exhaust` adds the jets' exhaust (`ExhaustSetup`), its own pass and segments. |
 | `gas_tracers.wgsl` | `advect_smoke` (one thread a particle: the midpoint rule through the velocity interpolated between eight nodes, over the steps the gas took; released at its own place on the rake once a life, and out of sight from leaving the box or meeting the shape until then, so the smoke stays even; its streak written), `average_flow` (one thread a node: the running average of the velocity, `16` bytes a node, kept if there are flow lines) and `trace_lines` (one thread a line: a line through the average flow or the gas as it is now, half a node a step, until it leaves the box or meets the shape). No twin: they are held to a wind whose flow is known (`tst/compute/gas_tracers_gpu_tests.rs`). `advect_exhaust` moves the exhaust as the smoke, released evenly over the nozzles' exits, and writes how much faster than the wind it goes. |
+| `plasma_ions.rs` | `GpuPlasma`: groups of ions (`IonGroup`: fuel, alphas, neutrons, spent helium) in a tokamak's field, each on its own orbit. `submit` queues steps and the trails; `set_field`, `set_births`, `set_active`, `set_cloud`, `set_cold` and `warm` change the field, where ions are born, how many of a group there are, where newly let in ones start (a pellet) and how cold, and the speed of those in flight, while it runs; `trail_buffer` is for drawing; `read_ions` and `read_trails` block, for tests. |
+| `plasma_ions.wgsl` | `push` (one thread an ion: Boris's step in the field read between the nodes of a table in `(R, Z)`; an ion lost or at the end of its life is born again, if as many are still let be) and `draw_trails` (its last places as segments). |
 
 ## The shallow water
 
@@ -105,6 +107,25 @@ about `0.9 ms` a step for `experiment_13`'s `320 × 128 × 48` nodes, and `7 ms`
 box `gas.toml` allows
 (`16` million nodes, `2.4 GB` of populations). In the app, with the smoke and the slice drawn and
 `16` steps a frame, about `1,100` (`35` frames a second).
+
+## The plasma
+
+Each ion is followed exactly, circling and all, by Boris's step in the field of an exact
+equilibrium ([`physics_utils/plasma/`](../physics_utils/plasma/README.md) has the physics). They do
+not feel each other or change the field. The field is the same all the way round the machine, so it
+is a table in two dimensions, `256 × 512` nodes, worked out in `f64`.
+
+- **Speed is kept, not computed.** A magnetic field only turns an ion. The step keeps the speed to
+  rounding, and each frame sets it back to the one it was born with, or the roundings add up.
+- **Reactions are pairs of groups.** Alphas and neutrons with one seed draw the same place and
+  opposite directions, so nothing has to pass between them.
+- **A trail is a ring of points**, written every few steps however many a frame takes, since an alpha
+  goes round its field line two or three times in `64` steps. Each point carries its ion's birth, so no
+  segment joins two lives.
+
+Held on a GPU to the `f64` orbits in the exact field: after `4 000` steps (`3 µs`) a deuteron is within
+`2 mm` and an alpha within `1 cm`. Measured on an RTX 4070 SUPER (`the_ions_speed_is_measured`,
+2026-12-26): about `2 700` million ion steps a second for `200 000` ions, so `64` steps of them take `5 ms`.
 
 ## The algorithms
 

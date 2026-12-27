@@ -310,6 +310,8 @@ fn a_fluid_on_the_cpu_is_coarsened_to_the_cells_it_can_step() {
     assert_eq!(inflow, 2.0);
     // The gas is no water: `render::gas` runs it.
     assert!(fluid_setup(FluidExperimentId::Gas, &stream, &creek, 1_000).is_none());
+    // Nor the plasma: `render::reactor` does.
+    assert!(fluid_setup(FluidExperimentId::Reactor, &stream, &creek, 1_000).is_none());
 }
 
 #[test]

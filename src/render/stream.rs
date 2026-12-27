@@ -458,7 +458,7 @@ pub fn fluid_setup(
             };
             (creek_setup(&settings), settings.discharge_m3_s)
         }
-        FluidExperimentId::Gas => return None,
+        FluidExperimentId::Gas | FluidExperimentId::Reactor => return None,
     })
 }
 

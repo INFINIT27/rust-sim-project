@@ -9,7 +9,7 @@ use std::fmt::Debug;
 use super::*;
 use crate::config::constants::{
     CAMERA_FILE, COLLISION_FILE, CONTROLS_FILE, CREEK_FILE, GAS_FILE, PERFORMANCE_FILE,
-    SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
+    REACTOR_FILE, SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
 };
 use crate::ui::menu::SaveTarget;
 
@@ -340,6 +340,7 @@ fn every_tab_has_a_title_a_file_and_a_save_target_of_its_own() {
         STREAM_FILE,
         CREEK_FILE,
         GAS_FILE,
+        REACTOR_FILE,
     ]
     .into_iter()
     .collect();
@@ -432,4 +433,90 @@ fn every_anti_aliasing_mode_has_a_label() {
     for mode in ANTI_ALIASING_MODES {
         assert!(!anti_aliasing_label(mode).is_empty());
     }
+}
+
+#[test]
+fn an_experiments_own_controls_are_all_drawn_and_change_nothing_untouched() {
+    use crate::projects::fluids::reactor::ReactorSettings;
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::prelude::{DetectChanges, World};
+    let mut world = World::new();
+    world.insert_resource(ReactorSettings::default());
+    let groups = reactor_groups();
+    // What acts at once is what the reactor's panel has: the controls and the views.
+    let titles: Vec<_> = groups
+        .iter()
+        .filter(|g| g.fields.iter().all(|f| f.applies == Applies::Now))
+        .map(|g| g.title)
+        .collect();
+    assert_eq!(titles, ["Controls", "Views"]);
+    let words = world.run_system_once(move |mut value: ResMut<ReactorSettings>| {
+        let (context, before) = (egui::Context::default(), value.last_changed());
+        let mut words = String::new();
+        // Twice: a grid finds its columns the first time.
+        for _ in 0..2 {
+            let output = context.run(egui::RawInput::default(), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    for group in &groups {
+                        draw_controls(ui, &mut value, group);
+                    }
+                });
+            });
+            for shape in &output.shapes {
+                if let egui::Shape::Text(text) = &shape.shape {
+                    words.push_str(text.galley.text());
+                    words.push('\n');
+                }
+            }
+        }
+        assert_eq!(
+            value.last_changed(),
+            before,
+            "left alone, it is not written"
+        );
+        words
+    });
+    assert!(
+        words.contains("Pumping") && words.contains("Cut-through panel"),
+        "{words}"
+    );
+}
+
+#[test]
+fn the_reactors_sliders_keep_within_what_may_be_typed_and_hold_what_is_shipped() {
+    use crate::projects::fluids::reactor::{ReactorMachine, ReactorSettings};
+    let controls = &reactor_groups()[0];
+    assert!(controls.fields.iter().all(|f| f.slide.is_some()));
+    for machine in ReactorMachine::ALL {
+        let settings = ReactorSettings::default().with_machine(machine);
+        for field in &controls.fields {
+            let Kind::Number { get, range, .. } = &field.kind else {
+                panic!("{} is not a number", field.label);
+            };
+            let usual = field.slide.unwrap()(&settings);
+            assert!(usual.start() < usual.end(), "{}", field.label);
+            assert!(range.contains(usual.start()) && range.contains(usual.end()));
+            assert!(usual.contains(&get(&settings)), "{}", field.label);
+        }
+    }
+}
+
+#[test]
+fn a_number_past_its_sliders_end_is_left_as_it_was_typed() {
+    use crate::projects::fluids::reactor::ReactorSettings;
+    let group = &reactor_groups()[0];
+    // The slider ends at 100.
+    let mut settings = ReactorSettings {
+        heating_mw: 170.0,
+        ..ReactorSettings::default()
+    };
+    let context = egui::Context::default();
+    for _ in 0..2 {
+        let _ = context.run(egui::RawInput::default(), |context| {
+            egui::CentralPanel::default().show(context, |ui| {
+                draw_field(ui, ui.id(), &mut settings, &group.fields[0], true, None);
+            });
+        });
+    }
+    assert_eq!(settings.heating_mw, 170.0);
 }

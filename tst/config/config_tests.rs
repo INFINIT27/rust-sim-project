@@ -44,6 +44,8 @@ fn the_shipped_files_are_the_built_in_configuration() {
     assert_eq!(config.wormhole, WormholeSettings::default());
     assert_eq!(config.stream, StreamSettings::default());
     assert_eq!(config.creek, CreekSettings::default());
+    assert_eq!(config.gas, GasSettings::default());
+    assert_eq!(config.reactor, ReactorSettings::default());
     assert_eq!(config.collision, CollisionSettings::default());
     assert_eq!(config.performance, PerformanceSettings::default());
     assert_eq!(config.keymap, KeyMap::default());
@@ -862,4 +864,61 @@ fn a_gas_file_naming_a_shape_but_no_box_gets_the_box_that_fits_it() {
     saved.exhaust_winds = 1.5;
     let reloaded = save_and_reload(GAS_FILE, &GasFile::from_runtime(&saved));
     assert_eq!(reloaded.gas, saved);
+}
+
+#[test]
+fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
+    use crate::projects::fluids::reactor::{ReactorMachine, SectionQuantity};
+    let read = |text: &str| {
+        toml::from_str::<ReactorFile>(text)
+            .map_err(|e| e.to_string())
+            .and_then(ReactorFile::into_runtime)
+    };
+    let sparc = read("machine = \"sparc\"").unwrap();
+    let run = ReactorMachine::Sparc.operation();
+    assert_eq!(sparc.machine, ReactorMachine::Sparc);
+    assert_eq!(
+        [
+            sparc.field_t,
+            sparc.current_ma,
+            sparc.density_e20,
+            sparc.heating_mw
+        ],
+        [run.field_t, run.current_ma, run.density_e20, run.heating_mw]
+    );
+    assert_eq!(
+        [sparc.pellet_mm3, sparc.pellets_per_s, sparc.gas_pa_m3_s],
+        [run.pellet_mm3, run.pellets_per_s, run.gas_pa_m3_s]
+    );
+    // A key given is kept.
+    let own =
+        read("machine = \"sparc\"\nheating_mw = 25.0\npellet_mm3 = 5.0\nsection = \"fusion\"")
+            .unwrap();
+    assert_eq!((own.heating_mw, own.field_t), (25.0, run.field_t));
+    assert_eq!(
+        (own.pellet_mm3, own.pellets_per_s),
+        (5.0, run.pellets_per_s)
+    );
+    assert_eq!(own.section, SectionQuantity::Fusion);
+    // What cannot be run is named.
+    for (text, key) in [
+        ("machine = \"jet\"", "machine"),
+        ("section = \"colour\"", "section"),
+        ("density_e20 = 0.0", "density_e20"),
+        ("start_kev = 90.0", "start_kev"),
+        ("pumping = -1.0", "pumping"),
+        ("pellet_mm3 = 0.0", "pellet_mm3"),
+        ("heat = 1.0", "heat"),
+    ] {
+        let error = read(text).unwrap_err();
+        assert!(error.contains(key), "{text}: {error}");
+    }
+    let mut saved = own.clone();
+    saved.density_e20 = 2.0;
+    saved.show_glow = false;
+    saved.show_exhaust = false;
+    saved.show_cutaway = false;
+    saved.pumping = 0.5;
+    let reloaded = save_and_reload(REACTOR_FILE, &ReactorFile::from_runtime(&saved));
+    assert_eq!(reloaded.reactor, saved);
 }

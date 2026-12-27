@@ -33,9 +33,9 @@ use physics_sandbox::{
     FloorGridPlugin, FreeFlyCameraPlugin, GasHudPlugin, GasViewPlugin, GpuPhysicsPlugin, HudPlugin,
     Launch, LaunchCommand, LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin, MissionPlugin,
     PerformancePlugin, PerformanceSettings, PickerPlugin, PlacementInputPlugin,
-    PlacementPanelPlugin, PlacementPlugin, ScenePlugin, Selection, Showing, ShowingPlugin,
-    SimulationControlsPlugin, StreamGpuPlugin, StreamHudPlugin, StreamViewPlugin, TrailPlugin,
-    WormholeMapPlugin, WormholeViewPlugin,
+    PlacementPanelPlugin, PlacementPlugin, ReactorHudPlugin, ReactorViewPlugin, ScenePlugin,
+    Selection, Showing, ShowingPlugin, SimulationControlsPlugin, StreamGpuPlugin, StreamHudPlugin,
+    StreamViewPlugin, TrailPlugin, WormholeMapPlugin, WormholeViewPlugin,
 };
 
 fn main() {
@@ -111,7 +111,8 @@ fn main() {
 }
 
 /// Build and run the in-place app, opening on `start`: the experiment picker, or a fluid
-/// experiment (`experiment_11`, the stream, `experiment_12`, the creek, or `experiment_13`, the gas). It switches between
+/// experiment (`experiment_11`, the stream, `experiment_12`, the creek, `experiment_13`, the gas, or
+/// `experiment_14`, the fusion reactor). It switches between
 /// them without a restart (`render::showing`): a window, the free-fly camera in metres, the water
 /// and its panel, the picker, and the menu every experiment shares. None of the space experiments'
 /// plugins: there is no `Scene`, and picking a space experiment starts the program again.
@@ -146,6 +147,8 @@ fn run_in_place(start: Showing, dir: PathBuf, config: Config, performance: Perfo
     .add_plugins(StreamHudPlugin)
     .add_plugins(GasViewPlugin)
     .add_plugins(GasHudPlugin)
+    .add_plugins(ReactorViewPlugin)
+    .add_plugins(ReactorHudPlugin)
     .add_plugins(PickerPlugin)
     // Saves a page of the menu, and carries out a relaunch for a space experiment.
     .add_plugins(ConfigPlugin::new(dir))

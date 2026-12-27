@@ -1231,11 +1231,11 @@ def looks(slot):
     return slot.name.removeprefix("gas_").replace(" ", "_"), colour, rough, metal
 
 
-def write_obj(mesh, path, name):
+def write_obj(mesh, path, name, tool="gas_shapes.py"):
     """The mesh as OBJ with its materials: corners, then each material's faces."""
     used = sorted({p.material_index for p in mesh.polygons})
     named = {m: looks(mesh.materials[m]) for m in used}
-    lines = ["# Made by tools/blender/gas_shapes.py; edit that, not this.", f"mtllib {name}.mtl"]
+    lines = [f"# Made by tools/blender/{tool}; edit that, not this.", f"mtllib {name}.mtl"]
     lines += ["v " + " ".join(f"{c:.7g}" for c in v.co) for v in mesh.vertices]
     for m in used:
         lines.append(f"usemtl {named[m][0]}")

@@ -9,6 +9,7 @@
 //!   [`GPU_PROFILE_ENV`] with [`GPU_PROFILE_WINDOW_FRAMES`], the GPU pass timer.
 //! - **The solver** — [`DEFAULT_OPENING_ANGLE`] and its range, for the tree gravity, and
 //!   [`DEFAULT_GRAVITY_INTERVAL`] and [`MAX_GRAVITY_INTERVAL`], the ticks between its evaluations.
+//! - **The plasma** — [`MAX_PLASMA_IONS`], the most in one group.
 
 /// How many particles one GPU workgroup handles, and so how many each tile of the N-body loop
 /// loads into workgroup memory at once.
@@ -268,3 +269,13 @@ pub const SHALLOW_WATER_WORKGROUP: u32 = 256;
 /// **If you change it.** Change the shader's `WORKGROUP` and the twin's `FORCE_CHUNK` with it. Keep
 /// it a power of two, which the reduction assumes.
 pub const GAS_WORKGROUP: u32 = 256;
+
+/// The most ions one group of a plasma may have.
+///
+/// **Why this value.** One dispatch: WebGPU's `65 535` workgroups of [`GPU_WORKGROUP_SIZE`], rounded down to
+/// a round number. Far more than can be told apart on a screen.
+///
+/// **Used by.** [`crate::compute::plasma_ions::GpuPlasma::new`], which refuses more.
+///
+/// **If you change it.** Past `65 535 × 64` the dispatch is refused.
+pub const MAX_PLASMA_IONS: u32 = 4_000_000;

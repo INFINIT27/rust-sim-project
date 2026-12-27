@@ -487,6 +487,7 @@ pub use crate::input::controls::{simulation_controls_system, SimulationControlsP
 pub use crate::input::menu::{
     menu_toggle_system, MenuInputPlugin, MenuPage, MenuState, SettingsTab,
 };
+pub use crate::input::panel::PanelFocus;
 pub use crate::input::popup::PopupState;
 
 // The object placer's three halves: state and keys here, the panel in `ui`, the spawn in
@@ -564,6 +565,12 @@ pub use crate::ui::stream_hud::{key_hint, stream_rows, StreamHudPlugin};
 // The gas past a shape (`experiment_13`), run on the GPU and drawn in metres.
 pub use crate::compute::gas_tracers::{GpuGasTracers, Rake, TracerSetup, TRACER_SHADER};
 pub use crate::compute::lattice_boltzmann::{GpuGas, GAS_SHADER};
+// A tokamak's ions on the GPU; the physics they follow is `physics_utils::plasma`, reached by path.
+pub use crate::compute::plasma_ions::{GpuPlasma, IonGroup, IonState, PLASMA_SHADER};
+// The fusion reactor (`experiment_14`) they are followed in.
+pub use crate::projects::fluids::reactor::{
+    HeldPlasma, Operation, ReactorMachine, ReactorSettings, SectionQuantity,
+};
 pub use crate::render::constants::{
     GAS_BACKGROUND, GAS_FORCE_HISTORY_STEPS, GAS_LINE_WIDTH_CELLS, GAS_SEGMENTS_SHADER_PATH,
     GAS_SLICE_SHADER_PATH, GAS_SMOKE_WIDTH_CELLS, GAS_SMOOTH_EDGE_DEG,
@@ -572,6 +579,8 @@ pub use crate::render::gas::{
     force_figures, rake_at, shape_parts, sound_round_steps, GasProblem, GasReadout, GasView,
     GasViewPlugin, GridView,
 };
+pub use crate::render::reactor::{ReactorPart, ReactorProblem, ReactorView, ReactorViewPlugin};
+pub use crate::ui::reactor_hud::ReactorHudPlugin;
 
 // Re-export the physics surface so consumers can write
 // `physics_sandbox::gravitational_constant_calculator(..)` and

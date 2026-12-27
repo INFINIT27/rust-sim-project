@@ -27,6 +27,8 @@ pub mod menu;
 pub mod overlay;
 pub mod picker;
 pub mod placement;
+pub mod reactor_cutaway;
+pub mod reactor_hud;
 pub mod settings;
 pub mod stream_hud;
 pub mod wormhole_map;

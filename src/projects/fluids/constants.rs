@@ -1,12 +1,13 @@
 //! The fluids project's constants: the stream's, the creek's and the gas's shipped shapes and
-//! flows.
+//! flows, and the fusion reactor's run.
 //!
 //! Each is the default of a key in `config/stream.toml` ([`StreamSettings`]),
-//! `config/creek.toml` or `config/gas.toml` ([`GasSettings`]), so the file can change it without a
-//! rebuild. All SI.
+//! `config/creek.toml`, `config/gas.toml` ([`GasSettings`]) or `config/reactor.toml`
+//! ([`ReactorSettings`]), so the file can change it without a rebuild. All SI, but where a name says not.
 //!
 //! [`StreamSettings`]: crate::projects::fluids::stream::StreamSettings
 //! [`GasSettings`]: crate::projects::fluids::gas::GasSettings
+//! [`ReactorSettings`]: crate::projects::fluids::reactor::ReactorSettings
 //!
 //! # The flow these numbers make
 //!
@@ -27,6 +28,10 @@
 //! (the level of its `0.6 m` crest, plus the critical flow's specific energy there,
 //! `1.5 h_c = 0.44 m`). The rocks stand above that pool, so the water parts round them and closes
 //! behind.
+
+use crate::physics_utils::plasma::constants::ITER;
+use crate::physics_utils::plasma::particles::Impurities;
+use crate::physics_utils::plasma::power::Discharge;
 
 /// The channel's length along the flow, in metres.
 ///
@@ -644,3 +649,862 @@ pub const GAS_CAR_SLANT_DEG: f64 = 25.0;
 ///
 /// **If you change it.** The shift key still multiplies it.
 pub const GAS_CAMERA_SPEED_M_S: f32 = 0.1;
+
+// ---------------------------------------------------------------------------------------------
+// The fusion reactor, experiment_14
+// ---------------------------------------------------------------------------------------------
+
+/// ITER's density (`10²⁰` electrons per cubic metre) and heating (`MW`).
+///
+/// **Why this value.** `50 MW` is ITER's (<https://en.wikipedia.org/wiki/ITER>, infobox, read 2026-12-26). The
+/// density is **chosen**: the one at which this model, settled, gives ITER's `500 MW`, averaged over the dip
+/// each pellet makes (a test holds it to `3%`). ITER's own was not found in the open, so the `500 MW` here is no prediction.
+///
+/// **Used by.** [`ReactorMachine::operation`](crate::projects::fluids::reactor::ReactorMachine::operation).
+///
+/// **If you change it.** Denser fuses more, up to Greenwald's limit at about `1.07`.
+pub const REACTOR_ITER_RUN: (f64, f64) = (0.69, 50.0);
+
+/// SPARC's.
+///
+/// **Why this value.** Creely et al. (2020), doi:10.1017/S0022377820001257, Table 2, full-field H-mode.
+/// Settled, this model gives `116 MW` with them for their `140`: `physics_utils::plasma::power` says why. They
+/// take helium to be `6%` of the electrons' number; here `2.5%` gathers.
+///
+/// **Used by.** As [`REACTOR_ITER_RUN`].
+///
+/// **If you change it.** It is no longer theirs.
+pub const REACTOR_SPARC_RUN: (f64, f64) = (3.1, 11.1);
+
+/// The heat SPARC's current makes in its plasma, in watts.
+///
+/// **Why this value.** The same table.
+///
+/// **Used by.** [`ReactorMachine::ohmic_w`](crate::projects::fluids::reactor::ReactorMachine::ohmic_w).
+///
+/// **If you change it.** It counts as heating in `Q`.
+pub const REACTOR_SPARC_OHMIC_W: f64 = 1.7e6;
+
+/// What the plasma is made of and how it is spread: a [`Discharge`] whose machine, volume, density,
+/// confinement and ohmic heat are filled in from the settings.
+///
+/// **Why this value.** SPARC's, Creely et al. (2020), §4 and Table 2: `85%` fuel, `6%` helium and an
+/// impurity of charge 8 for the rest of the electrons; an effective charge of `1.5`; the middle `2.5`
+/// times as hot as the average, `1.33` as dense, the fuel `1.23`; `2.25` times the bremsstrahlung radiated.
+///
+/// **Used by.** [`ReactorSettings::discharge`](crate::projects::fluids::reactor::ReactorSettings::discharge).
+///
+/// **If you change it.** Less fuel or more radiation, and it burns less for the same heating.
+pub const REACTOR_PLASMA: Discharge = Discharge {
+    machine: ITER,
+    volume_m3: 0.0,
+    electron_density_m3: 0.0,
+    fuel_fraction: 0.85,
+    tritium_share: 0.5,
+    ion_fraction: 0.85 + 0.06 + (1.0 - 0.85 - 2.0 * 0.06) / 8.0,
+    effective_charge: 1.5,
+    temperature_peaking: 2.5,
+    density_peaking: 1.33,
+    fuel_peaking: 1.23,
+    radiation_factor: 2.25,
+    confinement_factor: 1.0,
+    ohmic_w: 0.0,
+};
+
+/// The impurities in the plasma: the rest of what [`REACTOR_PLASMA`]'s shares leave.
+///
+/// **Why this value.** Creely et al. (2020), as [`REACTOR_PLASMA`]: an impurity of charge `8` brings the `3%` of the
+/// electrons that `85%` fuel and `6%` helium, of two each, do not. Those make an effective charge of `1.33`;
+/// the `0.17` left of their `1.5` is put down to traces of something heavier. A test holds the sum to theirs.
+///
+/// **Used by.** [`ReactorSettings::lifecycle`](crate::projects::fluids::reactor::ReactorSettings::lifecycle).
+///
+/// **If you change it.** More radiates more and leaves less room for fuel.
+pub const REACTOR_IMPURITIES: Impurities = Impurities {
+    electron_share: 0.03,
+    charge: 8.0,
+    traces_charge: 0.17,
+};
+
+/// The share of the density asked for that is there when a discharge starts.
+///
+/// **Why this value.** Chosen: thin enough to watch the fuel go in.
+///
+/// **Used by.** [`ReactorSettings::default`](crate::projects::fluids::reactor::ReactorSettings).
+///
+/// **If you change it.** At `1` it starts full.
+pub const REACTOR_START_FILL: f64 = 0.2;
+
+/// ITER's fuelling: a pellet's volume in cubic millimetres, the most a second, and the deuterium let in as gas,
+/// in `Pa m³/s`.
+///
+/// **Why this value.** The pellets are US ITER's, who make the injector: up to `92 mm³`, usually `4` a second
+/// (up to `16`), from the inner side ("Pellet Injection" fact sheet, September 2025,
+/// <https://usiter.ornl.gov/wp-content/uploads/2025/09/2025_Pellet_Injection_Fact_Sheet_US_ITER_2025_September.pdf>,
+/// read 2026-12-26). The gas is **chosen**: it brings the divertor to a few pascals, where Parisi et al. (2024),
+/// arXiv:2410.05238, §IV, say one burns (`1` to `10 Pa`).
+///
+/// **Used by.** [`ReactorMachine::operation`](crate::projects::fluids::reactor::ReactorMachine::operation).
+///
+/// **If you change it.** Larger pellets come more seldom and shake the plasma more.
+pub const REACTOR_ITER_FUEL: (f64, f64, f64) = (92.0, 4.0, 100.0);
+
+/// SPARC's.
+///
+/// **Why this value.** **Chosen**, none having been found: pellets about as large against its plasma as ITER's
+/// (`10%` of what is in it), as many as ITER's injector can shoot, and gas over the same area of wall.
+///
+/// **Used by.** As [`REACTOR_ITER_FUEL`].
+///
+/// **If you change it.** ITER's own pellet would double what is in it.
+pub const REACTOR_SPARC_FUEL: (f64, f64, f64) = (10.0, 16.0, 9.0);
+
+/// How fast ITER's pumps draw gas, in cubic metres a second, all together.
+///
+/// **Why this value.** Parisi et al. (2024), arXiv:2410.05238, §IV: `50 m³/s` for six pumps. ITER's own was
+/// not found first-hand. SPARC is given as much for its wall's area: chosen.
+///
+/// **Used by.** [`ReactorSettings::lifecycle`](crate::projects::fluids::reactor::ReactorSettings::lifecycle).
+///
+/// **If you change it.** The divertor's pressure goes as its inverse.
+pub const REACTOR_PUMP_M3_S: f64 = 50.0;
+
+/// The room for gas under the divertor, over the plasma's volume.
+///
+/// **Why this value.** Chosen: some `60 m³` in ITER, a ring two metres wide and under one deep, as modelled.
+///
+/// **Used by.** As [`REACTOR_PUMP_M3_S`].
+///
+/// **If you change it.** Only how soon the pumps feel a change: about a second here.
+pub const REACTOR_DIVERTOR_SHARE: f64 = 0.08;
+
+/// The divertor's pressure past which the panel cautions, in pascals.
+///
+/// **Why this value.** The top of the range Parisi et al. (2024), arXiv:2410.05238, §IV, give.
+///
+/// **Used by.** [`cautions`](crate::projects::fluids::reactor::cautions).
+///
+/// **If you change it.** Only the words come sooner or later.
+pub const REACTOR_PRESSURE_CAUTION_PA: f64 = 10.0;
+
+/// The divertor's two plates, the inner first: each from its lower end up, `(R, Z)` in ITER's metres.
+///
+/// **Why this value.** Chosen, as the whole divertor is: its form is ITER's (two plates and a dome between
+/// them), its place where the plasma's legs come down. `tools/blender/reactor.py` models the same, and a test
+/// holds the two together.
+///
+/// **Used by.** [`reactor_flow`](crate::projects::fluids::reactor_flow).
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_PLATES: [((f64, f64), (f64, f64)); 2] = [
+    ((4.90, -4.97), (4.22, -4.22)),
+    ((5.55, -4.97), (6.45, -4.15)),
+];
+
+/// The top of the dome between them.
+///
+/// **Why this value.** As [`REACTOR_PLATES`].
+///
+/// **Used by.** As [`REACTOR_PLATES`]: which side a leg came down.
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_DOME_M: (f64, f64) = (5.22, -4.45);
+
+/// The gaps between the dome's foot and the plates', inner and outer, where gas goes down.
+///
+/// **Why this value.** As [`REACTOR_PLATES`].
+///
+/// **Used by.** As [`REACTOR_PLATES`].
+///
+/// **If you change it.** Gas is drawn through what is there instead.
+pub const REACTOR_GAPS_M: [(f64, f64); 2] = [(4.97, -5.04), (5.47, -5.04)];
+
+/// Just over those gaps, inner and outer: where gas gathers between the plates and the dome.
+///
+/// **Why this value.** As [`REACTOR_PLATES`].
+///
+/// **Used by.** As [`REACTOR_PLATES`].
+///
+/// **If you change it.** As [`REACTOR_GAPS_M`].
+pub const REACTOR_LIPS_M: [(f64, f64); 2] = [(4.98, -4.92), (5.48, -4.92)];
+
+/// The room under the outer plates where gas goes round the ring to a duct, `(R, Z)` at its middle.
+///
+/// **Why this value.** As [`REACTOR_PLATES`]: some `30 cm` high there, between the plates' backs and the vessel's wall.
+///
+/// **Used by.** As [`REACTOR_PLATES`].
+///
+/// **If you change it.** As [`REACTOR_GAPS_M`].
+pub const REACTOR_PLENUM_M: (f64, f64) = (5.95, -5.01);
+
+/// Where it leaves that room for the duct, `(R, Z)` in ITER's metres: a little over the duct's mouth.
+///
+/// **Why this value.** Chosen: it comes at the mouth from above, and so does not turn sharply down into it.
+///
+/// **Used by.** As [`REACTOR_PLATES`].
+///
+/// **If you change it.** As [`REACTOR_GAPS_M`].
+pub const REACTOR_THROAT_M: (f64, f64) = (6.2, -4.92);
+
+/// How far off a plate gas is before it goes on, in metres in ITER.
+///
+/// **Why this value.** Chosen: clear of the plate, and close to it.
+///
+/// **Used by.** As [`REACTOR_PLATES`].
+///
+/// **If you change it.** Less, and it is drawn grazing through the plate.
+pub const REACTOR_OFF_PLATE_M: f64 = 0.06;
+
+/// The way from the vessel's wall under the divertor into a pump, down the middle of its duct.
+///
+/// **Why this value.** Chosen: square through both the vessel's shells, then out between the coils at the divertor's level, where ITER has its pumps
+/// (*Design Requirements and Guidelines, Level 2*, 2001, §9.2.2,
+/// <https://www.fusion.qst.go.jp/ITER/FDR/DRG2/DRG2_09_Vacuumpump&fuel.pdf>, read 2026-12-26).
+///
+/// **Used by.** As [`REACTOR_PLATES`].
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_DUCT_M: [(f64, f64); 7] = [
+    (6.36, -4.99),
+    (6.52, -5.27),
+    (6.72, -5.49),
+    (7.0, -5.6),
+    (8.3, -5.6),
+    (12.3, -5.6),
+    (13.6, -5.6),
+];
+
+/// Where round the ring the pumps are, in degrees.
+///
+/// **Why this value.** Six, as [`REACTOR_PUMP_M3_S`]'s, each between two coils, and two beside the opening.
+///
+/// **Used by.** As [`REACTOR_PLATES`].
+///
+/// **If you change it.** Change the model too. Its angles run the other way: keep them in pairs.
+pub const REACTOR_PUMPS_DEG: [f64; 6] = [60.0, 100.0, 140.0, 220.0, 260.0, 300.0];
+
+/// Half the opening the machine is cut open by, in degrees about where the camera looks in from.
+///
+/// **Why this value.** Chosen: wide enough to look in, and no wider. `CUT_DEG` in `tools/blender/reactor.py`, halved.
+///
+/// **Used by.** [`Path::is_seen`](crate::projects::fluids::reactor_flow::Path::is_seen) and the coloured cut
+/// through the plasma.
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_HALF_CUT_DEG: f64 = 50.0;
+
+/// How far on round the ring a pump must be for what comes off a plate to go to it, in degrees.
+///
+/// **Why this value.** Chosen: room for a streak to bend out into the duct. A nearer pump is passed by.
+///
+/// **Used by.** As [`REACTOR_PLATES`].
+///
+/// **If you change it.** Less, and some turn sharply. Nothing is worked out from it but the picture.
+pub const REACTOR_PUMP_AHEAD_DEG: f64 = 20.0;
+
+/// Where the pellets' guide tube ends, `(R, Z)` in ITER's metres; the way they leave it (of length 1); and
+/// where round the ring, in degrees.
+///
+/// **Why this value.** On the inner side, as ITER's (the same document, §9.2.4). The height and the angle are
+/// chosen, and the place is beside the opening, to be seen.
+///
+/// **Used by.** [`pellet_track`](crate::projects::fluids::reactor_flow::pellet_track).
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_TUBE_MOUTH_M: (f64, f64) = (4.06, 1.0);
+
+/// The way pellets leave the tube. See [`REACTOR_TUBE_MOUTH_M`].
+///
+/// **Why this value.** Outwards and a little down, to the plasma's middle.
+///
+/// **Used by.** As [`REACTOR_TUBE_MOUTH_M`].
+///
+/// **If you change it.** Keep its length 1.
+pub const REACTOR_TUBE_HEADING: (f64, f64) = (0.96, -0.28);
+
+/// Where round the ring the tube is, in degrees. See [`REACTOR_TUBE_MOUTH_M`].
+///
+/// **Why this value.** Between the opening's face and the first of the wall's blocks.
+///
+/// **Used by.** As [`REACTOR_TUBE_MOUTH_M`].
+///
+/// **If you change it.** Change the model too, where it has the other sign.
+pub const REACTOR_TUBE_DEG: f64 = -52.0;
+
+/// How fast a pellet flies, in metres a second.
+///
+/// **Why this value.** US ITER's, as [`REACTOR_ITER_FUEL`]: faster, one breaks in the tube's bends.
+///
+/// **Used by.** As [`REACTOR_TUBE_MOUTH_M`].
+///
+/// **If you change it.** Faster gets further in.
+pub const REACTOR_PELLET_M_S: f64 = 300.0;
+
+/// The steps its boiling is worked out by, in metres in ITER.
+///
+/// **Why this value.** A hundred or so before it is gone.
+///
+/// **Used by.** As [`REACTOR_TUBE_MOUTH_M`].
+///
+/// **If you change it.** Finer costs more a pellet.
+pub const REACTOR_PELLET_STEP_M: f64 = 2.0e-3;
+
+/// How fast a pellet is drawn, in metres a second in ITER.
+///
+/// **Why this value.** Chosen: some two hundred times slower than it flies, or it would not be seen.
+///
+/// **Used by.** `render::reactor`.
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_PELLET_DRAWN_M_S: f64 = 1.5;
+
+/// How fast what leaves the plasma is drawn, in metres a second in ITER.
+///
+/// **Why this value.** Chosen: down to the plates in some seconds. The real ions take under a thousandth.
+///
+/// **Used by.** `render::reactor`.
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_STREAK_M_S: f64 = 12.0;
+
+/// How much slower gas is drawn than what is still plasma.
+///
+/// **Why this value.** Chosen, to be seen. Really it is some fifty times: gas at `0 °C` goes at about `1 km/s`, and plasma leaves at
+/// its speed of sound, tens of kilometres a second.
+///
+/// **Used by.** [`Path`](crate::projects::fluids::reactor_flow::Path).
+///
+/// **If you change it.** Only the look: more, and the streaks crowd in the ducts.
+pub const REACTOR_GAS_SLOWER: f64 = 4.0;
+
+/// ITER's water in its blanket: `°C` as it goes in, and its pressure in pascals.
+///
+/// **Why this value.** ITER's *Design Requirements and Guidelines, Level 2* (2001), table 14-1, deuterium and tritium, during a pulse.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** The wall behind it follows.
+pub const REACTOR_BLANKET_WATER: (f64, f64) = (100.0, 3.0e6);
+
+/// The same in its divertor.
+///
+/// **Why this value.** As [`REACTOR_BLANKET_WATER`].
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** The plates over it follow.
+pub const REACTOR_DIVERTOR_WATER: (f64, f64) = (100.0, 4.2e6);
+
+/// The same in its vessel.
+///
+/// **Why this value.** As [`REACTOR_BLANKET_WATER`].
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Only what the panel says.
+pub const REACTOR_VESSEL_WATER: (f64, f64) = (100.0, 1.1e6);
+
+/// The heat the blanket's and the divertor's water was designed to take, in watts.
+///
+/// **Why this value.** As [`REACTOR_BLANKET_WATER`]: `690` and `202 MW`.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** More, and the water comes out cooler.
+pub const REACTOR_WATER_LOADS_W: (f64, f64) = (690.0e6, 202.0e6);
+
+/// How much that heat warms the water on its way through.
+///
+/// **Why this value.** The same table's second note: "~ 50 °C".
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** The water, and what is over it, is hotter by half of it.
+pub const REACTOR_WATER_RISE_C: f64 = 50.0;
+
+/// The temperature of ITER's coils, in kelvin.
+///
+/// **Why this value.** ITER's *Design Requirements and Guidelines, Level 2* (2001), §2.1: cooled with helium "at about 4.5K".
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Only what the panel says.
+pub const REACTOR_ITER_COIL_K: f64 = 4.5;
+
+/// The most field in ITER's poloidal coils and in its solenoid, in tesla.
+///
+/// **Why this value.** ITER's *Design Requirements and Guidelines, Level 2* (2001), §2.1: "about 6 T"; and the middle of the `12` to `13.5 T` it gives the solenoid and the
+/// toroidal coils together.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** The pressure goes as its square.
+pub const REACTOR_ITER_COILS_T: (f64, f64) = (6.0, 12.75);
+
+/// The temperature of SPARC's coils, in kelvin.
+///
+/// **Why this value.** Its prototype's, which reached `20 T` at it in 2021 (<https://en.wikipedia.org/wiki/SPARC_(tokamak)>, read
+/// 2026-12-26). Taken for all three kinds.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Only what the panel says.
+pub const REACTOR_SPARC_COIL_K: f64 = 20.0;
+
+/// Where the toroidal coils' inner leg ends towards the plasma, in metres in ITER: where its field is most.
+///
+/// **Why this value.** The modelled coil's.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_COIL_FACE_M: f64 = 3.12;
+
+/// The share of what crosses the plasma's edge that is radiated before it gets to the plates.
+///
+/// **Why this value.** SPARC's baseline (A. Q. Kuang et al. (2020), J. Plasma Phys. 86, 865860505, from a summary of its text).
+/// Used for ITER too.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** More spares the plates.
+pub const REACTOR_LEGS_RADIATE: f64 = 0.5;
+
+/// How wide a strip of each plate the heat falls on in ITER, in metres.
+///
+/// **Why this value.** Chosen: at `500 MW` it brings the plates to some `10 MW/m²`, what they are designed for (ITER's *Design Requirements and Guidelines, Level 2* (2001), §6.2.1). So
+/// that figure is no prediction, but how it moves with the power is.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Narrower is hotter.
+pub const REACTOR_WETTED_M: f64 = 0.095;
+
+/// How wide a strip SPARC sweeps its heat over, in metres.
+///
+/// **Why this value.** Between its `0.3 m` on the inner plate and `0.4 m` on the outer: as [`REACTOR_LEGS_RADIATE`].
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Narrower is hotter.
+pub const REACTOR_SWEPT_M: f64 = 0.35;
+
+/// How hot SPARC's tiles are when a shot begins, in `°C`.
+///
+/// **Why this value.** Chosen, none having been found.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** They are as much hotter throughout.
+pub const REACTOR_TILES_START_C: f64 = 100.0;
+
+/// The heat past which the panel cautions for the divertor's plates, in watts a square metre.
+///
+/// **Why this value.** ITER's *Design Requirements and Guidelines, Level 2* (2001), §6.2.1: they are to bear it for under ten seconds.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Only the words come sooner or later.
+pub const REACTOR_TARGET_MOST_W_M2: f64 = 20.0e6;
+
+/// Where tungsten melts, in `°C`.
+///
+/// **Why this value.** <https://en.wikipedia.org/wiki/Tungsten>, infobox, read 2026-12-26.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Only when the panel says so.
+pub const REACTOR_TUNGSTEN_MELTS_C: f64 = 3422.0;
+
+/// The cut drawn in the panel: how far out it goes and how far up and down, in metres in ITER.
+///
+/// **Why this value.** The machine, but for its pumps' far ends.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** A larger one is drawn smaller.
+pub const REACTOR_CUT_M: (f64, f64) = (13.0, 8.8);
+
+/// How large a square of it is, in metres in ITER.
+///
+/// **Why this value.** Smaller than the vessel's shells are thick (`6 cm`).
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Each is coloured several times a second: the work goes as its inverse square.
+pub const REACTOR_CUT_CELL_M: f64 = 0.04;
+
+/// Where the model is cut, in degrees round it, and what of it is kept from there: `coils`, one material, or all if
+/// it is empty. Later ones cover earlier ones.
+///
+/// **Why this value.** A toroidal coil's middle; beside a pump's middle, off the gap between two cassettes; the pellets' tube; a
+/// gas pipe.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Miss one and it is not in the panel.
+pub const REACTOR_CUT_DEG: [(f64, &str); 4] = [
+    (150.0, "coils"),
+    (141.0, ""),
+    (52.0, "guide_tube"),
+    (55.0, "guide_tube"),
+];
+
+/// What of the model's tungsten is lower than this is the divertor, and higher the blanket, in metres in ITER.
+///
+/// **Why this value.** Between the two, as modelled.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_DIVERTOR_TOP_M: f64 = -3.9;
+
+/// How far out the solenoid and what holds it go, in metres in ITER.
+///
+/// **Why this value.** As modelled: the toroidal coils begin at `2.3`.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_SOLENOID_OUT_M: f64 = 2.2;
+
+/// A shell that goes further out than this is not a toroidal coil, in metres in ITER.
+///
+/// **Why this value.** They end at `11.2`, and the poloidal rings and the ports beyond.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_RINGS_FROM_M: f64 = 11.5;
+
+/// What the divertor's faces look on, `(R, Z)` in metres in ITER.
+///
+/// **Why this value.** Just over the X-point.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Other sides of it are taken for its face.
+pub const REACTOR_FACED_M: (f64, f64) = (5.25, -3.4);
+
+/// How deep a face is drawn, in the cut's squares.
+///
+/// **Why this value.** Chosen, to be seen: `12 cm`, where the armour is one.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_FACE_CELLS: usize = 3;
+
+/// How wide a leg's heat is drawn on its plate, in metres in ITER.
+///
+/// **Why this value.** Chosen, to be seen.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_STRIKE_DRAWN_M: f64 = 0.18;
+
+/// How long its streaks are, in metres in ITER; and a pellet's.
+///
+/// **Why this value.** Chosen, to be seen.
+///
+/// **Used by.** `render::reactor`.
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_STREAK_LONG_M: (f64, f64) = (0.9, 0.12);
+
+/// Segments in a streak.
+///
+/// **Why this value.** Enough to bend round the ring.
+///
+/// **Used by.** [`reactor_flow`](crate::projects::fluids::reactor_flow).
+///
+/// **If you change it.** Each is written every frame.
+pub const REACTOR_STREAK_PIECES: usize = 6;
+
+/// Ways out of the plasma worked out for streaks to follow.
+///
+/// **Why this value.** Too many to see they are ways.
+///
+/// **Used by.** [`exhaust_paths`](crate::projects::fluids::reactor_flow::exhaust_paths).
+///
+/// **If you change it.** The time to work out a field goes with it.
+pub const REACTOR_EXHAUST_WAYS: usize = 32;
+
+/// How far past the plasma's edge they start: normalised flux, nearest and furthest.
+///
+/// **Why this value.** Chosen: within a few centimetres in ITER. The real layer is thinner.
+///
+/// **Used by.** As [`REACTOR_EXHAUST_WAYS`].
+///
+/// **If you change it.** Nearer `1` they wind on and on by the X-point; further out, they miss the plates.
+pub const REACTOR_OPEN_LEVELS: (f64, f64) = (1.004, 1.03);
+
+/// The step an open field line is followed by, over the machine's radius.
+///
+/// **Why this value.** `6 cm` in ITER.
+///
+/// **Used by.** As [`REACTOR_EXHAUST_WAYS`].
+///
+/// **If you change it.** Coarser overshoots the plates by as much.
+pub const REACTOR_OPEN_LINE_STEP: f64 = 0.01;
+
+/// The most of them.
+///
+/// **Why this value.** Twice what the longest takes.
+///
+/// **Used by.** As [`REACTOR_EXHAUST_WAYS`].
+///
+/// **If you change it.** Fewer lose the lines nearest the edge.
+pub const REACTOR_OPEN_LINE_MOST: usize = 5000;
+
+/// One point of an open field line in this many is kept.
+///
+/// **Why this value.** One every quarter of a metre in ITER.
+///
+/// **Used by.** As [`REACTOR_EXHAUST_WAYS`].
+///
+/// **If you change it.** Fewer show corners.
+pub const REACTOR_OPEN_LINE_KEEP: usize = 4;
+
+/// Points on the gas's way under the divertor round to a pump.
+///
+/// **Why this value.** Smooth over a third of the ring, the most there is between two pumps.
+///
+/// **Used by.** As [`REACTOR_EXHAUST_WAYS`].
+///
+/// **If you change it.** Fewer show corners.
+pub const REACTOR_TURN_POINTS: usize = 48;
+
+/// How many times the corners of that way are rounded, each point taking half its place from its neighbours.
+///
+/// **Why this value.** Chosen: no bend past `60°`, and still through the gaps beside the dome.
+///
+/// **Used by.** As [`REACTOR_EXHAUST_WAYS`].
+///
+/// **If you change it.** More, and it cuts across the plates' feet.
+pub const REACTOR_TURN_ROUNDED: usize = 2;
+
+/// Where the gas valves at the top open, `(R, Z)` in ITER's metres.
+///
+/// **Why this value.** Chosen, over the plasma: ITER lets gas in at the top, and under the divertor as well
+/// (the document of [`REACTOR_DUCT_M`], §9.2.4). Only the first is drawn.
+///
+/// **Used by.** [`gas_paths`](crate::projects::fluids::reactor_flow::gas_paths).
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_GAS_MOUTH_M: (f64, f64) = (5.35, 4.3);
+
+/// Where round the ring they are, in degrees.
+///
+/// **Why this value.** Four, evenly but for the two beside the opening.
+///
+/// **Used by.** As [`REACTOR_GAS_MOUTH_M`].
+///
+/// **If you change it.** As [`REACTOR_PUMPS_DEG`].
+pub const REACTOR_GAS_VALVES_DEG: [f64; 4] = [55.0, 135.0, 225.0, 305.0];
+
+/// How far over the plasma's top the gas is stopped, over its half-width.
+///
+/// **Why this value.** Chosen: within the layer what leaves the plasma is in.
+///
+/// **Used by.** As [`REACTOR_GAS_MOUTH_M`].
+///
+/// **If you change it.** Further out, no field line there leads to a plate.
+pub const REACTOR_GAS_STOPS: f64 = 0.04;
+
+/// The share of the density asked for under which the panel says the plasma has gone.
+///
+/// **Why this value.** Chosen: little is left to see.
+///
+/// **Used by.** [`cautions`](crate::projects::fluids::reactor::cautions).
+///
+/// **If you change it.** Only the words come sooner or later.
+pub const REACTOR_GONE: f64 = 0.02;
+
+/// The most moments the plasma's mass is remembered at.
+///
+/// **Why this value.** More than the panel's chart is wide, halved.
+///
+/// **Used by.** [`MassHistory`](crate::projects::fluids::reactor::MassHistory).
+///
+/// **If you change it.** Even, so dropping every other halves it.
+pub const REACTOR_HISTORY_POINTS: usize = 400;
+
+/// How far apart they are at first, in seconds of the discharge.
+///
+/// **Why this value.** The first minute and a half before any is dropped, filling included.
+///
+/// **Used by.** [`MassHistory`](crate::projects::fluids::reactor::MassHistory).
+///
+/// **If you change it.** Longer steps show in the filling.
+pub const REACTOR_HISTORY_EVERY_S: f64 = 0.25;
+
+/// The average temperature a discharge starts at, in keV.
+///
+/// **Why this value.** Cold enough to watch it catch: that takes some six seconds in ITER, and its helium
+/// most of a minute to gather.
+///
+/// **Used by.** [`ReactorSettings::default`](crate::projects::fluids::reactor::ReactorSettings).
+///
+/// **If you change it.** At `9` it starts burning.
+pub const REACTOR_START_KEV: f64 = 2.0;
+
+/// The coldest the plasma is let become, in keV.
+///
+/// **Why this value.** With the heating off a real plasma is still warmed by its own current, which is
+/// left out for ITER. This stands in for it, low enough that nothing fuses.
+///
+/// **Used by.** [`Burn::advance`](crate::projects::fluids::reactor::Burn::advance).
+///
+/// **If you change it.** Below about `0.01` the ions drawn barely move.
+pub const REACTOR_COLDEST_KEV: f64 = 0.1;
+
+/// The longest step the discharge's temperature is moved by, in seconds.
+///
+/// **Why this value.** A thirtieth of the time SPARC's heat is held, the shortest of the two.
+///
+/// **Used by.** [`Burn::advance`](crate::projects::fluids::reactor::Burn::advance).
+///
+/// **If you change it.** Shorter costs more each frame.
+pub const REACTOR_DISCHARGE_STEP_S: f64 = 0.02;
+
+/// The fusion power at which every reaction asked for is drawn, in watts.
+///
+/// **Why this value.** Twice ITER's aim, so its burn draws half of them and there is room above.
+///
+/// **Used by.** `render::reactor`, which draws a share of
+/// [`ReactorSettings::reactions`](crate::projects::fluids::reactor::ReactorSettings::reactions).
+///
+/// **If you change it.** Lower draws more at the same power.
+pub const REACTOR_FULL_POWER_W: f64 = 1.0e9;
+
+/// How long a helium nucleus or a neutron is followed, in seconds.
+///
+/// **Why this value.** Three or so turns round ITER. A real one takes most of a second to give its energy
+/// to the plasma, a hundred thousand times longer: too long to watch.
+///
+/// **Used by.** `render::reactor`.
+///
+/// **If you change it.** Longer, and new ones come more seldom for as many drawn.
+pub const REACTOR_PRODUCT_LIFE_S: f64 = 1.0e-5;
+
+/// Fuel ions followed.
+///
+/// **Why this value.** Enough to fill the ring evenly. At the speed measured on an RTX 4070 SUPER (`compute`'s
+/// README), `64` steps of them take about `1.5 ms`.
+///
+/// **Used by.** [`ReactorSettings::default`](crate::projects::fluids::reactor::ReactorSettings).
+///
+/// **If you change it.** Each is drawn fainter the more there are.
+pub const REACTOR_FUEL_IONS: u32 = 60_000;
+
+/// Reactions followed at once at [`REACTOR_FULL_POWER_W`].
+///
+/// **Why this value.** At ITER's burn some `250` helium nuclei, few enough to follow one by eye.
+///
+/// **Used by.** As [`REACTOR_FUEL_IONS`].
+///
+/// **If you change it.** More hide each other.
+pub const REACTOR_REACTIONS: u32 = 500;
+
+/// The ions' steps a frame.
+///
+/// **Why this value.** `50 ns` a frame in ITER: a helium nucleus goes round in a second or two.
+///
+/// **Used by.** As [`REACTOR_FUEL_IONS`].
+///
+/// **If you change it.** The ions' slow motion goes with it.
+pub const REACTOR_STEPS_PER_FRAME: u32 = 64;
+
+/// How far the field is worked out beyond the plasma, over its half-width.
+///
+/// **Why this value.** Half a metre in ITER, inside its blanket: where its neutrons should stop.
+///
+/// **Used by.** [`hold`](crate::projects::fluids::reactor::hold).
+///
+/// **If you change it.** Neutrons are drawn as far.
+pub const REACTOR_MARGIN: f64 = 0.25;
+
+/// Places the ions may be born at.
+///
+/// **Why this value.** Too many to see one twice.
+///
+/// **Used by.** [`hold`](crate::projects::fluids::reactor::hold).
+///
+/// **If you change it.** Little.
+pub const REACTOR_BIRTHS: usize = 8192;
+
+/// The surfaces field lines are drawn on (the share of the flux inside), and how many on each.
+///
+/// **Why this value.** One near the edge and one deep in, for the difference in their twist.
+///
+/// **Used by.** [`hold`](crate::projects::fluids::reactor::hold).
+///
+/// **If you change it.** More lines hide what is inside.
+pub const REACTOR_FIELD_LINES: [(f64, usize); 2] = [(0.25, 4), (0.97, 12)];
+
+/// Points along a field line.
+///
+/// **Why this value.** One every `13 cm` in ITER: smooth.
+///
+/// **Used by.** As [`REACTOR_FIELD_LINES`].
+///
+/// **If you change it.** Fewer show corners.
+pub const REACTOR_LINE_POINTS: usize = 400;
+
+/// Surfaces of the plasma worked out for drawing, from the axis to the edge.
+///
+/// **Why this value.** The coloured cut is smooth with them.
+///
+/// **Used by.** [`hold`](crate::projects::fluids::reactor::hold).
+///
+/// **If you change it.** `REACTOR_GLOW` in `render::constants` counts them.
+pub const REACTOR_SURFACES: usize = 24;
+
+/// Points round each.
+///
+/// **Why this value.** One every `15 cm` round ITER's edge.
+///
+/// **Used by.** As [`REACTOR_SURFACES`].
+///
+/// **If you change it.** Fewer show corners.
+pub const REACTOR_SURFACE_POINTS: usize = 128;
+
+/// How far a field line is followed, in times round the ring at its middle.
+///
+/// **Why this value.** Some way past once, for its climb round the cross-section to show.
+///
+/// **Used by.** As [`REACTOR_FIELD_LINES`].
+///
+/// **If you change it.** Longer lines fill the surface.
+pub const REACTOR_LINE_TURNS: f64 = 1.35;
+
+/// The normalised beta past which the panel cautions.
+///
+/// **Why this value.** Troyon's limit, about `3`: see
+/// [`Tokamak::normalised_beta`](crate::physics_utils::plasma::machine::Tokamak::normalised_beta).
+///
+/// **Used by.** [`cautions`](crate::projects::fluids::reactor::cautions).
+///
+/// **If you change it.** Only the caution moves: nothing breaks up here.
+pub const REACTOR_BETA_CAUTION: f64 = 3.0;
+
+/// The edge's safety factor under which it cautions.
+///
+/// **Why this value.** The rule that a plasma's edge must wind at least twice round the ring for once
+/// round the cross-section. No source was read for it; it is common to every account of tokamaks.
+///
+/// **Used by.** [`cautions`](crate::projects::fluids::reactor::cautions).
+///
+/// **If you change it.** As [`REACTOR_BETA_CAUTION`].
+pub const REACTOR_Q_CAUTION: f64 = 2.0;
+
+/// The free-fly camera's speed round the reactor, in metres per second.
+///
+/// **Why this value.** Across the machine in about three seconds.
+///
+/// **Used by.** [`ReactorSettings::default`](crate::projects::fluids::reactor::ReactorSettings).
+///
+/// **If you change it.** The shift key still multiplies it.
+pub const REACTOR_CAMERA_SPEED_M_S: f32 = 6.0;

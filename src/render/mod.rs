@@ -25,6 +25,7 @@ pub mod light_streams;
 pub mod mission;
 pub mod placement;
 pub mod plugin;
+pub mod reactor;
 pub mod showing;
 pub mod sky;
 pub mod stream;
