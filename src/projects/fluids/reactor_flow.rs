@@ -286,11 +286,11 @@ pub fn legs_m(equilibrium: &Equilibrium) -> [Vec<(f64, f64)>; 2] {
 }
 
 /// The way of a pellet of `atoms` out of its guide tube into the plasma `held` holds: its places, and the share
-/// of it left at each.
+/// of it left at each. It is the electrons' heat that boils it.
 pub fn pellet_track(
     held: &HeldPlasma,
     discharge: &Discharge,
-    kev: f64,
+    electrons_kev: f64,
     atoms: f64,
 ) -> (Path, Vec<f64>) {
     let equilibrium = &held.equilibrium;
@@ -302,7 +302,7 @@ pub fn pellet_track(
             .then(|| held.inside_at(equilibrium.normalised_flux(r, z)))?;
         Some((
             discharge.electron_density_at_m3(inside),
-            discharge.temperature_at_kev(kev, inside),
+            discharge.temperature_at_kev(electrons_kev, inside),
         ))
     };
     let points = pellet::track(
@@ -354,20 +354,20 @@ impl Flight {
     /// It as segments, bright at its head.
     pub fn segments(&self, tail_m: f64) -> Vec<f32> {
         let bright = self.share_left().sqrt();
-        tail(&self.path, self.gone_m, tail_m, bright)
+        tail(&self.path, self.gone_m, tail_m, bright, true)
     }
 }
 
 /// A streak ending at `gone_m` along `path`, `long_m` long, as [`REACTOR_STREAK_PIECES`] segments fading
-/// towards its tail.
-fn tail(path: &Path, gone_m: f64, long_m: f64, bright: f64) -> Vec<f32> {
+/// towards its tail. `open`: the machine is cut open, and what [`Path::is_seen`] says is not seen is dark.
+fn tail(path: &Path, gone_m: f64, long_m: f64, bright: f64, open: bool) -> Vec<f32> {
     let pieces = REACTOR_STREAK_PIECES;
     let along = |k: f64| (gone_m - long_m * (1.0 - k / pieces as f64)).max(0.0);
     let at = |k: usize| path.at(along(k as f64));
     (0..pieces)
         .flat_map(|k| {
             let ([a, b, c], [x, y, z]) = (at(k), at(k + 1));
-            let seen = f64::from(u8::from(path.is_seen(along(k as f64 + 0.5))));
+            let seen = f64::from(u8::from(!open || path.is_seen(along(k as f64 + 0.5))));
             let shine = seen * bright * (k + 1) as f64 / pieces as f64;
             [a, b, c, shine, x, y, z, 1.0].map(|v| v as f32)
         })
@@ -376,15 +376,15 @@ fn tail(path: &Path, gone_m: f64, long_m: f64, bright: f64) -> Vec<f32> {
 
 /// `count` streaks spread along `paths` at `clock_s`, out of `room`, whose segments are all written: those of
 /// streaks there are not are dark. Which path streak `k` is on, and how far along at the start, is always the
-/// same, and differs between `kind`s.
+/// same, and differs between `kind`s. `open` as for [`tail`].
 pub fn streaks(
     paths: &[Path],
     count: usize,
     room: usize,
     kind: usize,
     clock_s: f64,
-    speed_m_s: f64,
-    long_m: f64,
+    (speed_m_s, long_m): (f64, f64),
+    open: bool,
 ) -> Vec<f32> {
     let mut segments = Vec::with_capacity(room * REACTOR_STREAK_PIECES * SEGMENT_FLOATS);
     if !paths.is_empty() {
@@ -398,7 +398,7 @@ pub fn streaks(
             let gone = (start + clock_s * speed_m_s / length).fract() * length;
             // In and out softly.
             let bright = (gone.min(length - gone) / long_m).min(1.0);
-            segments.extend(tail(path, gone, long_m, bright));
+            segments.extend(tail(path, gone, long_m, bright, open));
         }
     }
     segments.resize(room * REACTOR_STREAK_PIECES * SEGMENT_FLOATS, 0.0);

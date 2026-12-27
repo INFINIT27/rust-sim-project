@@ -8,16 +8,21 @@ use bevy_egui::{egui, EguiContexts, EguiPlugin};
 use crate::bindings::{keymap_or_default, KeyMap};
 use crate::input::panel::PanelFocus;
 use crate::physics_utils::plasma::constants::{BOLTZMANN_J_K, JOULES_PER_KEV};
+use crate::physics_utils::plasma::disruption::Disruption;
 use crate::physics_utils::plasma::particles::{Contents, Lifecycle};
-use crate::physics_utils::plasma::power::Discharge;
+use crate::physics_utils::plasma::power::{Discharge, Mode};
+use crate::projects::fluids::constants::REACTOR_DISRUPTION_SLOWED;
+use crate::projects::fluids::pulse::{Pulse, Stage};
 use crate::projects::fluids::reactor::{
-    cautions, choked, normalised_beta, Burn, HeldPlasma, MassHistory, ReactorSettings,
+    choked, normalised_beta, starved, Burn, HeldPlasma, History, Moment, ReactorSettings,
 };
 use crate::render::reactor::{ReactorProblem, ReactorView};
 use crate::ui::constants::{
-    MENU_SECTION_GAP_PX, REACTOR_CHART_PX, REACTOR_KEY_SRGB, REACTOR_PANEL_HIGH,
+    MENU_SECTION_GAP_PX, REACTOR_CHART_PX, REACTOR_GAIN_TOP, REACTOR_KEY_SRGB, REACTOR_LINE_SRGB,
+    REACTOR_PANEL_HIGH,
 };
 use crate::ui::menu::SettingsRow;
+use crate::ui::reactor_banner::reactor_banner_system;
 use crate::ui::reactor_cutaway::reactor_cutaway_system;
 use crate::ui::settings::{draw_controls, reactor_groups, Applies};
 use crate::ui::stream_hud::key_hint;
@@ -51,12 +56,11 @@ pub fn mass_text(kg: f64) -> String {
 }
 
 /// The gain, and what it means.
-pub fn gain_text(discharge: &Discharge, burn: &Burn, heating_w: f64) -> String {
-    let fusion = burn.flow.fusion_w;
-    if heating_w + discharge.ohmic_w <= 0.0 {
+pub fn gain_text(burn: &Burn, heating_w: f64) -> String {
+    if heating_w <= 0.0 {
         return "no heating: it burns alone, or goes out".into();
     }
-    let gain = discharge.gain(fusion, heating_w);
+    let gain = burn.flow.gain(heating_w);
     let meaning = if gain < 1.0 {
         "less than it takes"
     } else if burn.flow.charged_w < heating_w {
@@ -67,7 +71,108 @@ pub fn gain_text(discharge: &Discharge, burn: &Burn, heating_w: f64) -> String {
     format!("{gain:.1}: {meaning}")
 }
 
-/// What the plasma is doing, a row a figure.
+/// How fast the ring turns.
+fn turning_text(burn: &Burn) -> String {
+    let turning = burn.turning_rad_s();
+    let speed = turning * burn.discharge.machine.major_radius_m;
+    format!(
+        "{:.1} thousand rad/s, {:.0} km/s round the ring",
+        turning * 1.0e-3,
+        speed * 1.0e-3
+    )
+}
+
+/// What has become of a plasma that disrupted, or was let go.
+pub fn disruption_text(disruption: &Disruption) -> String {
+    let Some(limit) = disruption.limit else {
+        return format!(
+            "The pulse is over: with its current brought down, what was left was let go, and its {:.1} MJ of heat went to the \
+             walls.",
+            disruption.heat_j() * 1.0e-6
+        );
+    };
+    let lost = format!(
+        "Disrupted: {}. Its {:.0} MJ of heat struck the walls in {:.2} ms, at {:.0} GW",
+        limit.told(),
+        disruption.heat_j() * 1.0e-6,
+        disruption.thermal_s * 1.0e3,
+        disruption.heat_w() * 1.0e-9
+    );
+    let current_ms = disruption.current_s * 1.0e3;
+    if disruption.is_over() {
+        format!("{lost}, and its current died in {current_ms:.0} ms.")
+    } else {
+        format!(
+            "{lost}; {:.0} % of its current is left, of {current_ms:.0} ms. Its clock runs {REACTOR_DISRUPTION_SLOWED:.0} \
+             times slower meanwhile.",
+            100.0 * disruption.current_left()
+        )
+    }
+}
+
+/// Which way heat goes between electrons and ions, and how much.
+fn passing_text(exchanged_w: f64) -> String {
+    let way = if exchanged_w < 0.0 { "from" } else { "to" };
+    format!("passing {} {way} the ions", power_text(exchanged_w.abs()))
+}
+
+/// Where `pulse` is, what is left to drive it, and what its current takes, a row a figure: `asked` are the settings asked for.
+pub fn pulse_rows(pulse: &Pulse, asked: &ReactorSettings, burn: &Burn) -> Vec<SettingsRow> {
+    let row = |label: &'static str, value: String| SettingsRow { label, value };
+    let state = match pulse.stage {
+        Stage::Rising => format!(
+            "{:.1} of {:.1} MA; its clock runs {:.1} times quicker meanwhile",
+            pulse.current_ma,
+            asked.current_ma,
+            pulse.quickened(asked)
+        ),
+        Stage::Burning if pulse.lit => format!("for {:.0} s so far", pulse.burned_s),
+        Stage::Burning if pulse.entered => {
+            "in H-mode, its fuel going in; all the heating stays on till it has".into()
+        }
+        Stage::Burning => "all the heating there is, to get it into H-mode".into(),
+        Stage::Falling => format!(
+            "{:.1} MA left; its clock runs {:.1} times quicker meanwhile",
+            pulse.current_ma,
+            pulse.quickened(asked)
+        ),
+        Stage::Over => "another can be started".into(),
+    };
+    let (all_wb, _) = asked.machine.flux_wb();
+    let left_wb = pulse.left_wb(asked);
+    let lasts = if pulse.stage == Stage::Burning {
+        format!(", some {:.0} s more", pulse.lasts_s(asked, burn))
+    } else {
+        String::new()
+    };
+    vec![
+        row("Pulse", format!("{}: {state}", pulse.stage.label())),
+        row(
+            "Coils' flux",
+            format!("{left_wb:.0} of {all_wb:.0} Wb left{lasts}"),
+        ),
+    ]
+}
+
+/// What the plasma's mode is, and what it takes.
+fn mode_text(discharge: &Discharge, burn: &Burn, heating_w: f64) -> String {
+    let crossing = burn.flow.crossing_w(heating_w).max(0.0);
+    let takes = discharge.threshold_w();
+    match discharge.mode {
+        Mode::High => format!(
+            "H-mode: {} crosses its edge, {} got it in",
+            power_text(crossing),
+            power_text(takes)
+        ),
+        Mode::Low => format!(
+            "L-mode: {} crosses its edge, of {} for H-mode",
+            power_text(crossing),
+            power_text(takes)
+        ),
+    }
+}
+
+/// What the plasma is doing, a row a figure; of one that has disrupted, only what is left of it.
 pub fn plasma_rows(
     settings: &ReactorSettings,
     discharge: &Discharge,
@@ -78,7 +183,8 @@ pub fn plasma_rows(
     let flow = &burn.flow;
     let heating = settings.heating_mw * 1.0e6;
     let middle = discharge.temperature_at_kev(burn.kev, 0.0);
-    let balance = flow.charged_w + heating + discharge.ohmic_w - flow.radiated_w - flow.leaked_w;
+    let electrons = discharge.temperature_at_kev(burn.heat.electrons_kev, 0.0);
+    let balance = flow.crossing_w(heating) - flow.leaked_w;
     let trend = if balance.abs() < 0.01 * (flow.radiated_w + flow.leaked_w) {
         "steady"
     } else if balance > 0.0 {
@@ -86,22 +192,44 @@ pub fn plasma_rows(
     } else {
         "cooling"
     };
-    vec![
-        row(
-            "Machine",
-            format!(
-                "{}: {:.1} T, {:.1} MA, {:.0} m³",
-                settings.machine.label(),
-                settings.field_t,
-                settings.current_ma,
-                discharge.volume_m3
-            ),
+    let machine = row(
+        "Machine",
+        format!(
+            "{}: {:.1} T, {:.1} MA, {:.0} m³",
+            settings.machine.label(),
+            settings.field_t,
+            settings.current_ma,
+            discharge.volume_m3
         ),
+    );
+    if let Some(disruption) = &burn.disruption {
+        // The rest is of a plasma that is held.
+        let plasma = if disruption.is_over() {
+            "none".into()
+        } else {
+            format!(
+                "{:.1} million °C in the middle, {:.0} % of its ions left",
+                million_degrees(middle),
+                100.0 * disruption.current_left()
+            )
+        };
+        return vec![machine, row("Plasma", plasma)];
+    }
+    vec![
+        machine,
         row(
             "Temperature",
             format!(
                 "{:.0} million °C in the middle ({middle:.1} keV), {trend}",
                 million_degrees(middle)
+            ),
+        ),
+        row(
+            "Its electrons",
+            format!(
+                "{:.0} million °C ({electrons:.1} keV), {}",
+                million_degrees(electrons),
+                passing_text(flow.exchanged_w)
             ),
         ),
         row(
@@ -114,13 +242,22 @@ pub fn plasma_rows(
             ),
         ),
         row("Fusion power", power_text(flow.fusion_w)),
-        row("Gain Q", gain_text(discharge, burn, heating)),
+        row("Gain Q", gain_text(burn, heating)),
         row(
             "Heating",
             format!(
-                "{} from outside, {} from its helium",
+                "{} from outside, {} from its helium, {} from its current",
                 power_text(heating),
-                power_text(flow.charged_w)
+                power_text(flow.from_helium_w()),
+                power_text(flow.driving.ohmic_w)
+            ),
+        ),
+        row(
+            "Fast helium",
+            format!(
+                "{:.1} MJ still to give up; {:.0} % goes to the electrons",
+                burn.heat.fast_j * 1.0e-6,
+                100.0 * flow.fast_to_electrons_w / flow.from_helium_w().max(f64::MIN_POSITIVE)
             ),
         ),
         row(
@@ -132,12 +269,22 @@ pub fn plasma_rows(
             ),
         ),
         row("Holds its heat", format!("{:.1} s", flow.confinement_s)),
+        row("Mode", mode_text(discharge, burn, heating)),
+        row(
+            "Current",
+            format!(
+                "takes {:.2} V round the ring; {:.0} % of it the plasma drives itself",
+                flow.driving.loop_v,
+                100.0 * flow.driving.bootstrap
+            ),
+        ),
+        row("Turns", turning_text(burn)),
         row(
             "Limits",
             format!(
                 "normalised beta {:.1}, edge safety factor {:.1}",
-                normalised_beta(settings, discharge, burn.kev),
-                held.q95
+                normalised_beta(settings, discharge, burn.heat),
+                held.q95_in(discharge)
             ),
         ),
     ]
@@ -239,51 +386,159 @@ pub fn flow_rows(life: &Lifecycle, burn: &Burn, depth_m: Option<f64>) -> Vec<Set
     ]
 }
 
-/// `history` as lines in a unit square, time to the right and mass up: deuterium, tritium, helium. And
-/// the mass at the top, in kilograms.
-pub fn chart_lines(history: &MassHistory) -> ([Vec<[f32; 2]>; 3], f64) {
+/// One line of a chart: its name, its colour, and its height at a moment.
+type Line<'a> = (&'a str, [u8; 3], &'a dyn Fn(&Moment) -> f64);
+
+/// `history` as lines in a unit square, time to the right and each of `heights` up from nothing, all by one scale. And the
+/// height at the top: the highest there is, or `most` if that is less, which what is above is held to.
+pub fn chart_lines(
+    history: &History,
+    heights: &[&dyn Fn(&Moment) -> f64],
+    most: f64,
+) -> (Vec<Vec<[f32; 2]>>, f64) {
     let points = history.points();
-    let most = points
+    let top = points
         .iter()
-        .flat_map(|p| p.1)
-        .fold(f64::MIN_POSITIVE, f64::max);
-    let (first, last) = match (points.first(), points.last()) {
-        (Some(first), Some(last)) => (first.0, last.0),
-        _ => (0.0, 0.0),
-    };
+        .flat_map(|p| heights.iter().map(move |height| height(p)))
+        .fold(f64::MIN_POSITIVE, f64::max)
+        .min(most);
+    let first = points.first().map_or(0.0, |p| p.time_s);
+    let last = points.last().map_or(0.0, |p| p.time_s);
     let span = (last - first).max(f64::MIN_POSITIVE);
-    let line = |k: usize| {
-        points
-            .iter()
-            .map(|(time, kg)| [((time - first) / span) as f32, (kg[k] / most) as f32])
-            .collect()
-    };
-    ([line(0), line(1), line(2)], most)
+    let lines = heights
+        .iter()
+        .map(|height| {
+            points
+                .iter()
+                .map(|p| {
+                    let up = (height(p) / top).clamp(0.0, 1.0);
+                    [((p.time_s - first) / span) as f32, up as f32]
+                })
+                .collect()
+        })
+        .collect();
+    (lines, top)
 }
 
-/// The mass in the plasma since it started.
-fn mass_chart(ui: &mut egui::Ui, history: &MassHistory) {
-    let (lines, most) = chart_lines(history);
+/// The moment of `history` nearest to `along` of its time, from `0` to `1`.
+pub fn moment_at(history: &History, along: f64) -> Option<&Moment> {
+    let points = history.points();
+    let (first, last) = (points.first()?.time_s, points.last()?.time_s);
+    let time_s = first + along.clamp(0.0, 1.0) * (last - first);
+    let k = points.partition_point(|p| p.time_s < time_s);
+    let before = &points[k.saturating_sub(1)];
+    let after = &points[k.min(points.len() - 1)];
+    Some(if time_s - before.time_s < after.time_s - time_s {
+        before
+    } else {
+        after
+    })
+}
+
+/// A chart of `lines` since the start, under its `title` and their names, no higher than `most`. `text` writes a height: the top's,
+/// and under the pointer each line's.
+fn chart(
+    ui: &mut egui::Ui,
+    history: &History,
+    title: &str,
+    lines: &[Line],
+    most: f64,
+    text: &dyn Fn(f64) -> String,
+) {
+    let heights: Vec<_> = lines.iter().map(|line| line.2).collect();
+    let (drawn, top) = chart_lines(history, &heights, most);
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(title).small());
+        // One line is what the title says.
+        if lines.len() > 1 {
+            for (name, [r, g, b], _) in lines {
+                let (dot, painter) =
+                    ui.allocate_painter(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                painter.circle_filled(dot.rect.center(), 4.0, egui::Color32::from_rgb(*r, *g, *b));
+                ui.label(egui::RichText::new(*name).small());
+            }
+        }
+        // Beside the title, as in the chart a line would run through it.
+        let said = format!("{} at the top", text(top));
+        ui.label(egui::RichText::new(said).small().weak());
+    });
     let [wide, high] = REACTOR_CHART_PX;
     let (response, painter) = ui.allocate_painter(egui::vec2(wide, high), egui::Sense::hover());
     let area = response.rect.shrink(3.0);
     painter.rect_filled(response.rect, 3.0, egui::Color32::from_black_alpha(90));
-    for (line, [r, g, b]) in lines.iter().zip(REACTOR_KEY_SRGB) {
-        let at = |p: &[f32; 2]| {
-            egui::pos2(
-                area.left() + p[0] * area.width(),
-                area.bottom() - p[1] * area.height(),
-            )
-        };
+    let at = |p: &[f32; 2]| {
+        egui::pos2(
+            area.left() + p[0] * area.width(),
+            area.bottom() - p[1] * area.height(),
+        )
+    };
+    for (line, (_, [r, g, b], _)) in drawn.iter().zip(lines) {
         painter.add(egui::Shape::line(
             line.iter().map(at).collect(),
-            egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(r, g, b)),
+            egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(*r, *g, *b)),
         ));
     }
     let faint = ui.visuals().weak_text_color();
-    let font = egui::TextStyle::Small.resolve(ui.style());
-    let top = format!("{} at the top", mass_text(most));
-    painter.text(area.left_top(), egui::Align2::LEFT_TOP, top, font, faint);
+    let Some(pointer) = response.hover_pos() else {
+        return;
+    };
+    let along = f64::from((pointer.x - area.left()) / area.width());
+    let Some(moment) = moment_at(history, along) else {
+        return;
+    };
+    painter.vline(pointer.x, area.y_range(), egui::Stroke::new(1.0_f32, faint));
+    response.on_hover_ui_at_pointer(|ui| {
+        ui.label(format!("{:.1} s", moment.time_s));
+        for (name, _, height) in lines {
+            ui.label(format!("{name}: {}", text(height(moment))));
+        }
+    });
+}
+
+/// The mass in the plasma since it started.
+fn mass_chart(ui: &mut egui::Ui, history: &History) {
+    let [deuterium, tritium, helium, ..] = REACTOR_KEY_SRGB;
+    let lines: [Line; 3] = [
+        ("Deuterium", deuterium, &|m| m.masses_kg[0]),
+        ("Tritium", tritium, &|m| m.masses_kg[1]),
+        ("Helium", helium, &|m| m.masses_kg[2]),
+    ];
+    chart(ui, history, "Mass", &lines, f64::INFINITY, &mass_text);
+}
+
+/// Its power, its temperature, its gain and its current since it started, each by its own scale.
+fn run_charts(ui: &mut egui::Ui, history: &History, middle: f64) {
+    let [fusion, put_in, ions, plain] = REACTOR_LINE_SRGB;
+    let power: [Line; 2] = [
+        ("from fusion", fusion, &|m| m.fusion_w),
+        ("put in", put_in, &|m| m.put_in_w),
+    ];
+    chart(ui, history, "Power", &power, f64::INFINITY, &power_text);
+    let warmth: [Line; 2] = [
+        ("ions", ions, &|m| middle * m.ions_kev),
+        ("electrons", plain, &|m| middle * m.electrons_kev),
+    ];
+    chart(
+        ui,
+        history,
+        "Temperature in the middle",
+        &warmth,
+        f64::INFINITY,
+        &|kev| format!("{:.0} million °C", million_degrees(kev)),
+    );
+    let gain: [Line; 1] = [("Q", plain, &Moment::gain)];
+    chart(ui, history, "Gain Q", &gain, REACTOR_GAIN_TOP, &|q| {
+        format!("{q:.1}")
+    });
+    let current: [Line; 1] = [("Current", plain, &|m| m.current_a)];
+    chart(
+        ui,
+        history,
+        "Current in the plasma",
+        &current,
+        f64::INFINITY,
+        &|amperes| format!("{:.1} MA", amperes * 1.0e-6),
+    );
 }
 
 /// The two clocks, and what the ions drawn stand for.
@@ -336,6 +591,7 @@ impl Plugin for ReactorHudPlugin {
                 reactor_focus_system,
                 reactor_hud_system,
                 reactor_cutaway_system,
+                reactor_banner_system,
             )
                 .chain(),
         );
@@ -361,7 +617,7 @@ pub fn reactor_focus_system(
 /// The panel, top left, while the reactor runs or has failed to start.
 pub fn reactor_hud_system(
     mut contexts: EguiContexts,
-    view: Option<Res<ReactorView>>,
+    mut view: Option<ResMut<ReactorView>>,
     problem: Option<Res<ReactorProblem>>,
     keymap: Option<Res<KeyMap>>,
     mut settings: Option<ResMut<ReactorSettings>>,
@@ -379,14 +635,20 @@ pub fn reactor_hud_system(
             if let Some(problem) = &problem {
                 ui.label(egui::RichText::new(&problem.0).color(egui::Color32::LIGHT_RED));
             }
-            let Some(view) = &view else {
+            let Some(view) = &mut view else {
                 return;
             };
-            egui::ScrollArea::vertical()
+            let pressed = egui::ScrollArea::vertical()
                 .max_height(high)
                 // The window alone would stop it at some four hundred.
                 .min_scrolled_height(high)
-                .show(ui, |ui| readings(ui, view, settings.as_mut(), &keymap));
+                .show(ui, |ui| readings(ui, view, settings.as_mut(), &keymap))
+                .inner;
+            match pressed {
+                Some(Pressed::Again) => view.start_again = true,
+                Some(Pressed::End) => view.end_pulse = true,
+                None => {}
+            }
         });
 }
 
@@ -401,20 +663,64 @@ fn grid(ui: &mut egui::Ui, name: &str, rows: Vec<SettingsRow>) {
     });
 }
 
-/// All that is in the panel of a running reactor.
+/// What was asked of the run itself.
+enum Pressed {
+    /// Another plasma, from the start.
+    Again,
+    /// The end of this one's pulse.
+    End,
+}
+
+/// All that is in the panel of a running reactor, and which of its buttons was pressed.
 fn readings(
     ui: &mut egui::Ui,
     view: &ReactorView,
     controls: Option<&mut ResMut<ReactorSettings>>,
     keymap: &Option<Res<KeyMap>>,
-) {
+) -> Option<Pressed> {
+    let mut pressed = None;
+    if let Some(disruption) = &view.burn.disruption {
+        let colour = if disruption.limit.is_some() {
+            egui::Color32::LIGHT_RED
+        } else {
+            ui.visuals().text_color()
+        };
+        ui.colored_label(colour, disruption_text(disruption));
+        if ui.button("Start a new discharge").clicked() {
+            pressed = Some(Pressed::Again);
+        }
+    }
+    if let Some(pulse) = &view.pulse {
+        grid(
+            ui,
+            "reactor_pulse",
+            pulse_rows(pulse, &view.asked, &view.burn),
+        );
+        if matches!(pulse.stage, Stage::Rising | Stage::Burning)
+            && ui
+                .button("End the pulse")
+                .on_hover_text("Bring its current down, and let it go")
+                .clicked()
+        {
+            pressed = Some(Pressed::End);
+        }
+    }
     let (settings, discharge) = (&view.settings, &view.burn.discharge);
     grid(
         ui,
         "reactor_plasma",
         plasma_rows(settings, discharge, &view.burn, &view.held),
     );
-    let mut said = cautions(settings, &view.held, discharge, view.burn.kev);
+    egui::CollapsingHeader::new("Over time")
+        .default_open(true)
+        .show(ui, |ui| {
+            run_charts(ui, &view.history, discharge.temperature_at_kev(1.0, 0.0));
+        });
+    // What is critical is the banner's to say.
+    let mut said = Vec::new();
+    if view.burn.disruption.is_none() {
+        said.extend(starved(settings, discharge));
+    }
     let life = settings.lifecycle(discharge.volume_m3);
     said.extend(choked(&life, &view.burn.plasma.gas));
     said.extend(view.refused.clone());
@@ -473,6 +779,7 @@ fn readings(
         )
         .weak(),
     );
+    pressed
 }
 
 #[cfg(test)]

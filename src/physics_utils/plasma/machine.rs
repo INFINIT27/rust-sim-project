@@ -44,6 +44,26 @@ impl Tokamak {
             && (0.0..1.0).contains(&self.triangularity)
     }
 
+    /// The area of the plasma's surface, in square metres: of a D of this shape, `R = R₀ + a cos(θ + sin⁻¹δ sin θ)`,
+    /// `Z = κ a sin θ` (R. L. Miller et al. (1998), Phys. Plasmas 5, 973; not read, the shape is a common one).
+    pub fn surface_m2(&self) -> f64 {
+        let steps = 400;
+        let at = |k: usize| {
+            let angle = 2.0 * PI * k as f64 / steps as f64;
+            let lean = self.triangularity.asin() * angle.sin();
+            (
+                self.major_radius_m + self.minor_radius_m * (angle + lean).cos(),
+                self.elongation * self.minor_radius_m * angle.sin(),
+            )
+        };
+        (0..steps)
+            .map(|k| {
+                let ((r0, z0), (r1, z1)) = (at(k), at(k + 1));
+                PI * (r0 + r1) * (r1 - r0).hypot(z1 - z0)
+            })
+            .sum()
+    }
+
     /// The most electrons per cubic metre it can hold, averaged along a line through the middle,
     /// before the plasma's edge cools and the discharge ends: `n_G = 10¹⁴ I_p/(πa²)`.
     ///

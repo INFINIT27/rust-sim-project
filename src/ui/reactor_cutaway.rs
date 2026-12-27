@@ -176,7 +176,7 @@ pub fn cut_image(
                 let degrees = million_degrees(discharge.temperature_at_kev(kev, share)) * 1.0e6;
                 [
                     plasma_colour(degrees / hottest),
-                    plasma_colour(discharge.pressure_at_pa(kev, share) / hardest),
+                    plasma_colour(discharge.pressure_at_pa(burn.heat, share) / hardest),
                 ]
             };
             image.pixels[row * 2 * cut.wide + cut.wide - 1 - column] = heat;
@@ -191,11 +191,16 @@ pub fn cut_rows(burn: &Burn, loads: &Loads) -> Vec<[String; 3]> {
     let discharge = &burn.discharge;
     let kev = burn.kev;
     let middle = discharge.temperature_at_kev(kev, 0.0) * JOULES_PER_KEV / BOLTZMANN_J_K;
-    let mut rows = vec![[
-        "Plasma's middle".to_string(),
-        celsius_text(Some(middle)),
-        pressure_text(Some(discharge.pressure_at_pa(kev, 0.0))),
-    ]];
+    let gone = burn.disruption.is_some_and(|d| d.is_over());
+    let mut rows = vec![if gone {
+        ["Plasma's middle", "no plasma", "—"].map(String::from)
+    } else {
+        [
+            "Plasma's middle".to_string(),
+            celsius_text(Some(middle)),
+            pressure_text(Some(discharge.pressure_at_pa(burn.heat, 0.0))),
+        ]
+    }];
     rows.extend(Part::NAMED.into_iter().map(|part| {
         let state = loads.state(part);
         [
@@ -353,9 +358,6 @@ pub fn reactor_cutaway_system(
                 loads.wall_w_m2 * 1.0e-6,
                 loads.target_w_m2 * 1.0e-6
             ));
-            for caution in loads.cautions() {
-                ui.colored_label(egui::Color32::from_rgb(255, 190, 90), caution);
-            }
             let note = match view.settings.machine {
                 ReactorMachine::Iter => {
                     "A coil's pressure is its own field's. The plates' heat is set to what they are \

@@ -36,7 +36,7 @@ fn the_picture_has_the_plasma_in_both_halves_and_the_machine_round_it() {
     let life = settings.lifecycle(volume);
     let mut burn = Burn::new(&life, 1.0, 8.0).unwrap();
     burn.advance(&life, 50.0e6, 60.0);
-    let held = hold(&burn.discharge, burn.kev).unwrap();
+    let held = hold(&burn.discharge, burn.heat).unwrap();
     let path = models_dir().join("reactor.obj");
     let cut = VesselCut::new(&read_model(&path.to_string_lossy()).unwrap());
     let inside = plasma_squares(&cut, &held);

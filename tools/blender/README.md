@@ -39,7 +39,7 @@ list also saves that scene as `assets/models/gas_shapes.blend`.
 
 `reactor.py` makes ITER's vessel and coils with the helpers of `gas_shapes.py`, a `100°` wedge about `+x` left
 open to see in. Load it as above (it loads the other itself); `build_reactor(root)` then writes `assets/models/reactor.obj`,
-`.mtl` and `.blend`. Published (<https://en.wikipedia.org/wiki/ITER>): the vessel's inner and outer diameters, its
+`.mtl` and `.blend`, and the wedge itself as `reactor_lid.obj`, which closes the machine. Published (<https://en.wikipedia.org/wiki/ITER>): the vessel's inner and outer diameters, its
 height and its two shells, the `18` coils, the solenoid's height and width, and how many blanket blocks and
 divertor cassettes there are. Every other size is generic. The divertor's plates and dome stand where the plasma's
 legs come down; six ducts lead to pumps at its level; the pellets' guide tube runs from an injector there under the

@@ -1,11 +1,11 @@
 """The fusion reactor of experiment_14, modelled in Blender: a tokamak of ITER's size, cut open.
 
 Run inside Blender (5.3 was used), as tools/blender/README.md says: `build_reactor(root)` rebuilds a
-scene named "Reactor", writes `assets/models/reactor.obj` with its materials in `.mtl`, and the scene to
-`assets/models/reactor.blend`. It uses the helpers of `gas_shapes.py` beside it.
+scene named "Reactor", writes `assets/models/reactor.obj` with its materials in `.mtl`, the wedge left out of it as
+`reactor_lid.obj`, and the scene to `assets/models/reactor.blend`. It uses the helpers of `gas_shapes.py` beside it.
 
 Metres, z up, the machine's middle at the origin and its axis along z. A wedge `CUT_DEG` wide about +x is
-left out, for the app's camera to look in through.
+left out, for the app's camera to look in through; the lid is what would fill it, for the machine seen whole.
 
 Published, from https://en.wikipedia.org/wiki/ITER (read 2026-12-26): the vacuum vessel's outer diameter
 19.4 m, inner diameter 6.5 m, height 11.3 m and two shells 60 mm thick; 18 toroidal field coils, D-shaped;
@@ -253,23 +253,26 @@ def tube_bar(way, radius, turn, material, sides=32):
     return corners, faces, [material] * len(faces)
 
 
-def reactor():
+def reactor(lid=False):
+    """The machine's shells but for the opening; with `lid`, all that the opening leaves out and nothing else."""
     cut = math.radians(CUT_DEG)
     start, stop = 0.5 * cut, 2 * math.pi - 0.5 * cut
+    first, last, pieces = (-start, start, 40) if lid else (start, stop, 104)
     shells = []
 
     # The vacuum vessel: two shells, with a hole through both for each pump's duct.
     middle = 0.5 * (DUCT_IN + DUCT_OUT)
     holes = [
-        tube_bar(DUCT_HOLE, middle, math.radians(degrees), "vessel_steel") for degrees in PUMPS_DEG
+        tube_bar(DUCT_HOLE, middle, math.radians(degrees), "vessel_steel")
+        for degrees in (() if lid else PUMPS_DEG)
     ]
     outside = d_shape(**VESSEL)
-    shell = swept_shell(outside, inward(outside, SHELL_M), start, stop, "vessel_steel", 104)
-    shells.append(GAS["carved"](shell, holes))
+    shell = swept_shell(outside, inward(outside, SHELL_M), first, last, "vessel_steel", pieces)
+    shells.append(GAS["carved"](shell, holes) if holes else shell)
     second = inward(outside, SHELL_M + GAP_M)
     wall = inward(second, SHELL_M)
-    shell = swept_shell(second, wall, start, stop, "vessel_steel", 104)
-    shells.append(GAS["carved"](shell, holes))
+    shell = swept_shell(second, wall, first, last, "vessel_steel", pieces)
+    shells.append(GAS["carved"](shell, holes) if holes else shell)
 
     # The blanket: modules between the wall and a front that stands off ITER's plasma, all but the
     # bottom, each a little apart from the next.
@@ -285,7 +288,7 @@ def reactor():
         for k in range(round_):
             each = 2 * math.pi / round_
             left, right = (k + 0.03) * each, (k + 0.97) * each
-            if left < start or right > stop:
+            if (left < start or right > stop) != lid:
                 continue
             tone = "tungsten" if (row + k) % 2 else "tungsten_dark"
             shells.append(swept(outline, left, right, tone, 2))
@@ -302,13 +305,13 @@ def reactor():
     each = 2 * math.pi / CASSETTES
     for k in range(CASSETTES):
         left, right = (k + 0.04) * each, (k + 0.96) * each
-        if left >= start and right <= stop:
+        if (left >= start and right <= stop) != lid:
             for tone, outline in parts:
                 shells.append(swept(outline, left, right, tone, 2))
 
     # The pumps: a duct from the vessel out between two coils, and a pump at its end, both open along the side
     # that looks up and to the opening.
-    for degrees in PUMPS_DEG:
+    for degrees in () if lid else PUMPS_DEG:
         turn = math.radians(degrees)
         towards = math.radians(135.0 if degrees < 180.0 else 45.0)
         slot = (towards - math.radians(60.0), towards + math.radians(60.0))
@@ -320,10 +323,11 @@ def reactor():
         shells.append(pipe([(14.6, -5.6), (14.75, -5.6)], 0.95, turn, "coil_case", 32))
 
     # The pellets' guide tube and the injector it comes from, beside the opening; the gas valves at the top.
-    turn = math.radians(TUBE_DEG)
-    shells.append(pipe(TUBE, 0.045, turn, "guide_tube"))
-    shells.append(pipe([(12.5, -5.0), (14.2, -5.0)], 0.32, turn, "guide_tube", 24))
-    for degrees in GAS_DEG:
+    if not lid:
+        turn = math.radians(TUBE_DEG)
+        shells.append(pipe(TUBE, 0.045, turn, "guide_tube"))
+        shells.append(pipe([(12.5, -5.0), (14.2, -5.0)], 0.32, turn, "guide_tube", 24))
+    for degrees in () if lid else GAS_DEG:
         turn = math.radians(degrees)
         shells.append(pipe(GAS_PIPE, 0.05, turn, "guide_tube"))
         shells.append(pipe([(5.9, 7.15), (5.95, 7.6)], 0.2, turn, "guide_tube", 20))
@@ -333,7 +337,7 @@ def reactor():
     winding = (between(*case, 0.28), between(*case, 0.72))
     for k in range(TF_COILS):
         turn = 2 * math.pi * (k + 0.5) / TF_COILS
-        if start < turn < stop:
+        if (start < turn < stop) != lid:
             shells.append(plate(*case, 0.36, turn, "coil_case"))
             shells.append(plate(*winding, 0.385, turn, "winding"))
 
@@ -349,24 +353,25 @@ def reactor():
                 (-1, 1, 1), (-1, 1, 0), (-1, -1, 0), (-1, -1, 1),
             )
         ]  # fmt: skip
-        shells.append(swept(ring, start, stop, "winding", 104))
+        shells.append(swept(ring, first, last, "winding", pieces))
 
-    # The central solenoid: a stack of modules round its structure.
+    # The central solenoid: a stack of modules round its structure. The opening leaves it whole.
     hoop, revolve = GAS["hoop"], GAS["revolve"]
-    for k in range(6):
+    for k in range(0 if lid else 6):
         low_, high_ = -6.45 + 2.15 * k + 0.04, -6.45 + 2.15 * (k + 1) - 0.04
         outline = [(low_, 1.35), (high_, 1.35), (high_, 2.15), (low_, 2.15)]
         shells.append(hoop(outline, (0, 0, 0), (0, 0, 1), "solenoid", 72))
-    core = [(-9.0, 1.3), (9.0, 1.3)]
-    shells.append(revolve(core, (0, 0, 0), (0, 0, 1), "coil_case", 72))
-    for z in (-6.75, 6.75):
+    if not lid:
+        core = [(-9.0, 1.3), (9.0, 1.3)]
+        shells.append(revolve(core, (0, 0, 0), (0, 0, 1), "coil_case", 72))
+    for z in () if lid else (-6.75, 6.75):
         rim = [(z - 0.25, 1.3), (z + 0.25, 1.3), (z + 0.25, 2.1), (z - 0.25, 2.1)]
         shells.append(hoop(rim, (0, 0, 0), (0, 0, 1), "coil_case", 72))
 
     # Ports at the midplane, between the coils.
     for k in range(TF_COILS):
         turn = 2 * math.pi * k / TF_COILS
-        if start + 0.15 < turn < stop - 0.15:
+        if (start + 0.15 < turn < stop - 0.15) != lid:
             shells.append(block(9.45, 12.6, 0.85, 1.05, turn, "port_steel"))
             shells.append(block(12.6, 12.85, 1.05, 1.25, turn, "coil_case"))
     return shells
@@ -385,16 +390,17 @@ def build_reactor(root):
     try:
         if window:
             window.scene = scene
-        old = bpy.data.objects.get("reactor")
-        if old:
-            mesh = old.data
-            bpy.data.objects.remove(old)
-            bpy.data.meshes.remove(mesh)
-        shells = reactor()
-        mesh = GAS["mesh_of"]("reactor", shells)
-        GAS["write_obj"](mesh, os.path.join(models, "reactor"), "reactor", "reactor.py")
-        ob = bpy.data.objects.new("reactor", mesh)
-        scene.collection.objects.link(ob)
+        for name in ("reactor_lid", "reactor"):
+            old = bpy.data.objects.get(name)
+            if old:
+                mesh = old.data
+                bpy.data.objects.remove(old)
+                bpy.data.meshes.remove(mesh)
+            shells = reactor(lid=name == "reactor_lid")
+            mesh = GAS["mesh_of"](name, shells)
+            GAS["write_obj"](mesh, os.path.join(models, name), name, "reactor.py")
+            ob = bpy.data.objects.new(name, mesh)
+            scene.collection.objects.link(ob)
         bpy.data.libraries.write(os.path.join(models, "reactor.blend"), {scene}, compress=True)
     finally:
         if window:

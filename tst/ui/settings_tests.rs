@@ -486,12 +486,18 @@ fn an_experiments_own_controls_are_all_drawn_and_change_nothing_untouched() {
 fn the_reactors_sliders_keep_within_what_may_be_typed_and_hold_what_is_shipped() {
     use crate::projects::fluids::reactor::{ReactorMachine, ReactorSettings};
     let controls = &reactor_groups()[0];
-    assert!(controls.fields.iter().all(|f| f.slide.is_some()));
+    let numbers: Vec<_> = controls
+        .fields
+        .iter()
+        .filter(|f| matches!(f.kind, Kind::Number { .. }))
+        .collect();
+    assert_eq!(numbers.len(), 11);
+    assert!(numbers.iter().all(|f| f.slide.is_some()));
     for machine in ReactorMachine::ALL {
         let settings = ReactorSettings::default().with_machine(machine);
-        for field in &controls.fields {
+        for field in &numbers {
             let Kind::Number { get, range, .. } = &field.kind else {
-                panic!("{} is not a number", field.label);
+                unreachable!()
             };
             let usual = field.slide.unwrap()(&settings);
             assert!(usual.start() < usual.end(), "{}", field.label);

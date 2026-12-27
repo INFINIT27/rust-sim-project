@@ -20,8 +20,11 @@ holds it, and this directory starts from the force on a charge.
 | `machine.rs` | `Tokamak`: size, shape, field, current; Greenwald's density limit and the normalised beta. |
 | `equilibrium.rs` | `Equilibrium`: an exact solution of the Grad–Shafranov equation for a D-shaped plasma with an X-point under it: the field anywhere in it and just outside, its surfaces, pressure, volume and safety factor, and its field lines (`field_line_m`, and `open_line_m` outside, down to the divertor). |
 | `orbit.rs` | `Species`, `Particle` and Boris's step; the gyroradius and gyrofrequency. |
-| `power.rs` | `Discharge`: fusion power, radiation, the heat leaking out (IPB98(y,2)), the heating needed, and `Q`, at one moment. |
-| `particles.rs` | `Lifecycle`: the plasma as it changes, after Vitela (2004). Fuel comes in as pellets (`fire`) and gas (`Supply`), burns to helium, and all of it leaks out with the heat, to be pumped from under the divertor (`Exhaust`); `advance` moves it all on by one step, and its `Tally` counts every ion in and out. `Contents`, the ions and their masses; `mass_lost_kg`, what a reaction turns to energy. |
+| `collisions.rs` | How electrons, ions and a fast helium nucleus share their heat: the time between collisions, how long the nucleus takes to slow, and what share the ions get. |
+| `current.rs` | What drives the plasma's current: its resistance, the share its own pressure drives, the volts and so the coils' flux it takes, its inductance, and the heat it makes. |
+| `disruption.rs` | `Disruption`: how a plasma past a `Limit` ends, its heat first and then its current, and how long each takes. |
+| `power.rs` | `Heat`, the electrons' temperature, the ions' and the energy of the helium still slowing down. `Discharge`: fusion power, radiation, the heat leaking out (IPB98(y,2)), the heating needed, and `Q`, at one moment. |
+| `particles.rs` | `Lifecycle`: the plasma as it changes, after Vitela (2004). Fuel comes in as pellets (`fire`) and gas (`Supply`), burns to helium, and all of it leaks out with the heat, to be pumped from under the divertor (`Exhaust`); `advance` moves it all on by one step, and its `Tally` counts every ion in and out. `Torque`, what turns the ring. `Contents`, the ions and their masses; `mass_lost_kg`, what a reaction turns to energy. |
 | `pellet.rs` | `Pellet`, a piece of frozen fuel; how fast the plasma boils it away (neutral gas shielding: `ablation_per_s`), and how far in it gets (`track`). |
 | `vessel.rs` | What it does to the machine: how hot a surface gets over water or with none, and how hard a field pushes on its coil. |
 | `tables.rs` | `FieldTable`, the field on a grid in `(R, Z)`, and `births`, places drawn from the plasma as a density says: what the GPU's ions need. `volume_inside`, the share of the volume within each surface. |
@@ -38,6 +41,11 @@ holds it, and this directory starts from the force on a charge.
 | `SOLID_FUEL_ATOMS_M3`, `PELLET_ABLATION_G_S` | `6.1e28`, `39` | Solid deuterium's `204 kg/m³` (arXiv:2412.15824); Parks's law as in arXiv:2009.02856, eq. (17). |
 | `PELLET_ARRIVES` | `0.9` | A tenth is lost in a curved guide tube at `300 m/s`: Combs et al. (2005), abstract. |
 | `GAS_REACHES` | `0.01` | **Chosen**: sources say only that next to no gas gets into a plasma of ITER's size. |
+| `INTERNAL_INDUCTANCE`, `EJIMA` | `0.85`, `0.4` | Sips et al. (2014); PROCESS's default, after Ejima et al. (1982). |
+| `H_MODE_KEPT`, `MOST_LOOP_V` | `0.5`, `5 V` | **Chosen**: within the `35` to `70%` of DIII-D's; no plasma but a cold one takes more. |
+| `THERMAL_QUENCH_S_M`, `CURRENT_QUENCH_S_M2` | `0.75 ms/m`, `1.67 ms/m²` | How long a disruption takes: Hollmann et al. (2015); Sweeney et al. (2020), eq. (3.1), the quickest seen. |
+| `DISRUPTED_KEV`, `DISRUPTED_LEFT` | `15 eV`, `1e-6` | What it leaves: Sweeney et al. (2020); **chosen**. |
+| `ATOMIC_MASS_KG` | `1.66053906660e-27` | CODATA 2018. |
 | `GAS_K`, `BOLTZMANN_J_K` | `273.15 K`; `1.380649e-23` | The temperature gas flows in `Pa m³/s` are counted at; exact. |
 | `LONGEST_HEAT_HOLD_S`, `THINNEST_M3` | `10 s`, `5e17` | **Chosen**: a dead plasma still empties, and stops when it is no plasma. |
 | `EQUILIBRIUM_ANGLES`, `EQUILIBRIUM_RADII`, `EQUILIBRIUM_BISECTIONS` | `128`, `32`, `50` | The volume to `5e-4`: the edge has a corner at the X-point. |

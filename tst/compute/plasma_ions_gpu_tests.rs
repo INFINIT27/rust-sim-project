@@ -357,6 +357,44 @@ fn the_ions_speed_is_measured() {
 }
 
 #[test]
+fn the_fuel_goes_round_with_the_plasma() {
+    let e = iter();
+    // As the current goes: the field it makes points down outside the axis.
+    assert!(e.field_components_t(7.5, 0.5).2 < 0.0);
+    let mut p = plasma(&e, vec![group(&e, DEUTERON, 1.0, false, 16_384)]);
+    p.submit(1);
+    // In rad/s, each ion's own.
+    let turning = |p: &GpuPlasma| {
+        let ions = p.read_ions(0);
+        let sum: f64 = ions
+            .iter()
+            .map(|i| {
+                let (at, v) = (vector(i.position_m), vector(i.velocity_m_s));
+                let out = DVec3::new(at.x, 0.0, at.z);
+                v.dot(DVec3::Y.cross(out)) / out.length_squared()
+            })
+            .sum();
+        sum / ions.len() as f64
+    };
+    // A thermal 2.2e5 m/s at 6 m over the root of the count: some 300 rad/s.
+    let still = turning(&p);
+    assert!(still.abs() < 1.5e3, "{still}");
+    p.turn(0, 2.0e4);
+    p.submit(1);
+    let turned = turning(&p) - still;
+    assert!((turned / 2.0e4 - 1.0).abs() < 0.02, "{turned}");
+    // Once is enough, and warming does not spoil the count.
+    p.warm(0, 2.0);
+    p.submit(1);
+    let warm = turning(&p) - 2.0 * still;
+    assert!((warm / 2.0e4 - 1.0).abs() < 0.04, "{warm}");
+    p.turn(0, 0.0);
+    p.submit(1);
+    assert!((turning(&p) - 2.0 * still).abs() < 800.0);
+    healthy(&p);
+}
+
+#[test]
 fn fuel_let_in_cold_warms_evenly_to_the_heat_of_the_rest() {
     let e = iter();
     let mut fuel = group(&e, DEUTERON, 10.0, false, 4096);

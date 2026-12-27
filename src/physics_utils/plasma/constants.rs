@@ -112,6 +112,56 @@ pub const MIN_REACTIVITY_KEV: f64 = 0.2;
 /// **If you change it.** Higher answers with a fit outside the data it was made from.
 pub const MAX_REACTIVITY_KEV: f64 = 100.0;
 
+/// How long a disruption takes to lose the plasma's heat, in seconds for each metre of the minor radius.
+///
+/// **Why this value.** ITER's is expected to take `1` to `2 ms` (Hollmann et al. (2015), Phys. Plasmas 22, 021802,
+/// §II): the middle of that, over its `2 m`. That it goes as the minor radius is Sweeney et al. (2020), §3.1. SPARC's
+/// comes to `0.43 ms`, within their `50 µs` to `1 ms`.
+///
+/// **Used by.** [`super::disruption::Disruption`].
+///
+/// **If you change it.** Shorter, and the same heat strikes the walls harder.
+pub const THERMAL_QUENCH_S_M: f64 = 0.75e-3;
+
+/// How long the current then takes to die, in seconds for each square metre of the plasma's cross-section.
+///
+/// **Why this value.** The quickest seen in most tokamaks: Sweeney et al. (2020), eq. (3.1), after Eidietis et al.
+/// (2017).
+///
+/// **Used by.** As [`THERMAL_QUENCH_S_M`].
+///
+/// **If you change it.** Real ones are often slower: up to `150 ms` is wanted for ITER (Hollmann et al., §II), and this gives
+/// a quarter of that.
+pub const CURRENT_QUENCH_S_M2: f64 = 1.67e-3;
+
+/// How hot a disruption leaves the plasma, in keV.
+///
+/// **Why this value.** "A few to tens of eV" (Sweeney et al. (2020), §3.2); they take `10` to `20 eV` for
+/// SPARC (§3.5).
+///
+/// **Used by.** As [`THERMAL_QUENCH_S_M`].
+///
+/// **If you change it.** Nothing much: nothing fuses at either.
+pub const DISRUPTED_KEV: f64 = 0.015;
+
+/// The share of its ions a disruption leaves.
+///
+/// **Why this value.** Next to none, but not nothing, which has no temperature.
+///
+/// **Used by.** As [`THERMAL_QUENCH_S_M`].
+///
+/// **If you change it.** At `0` figures in the panel are no numbers.
+pub const DISRUPTED_LEFT: f64 = 1.0e-6;
+
+/// The atomic mass unit, in kilograms.
+///
+/// **Why this value.** CODATA 2018.
+///
+/// **Used by.** [`super::collisions::critical_energy_kev`], whose fit counts in it.
+///
+/// **If you change it.** Nothing else here does: the [`Species`] have their own masses.
+pub const ATOMIC_MASS_KG: f64 = 1.660_539_066_60e-27;
+
 /// The bremsstrahlung coefficient `C_B`, in `W m³ keV^−½`.
 ///
 /// **Why this value.** Wurzel & Hsu (2022), arXiv:2105.10954, the text after eq. (7).
@@ -381,3 +431,54 @@ pub const BIRTH_GRID: usize = 200;
 ///
 /// **If you change it.** More is truer and slower in proportion; under about `6` the circle is no circle.
 pub const STEPS_PER_TURN: f64 = 20.0;
+
+/// How the plasma's current is spread inside it, as its internal inductance `l_i`: more is more in the middle.
+///
+/// **Why this value.** Within the `0.80` to `1.0` that current rises scaled to ITER's gave (A. C. C. Sips et al. (2014), "Progress in
+/// preparing scenarios for ITER operation", revised version of 10 February 2014, §III.B and Fig. 2,
+/// <https://pure.mpg.de/rest/items/item_2157577/component/file_2406550/content>, read 2026-12-27). Kept as it is through a pulse,
+/// though a real one falls and rises again.
+///
+/// **Used by.** [`Tokamak::inductance_h`].
+///
+/// **If you change it.** `0.1` more takes `6 Wb` more to bring ITER's current up.
+pub const INTERNAL_INDUCTANCE: f64 = 0.85;
+
+/// The flux a rising current burns in the plasma, over `μ₀ R I`.
+///
+/// **Why this value.** PROCESS's default (its page "Inductive Plasma Current", read 2026-12-27), after Ejima et al. (1982).
+///
+/// **Used by.** [`Tokamak::rise_wb`].
+///
+/// **If you change it.** More, and less is left to burn with.
+pub const EJIMA: f64 = 0.4;
+
+/// How far the plasma leans where `95%` of the flux is inside, over how far at its edge.
+///
+/// **Why this value.** SPARC's `0.45` over `0.54`: Creely et al. (2020), §4 and Table 1.
+///
+/// **Used by.** [`super::power::Discharge::edge_safety_factor`].
+///
+/// **If you change it.** Little: the edge's safety factor by a few percent.
+pub const EDGE_TRIANGULARITY: f64 = 0.45 / 0.54;
+
+/// The most volts round the ring the coils are taken to give.
+///
+/// **Why this value.** Chosen. A plasma gone cold resists so much that its current would take more than any coil gives, and would
+/// die; here it is held, so what it heats with has to be.
+///
+/// **Used by.** [`super::power::Discharge::driving`].
+///
+/// **If you change it.** Only a plasma under a kiloelectronvolt or so is heated otherwise.
+pub const MOST_LOOP_V: f64 = 5.0;
+
+/// The share of the power it took to get into H-mode that keeps a plasma there.
+///
+/// **Why this value.** Chosen, in the middle of the `35` to `70%` measured in DIII-D: D. M. Thomas et al. (1997), "The back transition and
+/// hysteresis effects in DIII-D", GA-A22697, abstract (<https://digital.library.unt.edu/ark:/67531/metadc696419/>, read
+/// 2026-12-27). TORAX takes `0.8` (its documentation, "pedestal"). Hughes et al. (2020), §2.3: there is no validated projection.
+///
+/// **Used by.** [`super::power::Discharge::next_mode`].
+///
+/// **If you change it.** At `1` a plasma at the threshold goes in and out.
+pub const H_MODE_KEPT: f64 = 0.5;

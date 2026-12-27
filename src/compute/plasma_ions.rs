@@ -120,6 +120,8 @@ struct Group {
     cloud: [f32; 4],
     /// How cold those are, and how long they stay so.
     cold: [f32; 4],
+    /// How fast the plasma turns, and how fast those in flight were last made to.
+    turning: [f64; 2],
     places: wgpu::Buffer,
     params: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
@@ -285,6 +287,7 @@ impl GpuPlasma {
                     warming: 1.0,
                     cloud: [0.0; 4],
                     cold: [1.0, 0.0, 0.0, 0.0],
+                    turning: [0.0; 2],
                     places,
                     setup,
                     params,
@@ -334,6 +337,7 @@ impl GpuPlasma {
         if steps > 0 {
             for group in &mut self.groups {
                 group.warming = 1.0;
+                group.turning[1] = group.turning[0];
             }
         }
     }
@@ -371,7 +375,11 @@ impl GpuPlasma {
         bytes.extend(bytes_of(self.grid));
         bytes.extend(bytes_of(motion.map(|v| v as f32)));
         bytes.extend(bytes_of(group.cloud));
-        bytes.extend(bytes_of(group.cold));
+        // Warming quickens their turning with the rest.
+        let [turning, had] = group.turning;
+        let [share, over, ..] = group.cold;
+        let faster = turning - group.warming * had;
+        bytes.extend(bytes_of([share, over, faster as f32, turning as f32]));
         debug_assert_eq!(bytes.len() as u64, PARAMS_BYTES);
         bytes
     }
@@ -431,6 +439,16 @@ impl GpuPlasma {
     pub fn set_cold(&mut self, index: usize, share: f64, steps: u32) {
         if let Some(group) = self.groups.get_mut(index) {
             group.cold = [share as f32, steps as f32, 0.0, 0.0];
+        }
+    }
+
+    /// Have the ions of group `index`, those in flight and those yet to be born, go round the machine's axis at `rad_s` on
+    /// top of their own ways, from +z towards +x: the way the plasma's current goes. Only for hot groups. Those in
+    /// flight are pushed by the difference, which is right on average and not for each: one that the field turns back
+    /// loses it again.
+    pub fn turn(&mut self, index: usize, rad_s: f64) {
+        if let Some(group) = self.groups.get_mut(index) {
+            group.turning[0] = rad_s;
         }
     }
 

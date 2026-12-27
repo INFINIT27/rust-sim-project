@@ -26,7 +26,9 @@ use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings, Sk
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::projects::fluids::creek::{CreekSettings, Step};
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
-use crate::projects::fluids::reactor::{ReactorMachine, ReactorSettings, SectionQuantity};
+use crate::projects::fluids::reactor::{
+    EdgeChoice, ReactorMachine, ReactorSettings, SectionQuantity,
+};
 use crate::projects::fluids::stream::{Rock, StreamSettings};
 use crate::projects::interstellar::constants::{
     WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
@@ -1030,6 +1032,10 @@ pub struct ReactorFile {
     pub pumping: f64,
     /// How well the plasma holds its heat, over the usual.
     pub confinement: f64,
+    /// `auto`, `high` or `low`: which mode the plasma is in.
+    pub edge: String,
+    /// Whether it is run as a pulse, from beginning to end.
+    pub pulse: bool,
     /// The average temperature it starts at, `keV`.
     pub start_kev: f64,
     /// The share of the density there at the start.
@@ -1058,6 +1064,10 @@ pub struct ReactorFile {
     pub show_machine: bool,
     /// Whether the panel with the cut through the whole machine is shown.
     pub show_cutaway: bool,
+    /// Whether a plasma past a limit is lost.
+    pub disruptions: bool,
+    /// Whether the machine is drawn cut open, or whole.
+    pub cut_open: bool,
     /// Whether the coloured cut through the plasma is drawn.
     pub show_section: bool,
     /// `temperature`, `density` or `fusion`.
@@ -1098,6 +1108,8 @@ impl ReactorFile {
             tritium_share: settings.tritium_share,
             pumping: settings.pumping,
             confinement: settings.confinement,
+            edge: settings.edge.key().to_string(),
+            pulse: settings.pulse,
             start_kev: settings.start_kev,
             start_fill: settings.start_fill,
             discharge_pace: settings.discharge_pace,
@@ -1112,6 +1124,8 @@ impl ReactorFile {
             show_glow: settings.show_glow,
             show_machine: settings.show_machine,
             show_cutaway: settings.show_cutaway,
+            disruptions: settings.disruptions,
+            cut_open: settings.cut_open,
             show_section: settings.show_section,
             section: settings.section.key().to_string(),
             camera_speed_m_s: settings.camera_speed_m_s,
@@ -1129,6 +1143,8 @@ impl ReactorFile {
                 self.section
             )
         })?;
+        let edge = EdgeChoice::from_key(&self.edge)
+            .ok_or_else(|| format!("`edge` must be auto, high or low, got \"{}\"", self.edge))?;
         let run = machine.operation();
         let settings = ReactorSettings {
             machine,
@@ -1142,6 +1158,8 @@ impl ReactorFile {
             tritium_share: self.tritium_share,
             pumping: self.pumping,
             confinement: self.confinement,
+            edge,
+            pulse: self.pulse,
             start_kev: self.start_kev,
             start_fill: self.start_fill,
             discharge_pace: self.discharge_pace,
@@ -1156,6 +1174,8 @@ impl ReactorFile {
             show_glow: self.show_glow,
             show_machine: self.show_machine,
             show_cutaway: self.show_cutaway,
+            disruptions: self.disruptions,
+            cut_open: self.cut_open,
             show_section: self.show_section,
             section,
             camera_speed_m_s: self.camera_speed_m_s,

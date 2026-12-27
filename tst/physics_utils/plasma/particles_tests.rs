@@ -20,13 +20,15 @@ fn iter(wanted_m3: f64) -> Lifecycle {
             fuel_fraction: f64::NAN,
             tritium_share: f64::NAN,
             ion_fraction: f64::NAN,
+            exchange_charge: f64::NAN,
             effective_charge: f64::NAN,
             temperature_peaking: 2.5,
             density_peaking: 1.33,
             fuel_peaking: 1.23,
             radiation_factor: 2.25,
             confinement_factor: 1.0,
-            ohmic_w: 0.0,
+            // Nor is this.
+            mode: Mode::Low,
         },
         impurities: Impurities {
             electron_share: 0.03,
@@ -47,6 +49,12 @@ fn iter(wanted_m3: f64) -> Lifecycle {
             usual_m3_s: 50.0,
             volume_m3: 60.0,
         },
+        heats_ions: 0.5,
+        torque: Torque {
+            beams_nm_w: 0.0,
+            own_nm_w: 0.0,
+        },
+        edge: Edge::Kept(Mode::High),
     }
 }
 
@@ -167,6 +175,9 @@ fn vitelas_iter_is_steady_within_the_limits_he_gives_it() {
 fn a_cold_plasma_left_alone_drains_at_the_rate_it_should() {
     // Too cold to fuse, and its heat stays so long that the longest hold rules. No pellets.
     let mut life = iter(7.0e19);
+    // Next to no current, or it would be warmed by it; and held all the same.
+    life.discharge.machine.current_a = 1.0e3;
+    life.discharge.confinement_factor = 1.0e6;
     let mut contents = life.fuel_for(7.0e19);
     contents.helium = 0.05 * contents.deuterium;
     life.supply.pellet.volume_m3 = 0.0;
@@ -205,17 +216,140 @@ fn once_too_thin_to_be_a_plasma_the_rest_stays() {
 #[test]
 fn heating_holds_the_heat_and_less_or_more_moves_it() {
     let life = iter(1.0e20);
-    let start = life.plasma_at(life.fuel_for(1.0e20), 9.0);
-    let (discharge, ..) = life.look(&start);
+    let mut start = life.plasma_at(life.fuel_for(1.0e20), 9.0);
+    // As much helium slowing down as gives up what is made.
+    let (discharge, _, flow) = life.look(&start);
+    start.fast_j = flow.charged_w * discharge.sharing(9.0).fast_s;
     let needed = discharge.heating_needed_w(9.0).unwrap();
     let after = |heating: f64| {
         let (end, ..) = life.advance(&start, heating, 0.1, 0.01);
-        end.thermal_j / start.thermal_j - 1.0
+        end.thermal_j() / start.thermal_j() - 1.0
     };
     // What burns and leaks meanwhile changes what is needed, but by little in so short a time.
     let held = after(needed).abs();
     assert!(after(needed + 5.0e7) > 20.0 * held);
     assert!(after(needed - 5.0e7) < -20.0 * held);
+}
+
+#[test]
+fn electrons_and_ions_left_alone_come_to_one_temperature_and_lose_nothing_by_it() {
+    let life = iter(1.0e20);
+    let mut start = life.plasma_at(life.fuel_for(1.0e20), 8.0);
+    let all = start.thermal_j();
+    // The electrons at 12 keV, and the ions with what that leaves.
+    start.electrons_j *= 1.5;
+    start.ions_j = all - start.electrons_j;
+    let apart = |p: &Plasma| {
+        let (_, heat, _) = life.look(p);
+        heat.electrons_kev - heat.ions_kev
+    };
+    let first = apart(&start);
+    assert!(first > 5.0);
+    let (_, _, flow) = life.look(&start);
+    assert!(flow.exchanged_w > 0.0);
+    // Its start is as steep as the flow says.
+    let soon = life.shared(&start, 1.0e-4);
+    assert!(near(
+        start.electrons_j - soon.electrons_j,
+        1.0e-4 * flow.exchanged_w,
+        1.0e-3
+    ));
+    let mut later = start;
+    for _ in 0..500 {
+        later = life.shared(&later, 0.02);
+    }
+    assert!(apart(&later).abs() < 1.0e-6 * first, "{}", apart(&later));
+    assert!(near(later.thermal_j(), all, 1.0e-12));
+}
+
+#[test]
+fn helium_heats_the_plasma_only_as_it_slows() {
+    // Fusing from the start, with nothing slowing down yet: what is made builds up, and is given later.
+    let life = iter(1.0e20);
+    let start = life.plasma_at(life.fuel_for(1.0e20), 10.0);
+    let (discharge, heat, flow) = life.look(&start);
+    let sharing = discharge.sharing(heat);
+    assert_eq!(flow.from_helium_w(), 0.0);
+    assert!((0.1..1.0).contains(&sharing.fast_s), "{}", sharing.fast_s);
+    // Most of it to the electrons.
+    assert!(
+        (0.1..0.35).contains(&sharing.to_ions),
+        "{}",
+        sharing.to_ions
+    );
+    let mut plasma = start;
+    let steps = (sharing.fast_s / 0.005).round() as usize;
+    for _ in 0..steps {
+        plasma = life.advance(&plasma, 0.0, 0.1, 0.005).0;
+    }
+    // After one such time `1 − 1/e` of what is made is being given.
+    let (_, _, then) = life.look(&plasma);
+    let given = then.from_helium_w() / then.charged_w;
+    assert!((given - 0.632).abs() < 0.08, "{given}");
+    // Energy is kept: what was made is held or was given.
+    let quiet = life.shared(&plasma, 0.3);
+    let total = |p: &Plasma| p.thermal_j() + p.fast_j;
+    assert!(near(total(&quiet), total(&plasma), 1.0e-12));
+}
+
+#[test]
+fn a_cold_dense_plasma_shares_its_heat_quicker_than_a_step_and_stays_sound() {
+    // At 0.1 keV they share it in under a millisecond, and a step is twenty.
+    let life = iter(1.0e21);
+    let mut start = life.plasma_at(life.fuel_for(1.0e21), 0.1);
+    start.electrons_j *= 3.0;
+    let mut plasma = start;
+    for _ in 0..50 {
+        plasma = life.advance(&plasma, 2.0e7, 0.1, 0.02).0;
+        let (_, heat, _) = life.look(&plasma);
+        assert!(heat.ions_kev > 0.09 && heat.electrons_kev < 0.5, "{heat:?}");
+        assert!(
+            (heat.electrons_kev / heat.ions_kev - 1.0).abs() < 0.05,
+            "{heat:?}"
+        );
+    }
+}
+
+#[test]
+fn heating_the_ions_makes_them_the_hotter() {
+    let mut life = iter(5.0e19);
+    let start = life.plasma_at(life.fuel_for(5.0e19), 6.0);
+    let mut after = |to_ions: f64| {
+        life.heats_ions = to_ions;
+        let (end, _) = run(&life, start, 5.0e7, 0.02, 50);
+        let (_, heat, _) = life.look(&end);
+        heat.ions_kev - heat.electrons_kev
+    };
+    assert!(after(1.0) > 0.0 && after(0.0) < 0.0);
+}
+
+#[test]
+fn iter_turns_as_fast_as_predicted_and_a_pellet_slows_it() {
+    // Chrystal et al. (2017): beams of 33 N m, 20 N m of its own at the edge; 10 krad/s there and 17 to 22 in the middle.
+    let mut life = iter(7.0e19);
+    life.torque = Torque {
+        beams_nm_w: 33.0 / 5.0e7,
+        own_nm_w: 20.0 / 1.2e8,
+    };
+    let start = life.plasma_at(life.fuel_for(7.0e19), 9.0);
+    let (end, _) = run(&life, start, 5.0e7, 0.02, 1500);
+    let turning = end.turning_rad_s(6.2);
+    assert!((1.0e4..2.2e4).contains(&turning), "{turning}");
+    // Steady: torque times time.
+    let (_, _, flow) = life.look(&end);
+    let torque = 33.0 + life.torque.own_nm_w * flow.leaked_w;
+    assert!(near(end.spin_kg_m2_s, torque * flow.confinement_s, 0.1));
+    // The same momentum in more mass.
+    let mut short = end;
+    short.contents = short.contents.times(0.9);
+    let (fed, _) = life.fire(&short).expect("it is short");
+    assert_eq!(fed.spin_kg_m2_s, short.spin_kg_m2_s);
+    assert!(fed.turning_rad_s(6.2) < 0.95 * short.turning_rad_s(6.2));
+    // Unpushed it slows down.
+    life.torque.beams_nm_w = 0.0;
+    life.torque.own_nm_w = 0.0;
+    let (still, _) = run(&life, end, 5.0e7, 0.02, 1000);
+    assert!(still.spin_kg_m2_s < 0.01 * end.spin_kg_m2_s);
 }
 
 #[test]
@@ -231,9 +365,10 @@ fn a_pellet_cools_what_is_there_and_is_shot_only_when_it_is_wanted() {
     let start = short(0.51 * brought);
     let (end, tally) = life.fire(&start).expect("half a pellet short");
     let ((then, was, _), (now, kev, _)) = (life.look(&start), life.look(&end));
-    assert_eq!(end.thermal_j, start.thermal_j);
+    assert_eq!(end.thermal_j(), start.thermal_j());
     let more = now.electron_density_m3 / then.electron_density_m3;
-    assert!(more > 1.05 && near(kev, was / more, 0.01), "{kev} {was}");
+    assert!(more > 1.05 && near(kev.ions_kev, was.ions_kev / more, 0.01));
+    assert!(near(kev.electrons_kev, was.electrons_kev / more, 0.01));
     assert!(near(tally.spilt.fuel(), 0.1 * tally.shot.fuel(), 1.0e-9));
     assert_eq!(life.fire(&short(0.49 * brought)), None);
     // Nor into nothing.
@@ -289,7 +424,7 @@ fn the_heat_stays_where_fusion_is_known_and_says_when_it_would_not() {
     let (end, _, beyond) = life.advance(&start, 1.0e10, 0.1, 0.01);
     assert!(beyond);
     let (_, kev, _) = life.look(&end);
-    assert!(near(kev, hottest, 1.0e-9));
+    assert!(near(kev.ions_kev, hottest, 1.0e-9));
     let cool = life.plasma_at(life.fuel_for(7.0e19), 5.0);
     let (_, _, beyond) = life.advance(&cool, 0.0, 0.1, 0.01);
     assert!(!beyond);

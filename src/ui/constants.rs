@@ -16,6 +16,8 @@
 //! Everything here is in **logical screen pixels**, not world units — the only place
 //! in the crate where a length is not in units.
 
+use crate::projects::fluids::constants::REACTOR_HOTTEST_C;
+
 /// Most props listed individually in the overlay before it starts summarising.
 ///
 /// **Why this value.** The panel has to stay readable in an 800×600 window, and one
@@ -514,7 +516,26 @@ pub const WORMHOLE_MAP_CAPTION: &str = "one slice: the sheet is space, the gaps 
 /// **Used by.** [`crate::ui::reactor_hud`].
 ///
 /// **If you change it.** Wider widens the panel.
-pub const REACTOR_CHART_PX: [f32; 2] = [420.0, 90.0];
+pub const REACTOR_CHART_PX: [f32; 2] = [420.0, 64.0];
+
+/// How wide the reactor's banner is at most and at least, and what each panel beside it takes, in logical pixels.
+///
+/// **Why this value.** Two lines hold its longest cause. The controls' panel is some `445` across, `12` from the edge; the
+/// banner is centred if as much is left clear on both sides, and else keeps to the right.
+///
+/// **Used by.** [`crate::ui::reactor_banner`].
+///
+/// **If you change it.** Wider, and it goes to the right in wider windows.
+pub const REACTOR_BANNER_PX: (f32, f32, f32) = (640.0, 320.0, 470.0);
+
+/// How long the banner stays once nothing is critical, in seconds.
+///
+/// **Why this value.** Chosen: a pellet a second moves the plasma to and fro across a limit, and the banner should not blink.
+///
+/// **Used by.** [`crate::ui::reactor_banner`].
+///
+/// **If you change it.** At `0` it goes at once.
+pub const REACTOR_BANNER_STAYS_S: f64 = 1.5;
 
 /// How high the cut through the reactor is drawn, in logical pixels.
 ///
@@ -563,12 +584,14 @@ pub const REACTOR_CUT_PRESSURES_PA: (f64, f64) = (1.0, 1.0e8);
 
 /// The top of the plasma's temperature scale (`°C`) and of its pressure's (pascals): ITER's, then SPARC's.
 ///
-/// **Why this value.** Chosen: a little over what the middle of each comes to as shipped, and fixed, so that a change shows.
+/// **Why this value.** The temperature is the section's, [`REACTOR_HOTTEST_C`]. The pressures are chosen: a little over
+/// what the middle of each comes to as shipped, and fixed, so that a change shows.
 ///
 /// **Used by.** [`crate::ui::reactor_cutaway`].
 ///
 /// **If you change it.** What is past it is white.
-pub const REACTOR_CUT_PLASMA_MOST: [(f64, f64); 2] = [(3.0e8, 1.0e6), (3.0e8, 3.0e6)];
+pub const REACTOR_CUT_PLASMA_MOST: [(f64, f64); 2] =
+    [(REACTOR_HOTTEST_C, 1.0e6), (REACTOR_HOTTEST_C, 3.0e6)];
 
 /// The machine's colours from the least to the most, sRGB.
 ///
@@ -628,3 +651,29 @@ pub const REACTOR_KEY_SRGB: [[u8; 3]; 4] = [
     [255, 180, 60],
     [150, 255, 185],
 ];
+
+/// The colours of the reactor's charts, in sRGB: fusion's power, the power put in, the ions, and what has no other (the
+/// electrons, the gain, the current).
+///
+/// **Why this value.** The first three are told apart by colour-blind eyes on a dark ground: checked by the `dataviz` skill's
+/// `validate_palette.js` on `#141414`, 2026-12-27. The last is a pale grey.
+///
+/// **Used by.** `ui::reactor_hud`.
+///
+/// **If you change it.** Check them again; the ions drawn have their own colours, [`REACTOR_KEY_SRGB`].
+pub const REACTOR_LINE_SRGB: [[u8; 3]; 4] = [
+    [0x39, 0x87, 0xe5],
+    [0xd9, 0x59, 0x26],
+    [0x19, 0x9e, 0x70],
+    [0xc3, 0xc2, 0xb7],
+];
+
+/// The highest gain the chart shows.
+///
+/// **Why this value.** Chosen: twice ITER's aim. With its heating off a plasma still burning gains hundreds for a moment,
+/// and the rest would be a flat line under that.
+///
+/// **Used by.** `ui::reactor_hud`.
+///
+/// **If you change it.** What is above runs along the top.
+pub const REACTOR_GAIN_TOP: f64 = 20.0;

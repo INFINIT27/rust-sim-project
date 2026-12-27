@@ -2127,6 +2127,15 @@ pub const REACTOR_CLOUD_M: f64 = 0.05;
 /// **If you change it.** Hotter, and it is off along the field sooner.
 pub const REACTOR_COLD_KEV: f64 = 0.03;
 
+/// How much brighter the plasma's glow gets at most as a disruption takes its heat, over what it was.
+///
+/// **Why this value.** Chosen, to be seen: a real one's light goes up far more, as much of that heat can leave as light.
+///
+/// **Used by.** `render::reactor::flash`.
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_FLASH: f32 = 6.0;
+
 /// How much brighter that fuel is drawn than the rest, over the rest's.
 ///
 /// **Why this value.** Chosen: a pellet's cloud stands out against the plasma, and fades as it warms.

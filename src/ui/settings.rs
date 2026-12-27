@@ -41,7 +41,9 @@ use crate::projects::catalog::{CatalogEntry, Project};
 use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::creek::CreekSettings;
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
-use crate::projects::fluids::reactor::{ReactorMachine, ReactorSettings, SectionQuantity};
+use crate::projects::fluids::reactor::{
+    EdgeChoice, ReactorMachine, ReactorSettings, SectionQuantity,
+};
 use crate::projects::fluids::stream::StreamSettings;
 use crate::projects::interstellar::catalog::ExperimentId;
 use crate::projects::interstellar::constants::{
@@ -1960,6 +1962,23 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                 )
 .slide(|_| 0.3..=2.0)
                 .hint("How well the plasma holds its heat; 1 is the usual, by experiments."),
+                Field::<ReactorSettings>::choice(
+                    "Confinement mode",
+                    &EdgeChoice::ALL,
+                    |e| e.label().to_string(),
+                    |g| g.edge,
+                    |g, e| g.edge = e,
+                )
+                .hint(
+                    "With enough heating a plasma goes over from L-mode to H-mode, which holds its heat about twice \
+                     as long.",
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Disruptions",
+                    "Lose the plasma if it is held past a limit for a second, as a real one would be",
+                    |g| g.disruptions,
+                    |g, v| g.disruptions = v,
+                ),
                 Field::<ReactorSettings>::number(
                     "Discharge pace",
                     |g| g.discharge_pace,
@@ -1986,6 +2005,14 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                 )
                 .hint("Choosing one sets its field, current, density, heating, pellets and gas too.")
                 .applies(restart),
+                Field::<ReactorSettings>::toggle(
+                    "Run as a pulse",
+                    "Bring the current up, burn until the coils' flux is used up, and bring it down, as a real one does; \
+                     otherwise it is at full current for as long as you like",
+                    |g| g.pulse,
+                    |g, v| g.pulse = v,
+                )
+                .applies(restart),
                 Field::<ReactorSettings>::number(
                     "Starting temperature (keV)",
                     |g| g.start_kev,
@@ -2002,7 +2029,7 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     0.02..=1.0,
                     0.01,
                 )
-                .hint("The share of the density there before any more fuel is put in.")
+                .hint("The share of the density there before any more fuel is put in. A pulse starts with what its current is to have.")
                 .applies(restart),
                 Field::<ReactorSettings>::count(
                     "Fuel ions",
@@ -2084,6 +2111,12 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     |g, v| g.show_machine = v,
                 ),
                 Field::<ReactorSettings>::toggle(
+                    "Cut open",
+                    "Cut a piece out of the machine to see in. Off, it is whole: fly inside to see the plasma",
+                    |g| g.cut_open,
+                    |g, v| g.cut_open = v,
+                ),
+                Field::<ReactorSettings>::toggle(
                     "Cut-through panel",
                     "Show the machine cut through, by temperature and by pressure, at the lower right",
                     |g| g.show_cutaway,
@@ -2091,7 +2124,7 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                 ),
                 Field::<ReactorSettings>::toggle(
                     "Section",
-                    "Draw the coloured cut through the plasma",
+                    "Draw the coloured cut through the plasma, where the machine is cut open",
                     |g| g.show_section,
                     |g, v| g.show_section = v,
                 ),
