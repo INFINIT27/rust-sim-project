@@ -765,7 +765,7 @@ pub fn gravity_interval_label(ticks: u32) -> String {
 
 /// Every gravity interval the menu offers: the powers of two up to [`MAX_GRAVITY_INTERVAL`].
 pub fn gravity_intervals() -> &'static [u32] {
-    const ALL: [u32; 5] = [1, 2, 4, 8, 16];
+    const ALL: [u32; 5] = [1, 2, 4, 8, 16]; // ALGORITHM CONSTANT: what a sampler can do
     let count = ALL
         .iter()
         .take_while(|&&ticks| ticks <= MAX_GRAVITY_INTERVAL)

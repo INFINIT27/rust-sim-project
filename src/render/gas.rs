@@ -858,7 +858,7 @@ pub fn gas_keys_system(
 /// particles are finer smoke and not a solid white one. The streaks in the box at the wind's speed,
 /// each as long as `streak_steps` carries it and as wide as [`GAS_SMOKE_WIDTH_CELLS`] with soft
 /// edges (two thirds of its opacity on average), lie so many deep over the layer; together they come
-/// to [`SMOKE_DEPTH`].
+/// to `SMOKE_DEPTH`.
 pub fn smoke_opacity(setup: &TracerSetup, rake: Rake, nx: usize) -> f32 {
     let layer = (rake[1] - rake[0]).max(1.0) * nx as f32;
     let shown = setup.particles as f32 / SMOKE_LIFE_CROSSINGS;
@@ -867,7 +867,7 @@ pub fn smoke_opacity(setup: &TracerSetup, rake: Rake, nx: usize) -> f32 {
 }
 
 /// How opaque each streak of the exhaust is drawn, for `count` particles from `jets` with `behind`
-/// nodes of box behind them: as [`smoke_opacity`], to [`EXHAUST_DEPTH`], over a plume as wide as the
+/// nodes of box behind them: as [`smoke_opacity`], to `EXHAUST_DEPTH`, over a plume as wide as the
 /// nozzles stand.
 pub fn exhaust_opacity(jets: &[Jet], behind: f32, count: u32) -> f32 {
     let Some(first) = jets.first() else {

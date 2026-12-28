@@ -22,7 +22,7 @@ use super::plant::Yield;
 use super::power::PowerFlow;
 
 /// A year, in seconds.
-const YEAR_S: f64 = 365.25 * 86_400.0;
+const YEAR_S: f64 = 365.25 * 86_400.0; // ALGORITHM CONSTANT: a Julian year
 
 /// How long a machine lasts that burns like this without a break.
 #[derive(Clone, Copy, Debug, PartialEq)]

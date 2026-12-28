@@ -67,17 +67,17 @@
 use bevy::math::DVec3;
 
 /// `MΩ` at the innermost stable circular orbit of a test mass about `M`: `6^{−3/2}`.
-pub const ISCO_FREQUENCY: f64 = 0.068_041_381_743_977_17;
+pub const ISCO_FREQUENCY: f64 = 0.068_041_381_743_977_17; // ALGORITHM CONSTANT: 6^(-3/2)
 
 /// Barausse & Rezzolla (2009), eq. (2) and the text after eq. (3): `t₂`.
-pub const REMNANT_SPIN_T2: f64 = -3.5171;
+pub const REMNANT_SPIN_T2: f64 = -3.5171; // ALGORITHM CONSTANT: the published fit's
 
 /// Barausse & Rezzolla (2009), eq. (3): `t₃`.
-pub const REMNANT_SPIN_T3: f64 = 2.5763;
+pub const REMNANT_SPIN_T3: f64 = 2.5763; // ALGORITHM CONSTANT: the published fit's
 
 /// Barausse, Morozova & Rezzolla (2012), eq. (12): `p₀`, the energy an equal-mass binary of holes
 /// not spinning radiates, over `M`.
-pub const RADIATED_ENERGY_P0: f64 = 0.04827;
+pub const RADIATED_ENERGY_P0: f64 = 0.04827; // ALGORITHM CONSTANT: the published fit's
 
 /// Which post-Newtonian terms [`relative_acceleration`] adds to Newton's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,7 +249,7 @@ impl BinaryOrbit {
 
     /// How near the two next come, from an orbit that is closing in or at its farthest. `None` if they fall together first.
     fn next_nearest(mut self, terms: PostNewtonian) -> Option<f64> {
-        const STEPS_A_PERIOD: f64 = 1.0e-3;
+        const STEPS_A_PERIOD: f64 = 1.0e-3; // ALGORITHM CONSTANT: the integrator's step
         loop {
             let r = self.separation.length();
             if r < 2.0 || !r.is_finite() {

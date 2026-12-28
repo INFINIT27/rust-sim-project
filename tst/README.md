@@ -17,6 +17,7 @@ conventional `tests/`, so Cargo is pointed at it explicitly in `Cargo.toml`.
 | `icon_tests.rs` | Unit tests for `src/icon.rs`: the drawing holds the SVG's numbers, each shape lies where the SVG puts it, the pixels are the logo with smoothed edges, and an app without windows is left alone. |
 | `headless_app.rs` | The app as a whole: builds `MinimalPlugins` + `ScenePlugin`, ticks 5 frames, asserts the Scene↔ECS mirror invariants. Declared as a `[[test]]` target in `Cargo.toml`. |
 | `ACCURACY.md`, `accuracy_tests.rs` | The ledger of what each experiment shows, what reckons it and which test holds the two together; and the `[[test]]` target that fails when something shown is not in it, or a test it names is gone. The rule is [`accuracy.md`](../.claude/steering/accuracy.md). |
+| `conventions_tests.rs` | The `[[test]]` target that fails when a directory has no `README.md`, one leaves out a file or says how many tests there are, or a constant is neither in a `constants.rs` nor marked. |
 | `core/` | Unit + property tests for `src/core/`. |
 | `collision/` | Unit + property tests for `src/collision/`, including the end-to-end "the spheres bounce instead of phasing through" check. |
 | `compute/` | Unit tests for `src/compute/`: the GPU particle stepper, including the whole giant impact on the GPU. The `*_gpu_tests.rs` need a GPU and fail without one; see [GPU tests](#gpu-tests). |

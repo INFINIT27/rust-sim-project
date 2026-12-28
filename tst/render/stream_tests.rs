@@ -203,6 +203,53 @@ fn the_beds_mesh_has_a_bank_beyond_each_wall_where_asked() {
     assert_eq!(bed_mesh(&valley).count_vertices(), nx * ny);
 }
 
+/// Of both experiments as shipped: the bed drawn is the bed the water runs over, the surface drawn is
+/// at each wet cell's level, both end where the grid does, and next to no water goes undrawn.
+#[test]
+fn the_bed_and_the_water_are_drawn_where_the_solver_has_them() {
+    use crate::render::constants::WATER_SURFACE_FILM_M;
+    use crate::render::water_surface::surface_point;
+    let stream = stream_setup(&StreamSettings::default());
+    let creek = creek_setup(&CreekSettings::default());
+    for (setup, banks) in [(stream, 3), (creek, 0)] {
+        let water = &setup.water;
+        let (nx, ny) = water.size();
+        let (dx, dy) = water.cell();
+        let mesh = bed_mesh(&setup);
+        let Some(bevy::render::mesh::VertexAttributeValues::Float32x3(bed)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("no positions");
+        };
+        let (cells, params) = (cells_of(water), Params::of(water));
+        let grid = SurfaceGrid::of(&params);
+        let (mut all, mut undrawn) = (0.0, 0.0);
+        for j in 0..ny {
+            for i in 0..nx {
+                let drawn = bed[(j + banks) * nx + i];
+                assert!((f64::from(drawn[1]) - water.bed(i, j)).abs() < 1e-5);
+                let surface = surface_point(&cells, &grid, i as i32, j as i32);
+                assert!((surface[0] - drawn[0]).abs() < 1e-4, "{i} {j}");
+                assert!((surface[2] - drawn[2]).abs() < 1e-4, "{i} {j}");
+                // Within half a cell of its own middle, and only at the edge.
+                let (x, y) = water.centre(i, j);
+                let middle = world_point(x, y, 0.0, nx as f64 * dx, ny as f64 * dy);
+                let edge = i == 0 || j == 0 || i == nx - 1 || j == ny - 1;
+                let off = (surface[0] - middle.x).hypot(surface[2] - middle.z);
+                assert!(off < if edge { 0.71 * dx.max(dy) as f32 } else { 1e-4 });
+                let depth = water.depth(i, j);
+                all += depth;
+                if depth > f64::from(WATER_SURFACE_FILM_M) {
+                    assert!((f64::from(surface[1]) - water.surface(i, j)).abs() < 1e-5);
+                } else {
+                    undrawn += depth;
+                }
+            }
+        }
+        assert!(all > 0.0 && undrawn < 1e-3 * all, "{undrawn} of {all}");
+    }
+}
+
 #[test]
 fn the_readout_sums_the_outflow_and_finds_the_fastest_water() {
     // Two rows of three 0.5 m cells; the last column carries 0.3 and 0.5 m²/s out.

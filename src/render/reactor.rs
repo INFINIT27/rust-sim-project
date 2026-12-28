@@ -114,6 +114,7 @@ const ASH: usize = 4; // ALGORITHM CONSTANT: an index
 const LINES: usize = 5; // ALGORITHM CONSTANT: an index
 /// The section's colours from none to the most, linear: black through red and orange to white.
 const HEAT: [[f32; 3]; 5] = [
+    // ALGORITHM CONSTANT: the shader's twin
     [0.004, 0.003, 0.02],
     [0.13, 0.01, 0.15],
     [0.62, 0.05, 0.04],

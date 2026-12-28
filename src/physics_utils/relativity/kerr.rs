@@ -62,13 +62,13 @@ use super::constants::SPEED_OF_LIGHT_M_S;
 use crate::physics_utils::physics_constants::GRAVITATIONAL_CONSTANT;
 
 /// The Stefan–Boltzmann constant, `σ`, in W·m⁻²·K⁻⁴ (exact since the 2019 SI).
-pub const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
+pub const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8; // ALGORITHM CONSTANT: CODATA's value
 
 /// The proton mass, in kilograms (CODATA 2018). Sets the Eddington limit.
-pub const PROTON_MASS_KG: f64 = 1.672_621_923_69e-27;
+pub const PROTON_MASS_KG: f64 = 1.672_621_923_69e-27; // ALGORITHM CONSTANT: CODATA's value
 
 /// The Thomson cross-section of the electron, in m² (CODATA 2018). Sets the Eddington limit.
-pub const THOMSON_CROSS_SECTION_M2: f64 = 6.652_458_732_1e-29;
+pub const THOMSON_CROSS_SECTION_M2: f64 = 6.652_458_732_1e-29; // ALGORITHM CONSTANT: CODATA's value
 
 /// Whether `spin` is a usable dimensionless spin: finite and in `[0, 1)`.
 ///

@@ -521,3 +521,51 @@ fn a_tracer_rides_the_sheet_down_to_the_pool() {
     assert!((30..60).contains(&fell), "{fell} hundredths in the air");
     assert!(landed_at.unwrap() > 8.4, "{landed_at:?}");
 }
+
+/// What the panel and the picture show of the stream as shipped, on cells half as wide: the same but for
+/// the two peaks, which are one cell's and rise a little. Seconds on a GPU, many minutes on the
+/// processor that stands in for one on GitHub.
+#[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "a long GPU run; runs with the heavy-tests feature"
+)]
+fn cells_half_as_wide_show_the_same_stream() {
+    let settle = |cell_m| {
+        let settings = StreamSettings {
+            cell_m,
+            ..StreamSettings::default()
+        };
+        let mut gpu = on_gpu(&build_stream(&settings));
+        run(&mut gpu, 80.0);
+        let area = f64::from(gpu.params().dx) * f64::from(gpu.params().dy);
+        (gpu.read_cells(), gpu.stats(), area)
+    };
+    let shipped = StreamSettings::default().cell_m;
+    let (coarse, says, area) = settle(shipped);
+    let (fine, finer, fine_area) = settle(0.5 * shipped);
+    let near = |a: f64, b: f64, within: f64| assert!((a / b - 1.0).abs() < within, "{a} {b}");
+    let volume = |s: &Stats, area| f64::from(s.depth_sum) * area;
+    near(volume(&says, area), volume(&finer, fine_area), 0.01);
+    near(f64::from(says.outflow), f64::from(finer.outflow), 0.01);
+    near(f64::from(says.max_speed), f64::from(finer.max_speed), 0.05);
+    near(
+        f64::from(says.max_froude),
+        f64::from(finer.max_froude),
+        0.08,
+    );
+    // The depth, against the mean of the four cells in each.
+    let nx = (StreamSettings::default().length_m / shipped).round() as usize;
+    let mut off: Vec<f32> = (0..coarse.len())
+        .map(|k| {
+            let (i, j) = (2 * (k % nx), 2 * (k / nx));
+            let four = [(0, 0), (1, 0), (0, 1), (1, 1)];
+            let mean = four.map(|(a, b)| fine[(j + b) * 2 * nx + i + a][0]);
+            (coarse[k][0] - mean.iter().sum::<f32>() / 4.0).abs()
+        })
+        .collect();
+    off.sort_by(f32::total_cmp);
+    // All but the edges of rocks and of the sill, where a cell is wet on one grid and dry on the other.
+    let most = off[off.len() * 98 / 100];
+    assert!(most < 0.02, "{most} m");
+}

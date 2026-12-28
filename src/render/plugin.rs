@@ -388,7 +388,7 @@ fn to_bevy_color(c: Color) -> BevyColor {
 ///   visible 3D shading (the PBR default material is matte-white and
 ///   would render as a uniform silhouette without a light).
 /// - For every `(id, body)` in `scene.iter()`, spawns a `PbrBundle`
-///   tagged with [`MirroredBody(id)`], whose `mesh`, `material`, and
+///   tagged with `MirroredBody(id)`, whose `mesh`, `material`, and
 ///   `transform` are derived from `body`. After this system runs,
 ///   `count_entities_with::<MirroredBody>() == scene.props.len()`
 ///   (Requirement 3.5), which is what the headless test in task 7.9

@@ -95,7 +95,7 @@ pub fn natural_share(machine: &Tokamak, density_m3: f64) -> f64 {
 }
 
 /// The share of what leaks across the edge that seeps, and does not burst.
-pub(super) const SEEPS: f64 = 1.0 - BURST_POWER;
+pub(super) const SEEPS: f64 = 1.0 - BURST_POWER; // ALGORITHM CONSTANT: what is left of one
 
 #[cfg(test)]
 #[path = "../../../tst/physics_utils/plasma/instabilities_tests.rs"]

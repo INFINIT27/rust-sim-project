@@ -998,7 +998,7 @@ pub const REACTOR_BURST_LASTS_S: f64 = 5.0e-4;
 ///
 /// **Why this value.** Chosen: ten steps from one crash to the next.
 ///
-/// **Used by.** [`reactor_system`](crate::render::reactor::reactor_system).
+/// **Used by.** `render::reactor`'s `run_reactor_system`.
 ///
 /// **If you change it.** Finer is smoother, and draws the ions' places anew as much oftener.
 pub const REACTOR_CORE_FOLLOWS: f64 = 0.1;
@@ -2825,7 +2825,7 @@ pub type Plate = ([(f64, f64); 2], f64, bool);
 /// **Why this value.** After ITER's (*Plant Description Document*, G A0 FDR 1 01-07-13 R1.0 (2001), ch. 2.1, §2.1.2.1, read 2026-12-27): keys where the coils leave the inner leg, above and below, and four *outer intercoil structures*, "located respectively above the upper ports", above and below the ports at the middle, and
 /// "below the divertor ports", of plates "with a thickness of about 130 mm". How far each goes is **chosen**, between the ports, ducts and pipes as they are drawn; and how thick the keys are together.
 ///
-/// **Used by.** [`braces`](crate::projects::fluids::reactor_frame::braces).
+/// **Used by.** [`braced`](crate::projects::fluids::reactor_frame::braced).
 ///
 /// **If you change it.** Change the model too: `BRACES` in `tools/blender/reactor.py`.
 pub const REACTOR_BRACES_SHORT_M: [Plate; 6] = [

@@ -334,7 +334,7 @@ impl Mission {
 
 /// Why there is no flight, for the status line.
 fn why_not(reason: &NoFlight, names: &BodyNames, origin: BodyId, target: BodyId) -> String {
-    const AU_M: f64 = 1.495_978_707e11;
+    const AU_M: f64 = 1.495_978_707e11; // ALGORITHM CONSTANT: the IAU's definition
     match reason {
         NoFlight::OutOfReach(reach) => format!(
             "out of reach: no direct path, and no gravity-assist route within 12 years. Leaving {} \
@@ -381,8 +381,8 @@ fn why_not(reason: &NoFlight, names: &BodyNames, origin: BodyId, target: BodyId)
 
 /// A duration for the status line: hours under two days, days under two years, then years.
 pub fn span(seconds: f64) -> String {
-    const DAY_S: f64 = 86_400.0;
-    const YEAR_S: f64 = 365.25 * DAY_S;
+    const DAY_S: f64 = 86_400.0; // ALGORITHM CONSTANT: a unit
+    const YEAR_S: f64 = 365.25 * DAY_S; // ALGORITHM CONSTANT: a Julian year
     if seconds < 2.0 * DAY_S {
         format!("{:.1} h", seconds / 3_600.0)
     } else if seconds < 2.0 * YEAR_S {

@@ -53,7 +53,7 @@ pub enum GpuPhase {
 }
 
 /// How many phases there are.
-pub const GPU_PHASES: usize = 11;
+pub const GPU_PHASES: usize = 11; // ALGORITHM CONSTANT: how many phases there are
 
 impl GpuPhase {
     /// Every phase, in the order they run.
@@ -124,7 +124,7 @@ pub fn gpu_profile_enabled() -> bool {
 pub struct GpuProfile {
     /// Frames timed.
     pub frames: u32,
-    /// Milliseconds of GPU time in each phase, a frame, by [`GpuPhase::index`].
+    /// Milliseconds of GPU time in each phase, a frame, by `GpuPhase::index`.
     pub phase_ms: [f64; GPU_PHASES],
     /// Milliseconds from the start of a frame's first timed pass to the end of its last.
     pub span_ms: f64,
@@ -307,7 +307,7 @@ impl Totals {
 }
 
 /// The most passes one frame can time: two timestamps each, in one query set of `wgpu`'s largest.
-pub(crate) const MAX_SPANS: usize = wgpu::QUERY_SET_MAX_QUERIES as usize / 2;
+pub(crate) const MAX_SPANS: usize = wgpu::QUERY_SET_MAX_QUERIES as usize / 2; // ALGORITHM CONSTANT: WebGPU's limit on a query set
 
 /// The timer's query set and read-back, and the sums so far.
 pub(crate) struct GpuProfiler {

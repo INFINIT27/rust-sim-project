@@ -135,6 +135,9 @@ fn a_meshed_sphere_s_field_is_a_sphere_s_distance() {
         (area / disc - 1.0).abs() < 0.01,
         "frontal area {area} against {disc}"
     );
+    // And so is the solid's that the gas meets.
+    let met = field.frontal_area();
+    assert!((met / disc - 1.0).abs() < 0.02, "{met} against {disc}");
     // Far outside its grid, outside.
     assert!(field.distance([100.0, 0.0, 0.0]) > 50.0);
 }

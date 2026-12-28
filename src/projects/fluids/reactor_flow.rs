@@ -55,7 +55,7 @@ pub struct Vessel {
 
 impl Vessel {
     /// Where the plasma's inner side is in the model.
-    const INNER_M: f64 = ITER.major_radius_m - ITER.minor_radius_m;
+    const INNER_M: f64 = ITER.major_radius_m - ITER.minor_radius_m; // ALGORITHM CONSTANT: ITER's own, worked out
 
     /// `machine`'s.
     pub fn of(machine: &Tokamak) -> Self {
@@ -571,7 +571,7 @@ fn tail(path: &Path, gone_m: f64, long_m: f64, bright: f64, open: bool) -> Vec<f
 
 /// `count` streaks spread along `paths` at `clock_s`, out of `room`, whose segments are all written: those of
 /// streaks there are not are dark. Which path streak `k` is on, and how far along at the start, is always the
-/// same, and differs between `kind`s. `open` as for [`tail`].
+/// same, and differs between `kind`s. `open` as for `tail`.
 pub fn streaks(
     paths: &[Path],
     count: usize,

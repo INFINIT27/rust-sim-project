@@ -67,10 +67,12 @@
 //!
 //! # What is not here
 //!
-//! - **A solver for general relativity.** [`gravity`] is closed-form results around one spherical,
-//!   non-rotating mass: no geodesics, no rotating masses, no gravitational waves. The crate's
-//!   integrator is still Newtonian, so a simulated Mercury does not precess; the module only says by
-//!   how much it should.
+//! - **A solver for Einstein's equations.** The spacetimes here are given, not worked out: [`gravity`]
+//!   is one mass that does not spin, [`kerr`] one that does, [`wormhole`] a throat, and
+//!   [`superposed`] two holes added together, which is an approximation. [`binary`] follows two holes
+//!   by post-Newtonian formulas, with what gravitational waves take, up to a fitted merger. Among
+//!   ordinary bodies the crate's integrator is still Newtonian, so a simulated Mercury does not
+//!   precess; [`gravity`] only says by how much it should.
 //! - **Collisions beyond one axis and two bodies**, and collisions involving light.
 //! - **Orientation under boosts**: no rotation matrices, no Thomas precession rate.
 //! - **Electromagnetism**, and anything that draws what a fast observer would see.

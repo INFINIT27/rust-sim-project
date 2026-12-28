@@ -1,6 +1,6 @@
 //! Our own reactor's designs held against each other: what one comes to, in the figures it was chosen for.
 //!
-//! The first, of `7 m`, is kept as it was on 2026-12-27 in [`REACTOR_FIRST`], so that a later design is held against what was reached then and not against
+//! The first, of `7 m`, is kept as it was on 2026-12-27 in [`REACTOR_FIRST`](crate::projects::fluids::constants::REACTOR_FIRST), so that a later design is held against what was reached then and not against
 //! what the same machine would come to after the physics here has changed. A test says when the two part.
 
 use crate::physics_utils::plasma::endurance::Wear;

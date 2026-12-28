@@ -94,7 +94,7 @@ pub const CHARTS: [Chart; 5] = [
 ];
 
 /// Which of [`CHARTS`] is the mass.
-pub const MASS: usize = 4;
+pub const MASS: usize = 4; // ALGORITHM CONSTANT: its place in the list above
 
 /// What is enlarged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -358,7 +358,7 @@ pub enum Fate {
 /// How far past the inner edge, as a multiple of it, a clump flung back out rejoins the disc.
 ///
 /// A little outside the edge, so a clump that only grazes it is not counted back at once.
-pub const REJOIN_EDGE: f64 = 1.1;
+pub const REJOIN_EDGE: f64 = 1.1; // ALGORITHM CONSTANT: where two pictures of the gas meet
 
 /// A falling clump at `x` moving at `v`, `dt` later, round `holes` with the disc's inner edge at
 /// `inner`.

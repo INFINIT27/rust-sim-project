@@ -359,7 +359,7 @@ pub const DETAILS: [Detail; 3] = [
 
 /// Where NASA SVS visualization 4851, "Deep Star Maps 2020", keeps its files.
 ///
-/// **Why this value.** The download links on https://science.nasa.gov/svs/deep-star-maps-2020.
+/// **Why this value.** The download links on <https://science.nasa.gov/svs/deep-star-maps-2020>.
 ///
 /// **Used by.** [`crate::sky::fetch::fetch`].
 ///

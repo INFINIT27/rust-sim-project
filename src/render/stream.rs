@@ -287,7 +287,20 @@ pub fn grid_normals(positions: &[[f32; 3]], columns: usize, rows: usize) -> Vec<
     normals
 }
 
-/// The bed's mesh: the cell centres in the experiment's colours and, where it has banks for walls
+/// `at`, the middle of the `k`th of `count` cells, or the grid's edge (`0` or `extent`) if it is the
+/// first or the last.
+fn out_to_edge(at: f64, k: usize, count: usize, extent: f64) -> f64 {
+    if k == 0 {
+        0.0
+    } else if k == count - 1 {
+        extent
+    } else {
+        at
+    }
+}
+
+/// The bed's mesh: the cell centres in the experiment's colours, the outermost moved out to the grid's
+/// edge as the water's are ([`crate::render::water_surface`]), and, where it has banks for walls
 /// ([`FluidSetup::banks`]), beyond each wall a bank that stands [`STREAM_BANK_HEIGHT_M`] above the
 /// edge's bed, straight up as the wall is in the solver, with a grassy top [`STREAM_BANK_WIDTH_M`]
 /// wide. Three rows of vertices per bank: the wall's foot and its top at the same `y`, then the
@@ -305,7 +318,7 @@ pub fn bed_mesh(setup: &FluidSetup) -> Mesh {
     let earth = [0.30, 0.22, 0.15, 1.0];
     for r in 0..rows {
         for i in 0..nx {
-            let (x, _) = water.centre(i, 0);
+            let x = out_to_edge(water.centre(i, 0).0, i, nx, length);
             let south = water.bed(i, 0);
             let north = water.bed(i, ny - 1);
             let (y, z, colour) = if setup.banks && r < 3 {
@@ -326,7 +339,7 @@ pub fn bed_mesh(setup: &FluidSetup) -> Mesh {
                 }
             } else {
                 let j = r - bank_rows;
-                let (_, y) = water.centre(i, j);
+                let y = out_to_edge(water.centre(i, j).1, j, ny, width);
                 (y, water.bed(i, j), setup.bed_colours[j * nx + i])
             };
             positions.push(world_point(x, y, z, length, width).into());

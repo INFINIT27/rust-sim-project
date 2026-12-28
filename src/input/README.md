@@ -205,7 +205,7 @@ ignoring it, so dismissing the menu cannot reveal a forgotten picker with `Enter
 
 ## Where the tests are
 
-`tst/input/camera_tests.rs` — 6 tests. Note the coverage is thin: only
+`tst/input/camera_tests.rs` — Note the coverage is thin: only
 `clamp_pitch` and a no-camera, no-window smoke test are exercised. Requirements
 10.2–10.9 (capture, mouse-look, WASD, boost) are **unverified**, though they are
 headlessly testable by spawning `(Camera3d, Transform, FreeFlyController)` plus

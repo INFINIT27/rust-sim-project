@@ -84,34 +84,34 @@ pub const PARTICLES_SHADER: &str = include_str!("particles.wgsl");
 
 /// `f32`s per particle in the buffers: position and radius, velocity and mass, spin and heat,
 /// material, thermal, the equation of state's cold and decay parameters, and the fluid state.
-const FLOATS_PER_PARTICLE: usize = 32;
+const FLOATS_PER_PARTICLE: usize = 32; // ALGORITHM CONSTANT: the shader's layout
 
 /// Bytes per particle, per force record, per integrator slot (five vec4s; `Slot` in the shader), and
 /// per tree node.
-const BYTES_PER_PARTICLE: u64 = (FLOATS_PER_PARTICLE * 4) as u64;
-const BYTES_PER_FORCE: u64 = 32;
-const BYTES_PER_SLOT: u64 = 80;
-const BYTES_PER_NODE: u64 = 112;
+const BYTES_PER_PARTICLE: u64 = (FLOATS_PER_PARTICLE * 4) as u64; // ALGORITHM CONSTANT: the shader's layout
+const BYTES_PER_FORCE: u64 = 32; // ALGORITHM CONSTANT: the shader's layout
+const BYTES_PER_SLOT: u64 = 80; // ALGORITHM CONSTANT: the shader's layout
+const BYTES_PER_NODE: u64 = 112; // ALGORITHM CONSTANT: the shader's layout
 /// Bytes per fluid state (density, pressure, sound speed, largest viscosity `μ`).
-const BYTES_PER_SPH: u64 = 16;
+const BYTES_PER_SPH: u64 = 16; // ALGORITHM CONSTANT: the shader's layout
 /// Bytes per sort entry: a Morton key and a particle index.
-const BYTES_PER_KEY: u64 = 8;
+const BYTES_PER_KEY: u64 = 8; // ALGORITHM CONSTANT: the shader's layout
 /// Bytes of the `Params` uniform; must match `particles.wgsl`.
-const PARAMS_BYTES: u64 = 128;
+const PARAMS_BYTES: u64 = 128; // ALGORITHM CONSTANT: the shader's layout
 /// Bytes of the `Control` record; must match `particles.wgsl`.
-const CONTROL_BYTES: u64 = 80;
+const CONTROL_BYTES: u64 = 80; // ALGORITHM CONSTANT: the shader's layout
 
 /// The stride between the per-level records the tree refit reads with a dynamic offset: the
 /// alignment every device accepts for one.
-const LEVEL_STRIDE: u64 = 256;
+const LEVEL_STRIDE: u64 = 256; // ALGORITHM CONSTANT: WebGPU's offset alignment
 
 /// Bits of the `Params` flags; must match `particles.wgsl`.
-const GRAVITY_DIRECT: u32 = 1;
-const GRAVITY_TREE: u32 = 2;
-const NEIGHBOURS_PAIRS: u32 = 4;
-const NEIGHBOURS_TREE: u32 = 8;
-const NEIGHBOURS_GRID: u32 = 16;
-const GRAVITY_GROUP: u32 = 32;
+const GRAVITY_DIRECT: u32 = 1; // ALGORITHM CONSTANT: a flag of the shader's
+const GRAVITY_TREE: u32 = 2; // ALGORITHM CONSTANT: a flag of the shader's
+const NEIGHBOURS_PAIRS: u32 = 4; // ALGORITHM CONSTANT: a flag of the shader's
+const NEIGHBOURS_TREE: u32 = 8; // ALGORITHM CONSTANT: a flag of the shader's
+const NEIGHBOURS_GRID: u32 = 16; // ALGORITHM CONSTANT: a flag of the shader's
+const GRAVITY_GROUP: u32 = 32; // ALGORITHM CONSTANT: a flag of the shader's
 
 /// How the GPU sums gravity.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -467,18 +467,18 @@ pub struct GpuParticles {
 }
 
 /// The deepest tree the level buffer has room for: `2^32` leaves, more than any buffer holds.
-const MAX_LEVELS: u64 = 32;
+const MAX_LEVELS: u64 = 32; // ALGORITHM CONSTANT: a tree over at most 2^32 slots
 
 /// The level buffer's records: one per tree level, then one per bitonic stage `(j, k)` at
 /// [`sort_record`]. `32` sequence lengths and `32` partner distances each.
-const LEVEL_RECORDS: u64 = MAX_LEVELS + MAX_LEVELS * MAX_LEVELS + MAX_SCAN_LEVELS;
+const LEVEL_RECORDS: u64 = MAX_LEVELS + MAX_LEVELS * MAX_LEVELS + MAX_SCAN_LEVELS; // ALGORITHM CONSTANT: the shader's layout
 
 /// The first of the records the cell list's prefix sum reads, one a level: the segment it scans.
-const SCAN_RECORD: u64 = MAX_LEVELS + MAX_LEVELS * MAX_LEVELS;
+const SCAN_RECORD: u64 = MAX_LEVELS + MAX_LEVELS * MAX_LEVELS; // ALGORITHM CONSTANT: the shader's layout
 /// The most levels the prefix sum can need: each level is `256` times shorter than the last.
-const MAX_SCAN_LEVELS: u64 = 8;
+const MAX_SCAN_LEVELS: u64 = 8; // ALGORITHM CONSTANT: a scan over at most 2^32 cells
 /// Values one workgroup of the prefix sum scans: `GPU_WORKGROUP_SIZE` threads, four each.
-const SCAN_BLOCK: usize = 4 * GPU_WORKGROUP_SIZE as usize;
+const SCAN_BLOCK: usize = 4 * GPU_WORKGROUP_SIZE as usize; // ALGORITHM CONSTANT: the shader's layout
 
 /// The prefix sum's levels over `values` values, as (first, length) segments of one buffer, each
 /// level's segment followed at once by the next's (the block totals); and the buffer's length.

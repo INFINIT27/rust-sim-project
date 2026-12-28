@@ -7,7 +7,7 @@ use bevy_egui::{egui, EguiContexts, EguiPlugin};
 use crate::bindings::{key_label, keymap_or_default, Action, KeyMap};
 use crate::projects::fluids::gas::{mach_warning, GasSettings};
 use crate::render::gas::{expected_strouhal, GasProblem, GasView, GridView};
-use crate::ui::constants::MENU_SECTION_GAP_PX;
+use crate::ui::constants::{GAS_FRONT_GROWN_SHOWN, MENU_SECTION_GAP_PX};
 use crate::ui::menu::SettingsRow;
 use crate::ui::stream_hud::key_hint;
 
@@ -33,6 +33,19 @@ pub fn layer_text(grid: &GridView, height: f64) -> String {
         row + 1.0,
         grid.size[2]
     )
+}
+
+/// What to say of a shape whose front the gas meets is `grown` times the front drawn
+/// ([`GasRun::front_grown`](crate::projects::fluids::gas::GasRun::front_grown)): nothing below
+/// [`GAS_FRONT_GROWN_SHOWN`].
+pub fn thickened_text(grown: f64) -> Option<String> {
+    (grown >= GAS_FRONT_GROWN_SHOWN).then(|| {
+        format!(
+            "thickened for the grid: the front the gas meets is {:.0}% larger than drawn, so the \
+             drag likely reads high. More nodes across the shape lessen it.",
+            (grown - 1.0) * 100.0
+        )
+    })
 }
 
 /// What the gas is doing, a row a figure: for the panel.
@@ -110,6 +123,9 @@ pub fn gas_rows(view: &GasView) -> Vec<SettingsRow> {
     }
     if let Some(caution) = mach_warning(run.mach) {
         rows.insert(3, row("Caution", caution));
+    }
+    if let Some(text) = thickened_text(run.front_grown) {
+        rows.insert(1, row("Thin parts", text));
     }
     let shedding = match (read.strouhal, expected_strouhal(view)) {
         (Some(st), Some(roshko)) => format!("St {st:.3} (Roshko: {roshko:.3})"),

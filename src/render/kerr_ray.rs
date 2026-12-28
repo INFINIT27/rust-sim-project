@@ -654,7 +654,7 @@ pub fn tone_map(radiance: Vec3, exposure: f32) -> Vec3 {
 }
 
 /// Below this much light still let through, a ray stops: what is behind can no longer show.
-pub const OPAQUE_TRANSMITTANCE: f32 = 0.02;
+pub const OPAQUE_TRANSMITTANCE: f32 = 0.02; // ALGORITHM CONSTANT: the march's stop
 
 /// What a pixel shows, as the shader composites it: `(rgb, alpha)`, with `rgb` tone-mapped
 /// ([`tone_map`] at `shading`'s exposure) and not premultiplied.
@@ -723,10 +723,10 @@ pub fn unit(h: u32) -> f32 {
 
 /// The star field's layers: cells per radian, the chance a cell holds a star, and how bright its
 /// brightest stars are. A fine layer of many faint stars and a coarse one of fewer bright ones.
-pub const STAR_LAYERS: [(f32, f32, f32); 2] = [(150.0, 0.08, 0.12), (40.0, 0.3, 0.35)];
+pub const STAR_LAYERS: [(f32, f32, f32); 2] = [(150.0, 0.08, 0.12), (40.0, 0.3, 0.35)]; // ALGORITHM CONSTANT: the shader's twin
 
 /// A star's angular radius (Gaussian `σ`), in radians: about one pixel at the camera's field of view.
-pub const STAR_SIZE_RAD: f32 = 0.0012;
+pub const STAR_SIZE_RAD: f32 = 0.0012; // ALGORITHM CONSTANT: the shader's twin
 
 /// The light of the stars seen in direction `d` (unit, Kerr–Schild axes) by a camera with
 /// [`camera_lapse`] `lapse`: linear RGB.

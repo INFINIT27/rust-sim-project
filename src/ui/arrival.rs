@@ -28,10 +28,10 @@ use crate::ui::constants::{
 /// A duration in the largest units that read naturally: `"4 d 14 h"`, `"6 h 12 min"`,
 /// `"17 y 3 d"`, `"42 s"`.
 pub fn duration_label(seconds: f64) -> String {
-    const MINUTE: f64 = 60.0;
-    const HOUR: f64 = 3_600.0;
-    const DAY: f64 = 86_400.0;
-    const YEAR: f64 = 365.25 * DAY;
+    const MINUTE: f64 = 60.0; // ALGORITHM CONSTANT: a unit
+    const HOUR: f64 = 3_600.0; // ALGORITHM CONSTANT: a unit
+    const DAY: f64 = 86_400.0; // ALGORITHM CONSTANT: a unit
+    const YEAR: f64 = 365.25 * DAY; // ALGORITHM CONSTANT: a Julian year
     let s = seconds.max(0.0);
     if s >= YEAR {
         format!(
@@ -65,6 +65,7 @@ pub fn duration_label(seconds: f64) -> String {
 /// An energy with an SI prefix and its equivalent in TNT: `"8.31 TJ (1.99 kt of TNT)"`.
 pub fn energy_label(joules: f64) -> String {
     const PREFIXES: [(f64, &str); 6] = [
+        // ALGORITHM CONSTANT: the SI's prefixes
         (1.0e18, "EJ"),
         (1.0e15, "PJ"),
         (1.0e12, "TJ"),

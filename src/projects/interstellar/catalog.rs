@@ -149,7 +149,8 @@ impl ExperimentId {
             }
             Self::ThreeBodyRing => {
                 "Three Earth masses on a 12-unit circle, each given a random \
-                 tangential speed: chaotic, and different every seed."
+                 tangential speed: chaotic, and different every seed. The bodies are drawn, and \
+                 meet, at some 157 times an Earth's size: at its own they would not be seen."
             }
             Self::SolarSystem => {
                 "The Sun, eight planets, and five moons at true scale, with \
@@ -411,6 +412,13 @@ pub struct Experiment {
 /// plane of the ring — with a magnitude drawn uniformly from
 /// `[THREE_BODY_MIN_SPEED_FACTOR, THREE_BODY_MAX_SPEED_FACTOR]` times the speed that
 /// would hold a *rigid* ring in place. Then they are released.
+///
+/// # The one size that is not real
+///
+/// Each body has an Earth's mass and a radius of [`THREE_BODY_VISUAL_RADIUS_UNITS`], some `157`
+/// times an Earth's, to be seen from where the camera is. It is also where they touch, so they
+/// collide far more often than three Earths would. Every other experiment's bodies are their
+/// true size (`catalog_tests::only_the_rings_bodies_are_not_their_true_size`).
 ///
 /// # Why tangential, and why that reference speed
 ///

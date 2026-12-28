@@ -11,6 +11,10 @@ one exists. The convention is specified in
 
 ### Added
 
+- **Every experiment is in the ledger of accuracy** (`tst/ACCURACY.md`): what each shows, what reckons it, and the test that holds the two together or the reason none does. New tests hold that every body of the space experiments is its true size and drawn where it is, that the bed and the water are drawn at the solver's own cells, that the gas's shaders place it as the crate does, and that a grid twice as fine shows the same stream and the same drag.
+- **The gas's panel says when a shape is fatter for the gas than drawn** (`GasRun::front_grown`, `ui::gas_hud::thickened_text`): thin parts are thickened so that the grid can see them, which makes the front it meets `20%` larger for the rocket, `13%` for the airliner, `18%` for the racing car and `21%` for the turbine. Their drag likely reads high for it.
+- **`tst/conventions_tests.rs`**: a directory's `README.md` lists its files and counts no tests, and a constant is in a `constants.rs` or says why not.
+
 - **The water that cools the reactor is drawn, with its pipes** (`fluids::reactor_water`, `show_water`; "Cooling water" in the menu, "Its cooling water" in the panel): up between the vessel's shells, through the divertor's plates one after the other, and in ITER through the blanket. How much flows, how warm it gets and in which order are ITER's published figures; where the pipes
   run is chosen. The more flows, the more streaks; they go from blue to red as the water warms. Beside the opening the channels it goes in are drawn too, and the panel says at what temperature each circuit's would boil (`plasma::water`, IAPWS R7-97).
 - **The molten salt in our own reactors' blanket is drawn**, in at `527 °C` (green) and out at `627` (orange), as much as carries the plasma's heat. It leaves by two flanged pipes at the top, where a power plant would be joined.
@@ -22,10 +26,16 @@ one exists. The convention is specified in
 
 ### Removed
 
+- **`JOVIAN_DISPLAY_EXAGGERATION` and `jovian_drawn_radius_units`**: nothing used them since `experiment_4`'s bodies are drawn at their true size.
+- **The counts of tests in the `README.md`s**, some twenty of which were wrong.
 - **The turbine hall** (`fluids::reactor_hall`, `render::reactor_hall`, `tools/blender/turbine_hall.py`, `show_hall`): its pipes ended at the machine's ports, joined to nothing in it. What a power plant would make is still in the panel. **A saved `reactor.toml` with `show_hall` in it is refused: take the line out.**
 
 ### Fixed
 
+- **`experiment_2` says that its bodies are not at their true size**: three Earth masses, but some `157` times an Earth's radius, to be seen, and they meet at it.
+- **The panel of the stream and the creek calls its fastest water and highest Froude number one cell's**: in the creek they are a fifth higher on cells half as wide.
+- **The bed of the stream and the creek reaches the grid's edge**, as the water does; it stopped half a cell short.
+- **Descriptions that were out of date**: what the relativity modules leave out, sizes said to be exaggerated in `experiment_3` and `experiment_4`, files missing from their directory's list, and links in the crate's documentation.
 - **The inner legs of our later two reactors' coils bear their load** (`REACTOR_COIL_DEEP_M`, `COIL_DEEP` in `tools/blender/reactor.py`): `0.25 m` deeper in the model, they are at `489` and `568 MPa` of `667`; they were at `695` and `802`. The solenoid is slimmer to make room, and needs `2.26 T` for the third's flux, not `2.15`.
 - **The struts under our later reactors' divertor are looked at all the way up** (`Strut`), and not only at their feet: they taper, and bear most near their tops: `197` and `173 MPa` of `240`, not `79` and `73`. They hold.
 - **The keys between the first reactor's coils** were reckoned `9%` thicker than drawn. The braces, the vessel's inner wall and what carries the divertor are otherwise as drawn, and a test holds them so.

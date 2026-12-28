@@ -39,6 +39,11 @@ path = "tst/headless_app.rs"
 name = "accuracy"
 path = "tst/accuracy_tests.rs"
 
+# What the rules in `.claude/steering/` ask of every file, where a test can tell.
+[[test]]
+name = "conventions"
+path = "tst/conventions_tests.rs"
+
 [features]
 # `gpu-tests` compiles the unit tests that open a GPU (`tst/**/*_gpu_tests.rs`). On by default: they
 # fail on a machine without one. CI's required job turns it off (`--no-default-features`). Without

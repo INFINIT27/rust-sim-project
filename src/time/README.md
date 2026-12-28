@@ -141,11 +141,11 @@ of having the type.
 
 ## Where the tests are
 
-- `tst/time/simulation_tests.rs` — 4 properties, 20 unit tests. The `TimeStep` cases
+- `tst/time/simulation_tests.rs` — The `TimeStep` cases
   assert that nothing invalid can be built and that splitting preserves the
   guarantee; the clock cases assert clamp-before-scale, accumulation, pause,
   single-step, and scale clamping.
-- `tst/time/observer_tests.rs` — 7 unit tests, including the raw-versus-capped split
+- `tst/time/observer_tests.rs` — Observer time, with the raw-versus-capped split
   and a direct assertion that pausing the simulation leaves observer time running.
 
 **Test durations are binary-exact fractions** (`1.0 / 64.0`, not `0.01`) wherever an

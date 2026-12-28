@@ -349,7 +349,7 @@ fn pair_can_interact(a: &Prop, b: &Prop) -> bool {
 /// # Returns
 ///
 /// How many contacts were resolved. `0` means nothing was touching — the common
-/// case, and cheap to reach thanks to the broad phase in [`may_touch`].
+/// case, and cheap to reach thanks to the broad phase in `may_touch`.
 ///
 /// # One pass, in index order
 ///

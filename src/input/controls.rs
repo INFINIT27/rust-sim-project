@@ -3,7 +3,7 @@
 //! The camera in [`super::camera`] moves you around the experiment; this module
 //! changes how fast the experiment runs, or stops it. Both are input, and they read
 //! different clocks — which is the point:
-//! [`SimulationClock`](crate::time::simulation::SimulationClock) is what these keys
+//! [`SimulationClock`] is what these keys
 //! touch, and pausing it leaves [`ObserverClock`](crate::time::observer::ObserverClock)
 //! running, so a frozen experiment can still be flown around and inspected.
 //!

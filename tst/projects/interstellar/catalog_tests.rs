@@ -128,6 +128,62 @@ fn every_experiment_builds_a_valid_scene_and_spec() {
     }
 }
 
+/// The spheres of an experiment that are not black holes: `(radius in units, mass in kg, position)`.
+fn solid_spheres(experiment: &Experiment) -> Vec<(f64, f64, bevy::math::DVec3)> {
+    let props = experiment.scene.props.iter().filter(|p| !p.absorbs);
+    props
+        .filter_map(|p| match &p.body {
+            Body::Sphere { pose, radius, .. } => {
+                Some((f64::from(*radius), f64::from(p.mass_kg), pose.position))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A body too large for its mass is too thin: no star, planet or rock here is under `1 kg/m³` (the
+/// thinnest, S38, is a cool giant) or over `30 000`. A body with no mass (`experiment_5`'s, which nothing
+/// may move) has its size held by `scale_check_tests`. What is, is on the list, and its description says so.
+#[test]
+fn only_the_rings_bodies_are_not_their_true_size() {
+    let mut wrong = Vec::new();
+    for id in ExperimentId::ALL {
+        let spheres = solid_spheres(&id.build(1));
+        let real = spheres
+            .iter()
+            .filter(|s| s.1 > 0.0)
+            .all(|&(radius, mass, _)| {
+                let metres = radius * crate::constants::METRES_PER_UNIT;
+                let density = mass / (4.0 / 3.0 * std::f64::consts::PI * metres.powi(3));
+                (1.0..3.0e4).contains(&density)
+            });
+        if !real {
+            wrong.push(id);
+        }
+    }
+    assert_eq!(wrong, [ExperimentId::ThreeBodyRing]);
+    let told = ExperimentId::ThreeBodyRing.description();
+    let times = f64::from(THREE_BODY_VISUAL_RADIUS_UNITS) * crate::constants::METRES_PER_UNIT
+        / crate::projects::interstellar::constants::EARTH_RADIUS_M;
+    assert!(told.contains(&format!("{times:.0} times")), "{times}");
+}
+
+/// What is drawn is placed in single precision: nowhere is that more than a twenty-fifth of a body's
+/// radius from where the simulation has it. Io and Europa in `experiment_3` are the worst: as far out as
+/// Jupiter an `f32` steps by `61 km`.
+#[test]
+fn every_body_is_drawn_where_it_is_to_a_twenty_fifth_of_its_radius() {
+    for id in ExperimentId::ALL {
+        for (radius, _, at) in solid_spheres(&id.build(1)) {
+            // The most it can be out by there, not only at the place it starts.
+            let furthest = at.abs().max_element().max(f64::MIN_POSITIVE);
+            let step = f64::from(f32::EPSILON) * furthest.log2().floor().exp2();
+            let out = 0.5 * step * 3.0_f64.sqrt();
+            assert!(out < 0.04 * radius, "{id:?}: {out} of {radius} at {at}");
+        }
+    }
+}
+
 #[test]
 fn every_experiment_frames_its_own_scene() {
     // The camera must be far enough from its target to fit `framed_radius_units` into a 45°

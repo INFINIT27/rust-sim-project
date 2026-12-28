@@ -27,17 +27,17 @@ pub const TRACER_SHADER: &str = include_str!("gas_tracers.wgsl");
 /// The kernels' workgroup size: `WORKGROUP` in the shader.
 const TRACER_WORKGROUP: u32 = 64; // ALGORITHM CONSTANT: the shader's workgroup
 /// The uniform's size: `Params` in the shader.
-const PARAMS_BYTES: u64 = 96;
+const PARAMS_BYTES: u64 = 96; // ALGORITHM CONSTANT: the shader's layout
 /// The most workgroups a dispatch may have along one side: WebGPU's default
 /// `maxComputeWorkgroupsPerDimension`.
-const MAX_GROUPS: u32 = 65_535;
+const MAX_GROUPS: u32 = 65_535; // ALGORITHM CONSTANT: WebGPU's default limit
 /// The golden ratio's fraction in 32 bits: `GOLDEN` in the shader.
 const GOLDEN: u32 = 0x9e37_79b9; // ALGORITHM CONSTANT: spreads the smoke evenly over the rake
 /// How fast the average forgets its start: each frame counts this many times its share of the run
 /// so far, so the average weighs a moment by how late it came.
 const MEAN_RECENCY: f32 = 2.0; // ALGORITHM CONSTANT: leaving out the start-up
 /// A segment: `Segment` in the shader, two `vec4<f32>`s.
-pub const SEGMENT_BYTES: u64 = 32;
+pub const SEGMENT_BYTES: u64 = 32; // ALGORITHM CONSTANT: the shader's layout
 
 /// Where the smoke comes from and how it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]

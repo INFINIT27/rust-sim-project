@@ -47,8 +47,11 @@ pub fn stream_rows(stream: &Stream, backend: Option<&StreamBackend>) -> Vec<Sett
         row("Inflow", format!("{:.2} m³/s", stream.inflow_m3_s)),
         row("Outflow", format!("{:.2} m³/s", read.outflow_m3_s)),
         row("Water", format!("{:.1} m³", read.volume_m3)),
-        row("Fastest", format!("{:.2} m/s", read.max_speed_m_s)),
-        row("Highest Froude", format!("{:.2}", read.max_froude)),
+        row("Fastest cell", format!("{:.2} m/s", read.max_speed_m_s)),
+        row(
+            "Highest Froude of a cell",
+            format!("{:.2}", read.max_froude),
+        ),
         row("Steps last frame", stream.steps_last_frame.to_string()),
         row(
             "Solver",

@@ -47,26 +47,26 @@ use crate::fluid::constants::{SHALLOW_WATER_COURANT, TWIN_DRY_DEPTH_M, TWIN_FIGU
 use crate::fluid::shallow_water::{Boundaries, Boundary, ShallowWater};
 
 /// The side at `x = 0`.
-pub const WEST: usize = 0;
+pub const WEST: usize = 0; // ALGORITHM CONSTANT: the shader's code for it
 /// The side at `x = nx dx`.
-pub const EAST: usize = 1;
+pub const EAST: usize = 1; // ALGORITHM CONSTANT: the shader's code for it
 /// The side at `y = 0`.
-pub const SOUTH: usize = 2;
+pub const SOUTH: usize = 2; // ALGORITHM CONSTANT: the shader's code for it
 /// The side at `y = ny dy`.
-pub const NORTH: usize = 3;
+pub const NORTH: usize = 3; // ALGORITHM CONSTANT: the shader's code for it
 
 /// A wall: [`Boundary::Wall`].
-pub const WALL: u32 = 0;
+pub const WALL: u32 = 0; // ALGORITHM CONSTANT: the shader's code for it
 /// Free outflow: [`Boundary::Outflow`].
-pub const OUTFLOW: u32 = 1;
+pub const OUTFLOW: u32 = 1; // ALGORITHM CONSTANT: the shader's code for it
 /// Water fed in: [`Boundary::Inflow`].
-pub const INFLOW: u32 = 2;
+pub const INFLOW: u32 = 2; // ALGORITHM CONSTANT: the shader's code for it
 /// A held depth: [`Boundary::Depth`].
-pub const DEPTH: u32 = 3;
+pub const DEPTH: u32 = 3; // ALGORITHM CONSTANT: the shader's code for it
 
 /// An inflow's span when it has none: the whole side, however long. `f32`'s range is far beyond
 /// any grid.
-pub const WHOLE_SIDE: f32 = 1.0e30;
+pub const WHOLE_SIDE: f32 = 1.0e30; // ALGORITHM CONSTANT: a sentinel, not a length
 
 /// One cell: `[h, qx, qy, z]`.
 pub type Cell4 = [f32; 4];

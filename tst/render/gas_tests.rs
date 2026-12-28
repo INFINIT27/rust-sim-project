@@ -269,3 +269,52 @@ fn more_smoke_is_drawn_fainter() {
         "{one} {two}"
     );
 }
+
+/// The slice and the ribbons are placed, and the slice's pressure worked out, in shaders with no twin: their
+/// lines are read, and what they say is worked out here beside what the crate has.
+#[test]
+fn the_shaders_place_and_measure_the_gas_as_the_crate_does() {
+    let read = |name: &str| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/shaders/");
+        std::fs::read_to_string(format!("{path}{name}")).unwrap()
+    };
+    let slice = read("gas_slice.wgsl");
+    let ribbons = read("gas_segments.wgsl");
+    for line in [
+        "in.world_position.x / h + 0.5 * n.x - 0.5,",
+        "-in.world_position.z / h + 0.5 * n.y - 0.5,",
+        "return u32((z * n.y + cy) * n.x + cx);",
+        "return CS2 * (here.w - 1.0) / (0.5 * wind * wind);",
+        "return (dv_dx - du_dy) * slice.look.w / wind;",
+        "const SOLID_BIT: u32 = 0x80000000u;",
+    ] {
+        assert!(slice.contains(line), "{line}");
+    }
+    for line in [
+        "(p.x + 0.5 - 0.5 * g.x) * g.w,",
+        "(p.z + 0.5) * g.w,",
+        "-(p.y + 0.5 - 0.5 * g.y) * g.w,",
+    ] {
+        assert!(ribbons.contains(line), "{line}");
+    }
+    let grid = GridView {
+        size: [40, 20, 10],
+        cell_m: 0.01,
+    };
+    let [nx, ny] = [40.0_f32, 20.0];
+    for p in [[0.0, 0.0, 0.0], [12.25, 3.5, 7.0], [39.0, 19.0, 9.0]] {
+        let at = grid.world(p);
+        let [x, y, z] = p.map(|v| v as f32);
+        let back = (at.x / 0.01 + 0.5 * nx - 0.5, -at.z / 0.01 + 0.5 * ny - 0.5);
+        assert!((back.0 - x).abs() < 1e-4 && (back.1 - y).abs() < 1e-4);
+        let placed = Vec3::new(x + 0.5 - 0.5 * nx, z + 0.5, -(y + 0.5 - 0.5 * ny)) * 0.01;
+        assert!((placed - at).length() < 1e-6);
+    }
+    // The pressure coefficient, from the crate's own pressure in pascals.
+    let run = build_gas(&settings());
+    let (density, wind) = (1.003, run.lattice_speed);
+    let shader = (density - 1.0) / 3.0 / (0.5 * wind * wind);
+    let u = run.units.speed_m_s(wind);
+    let pascals = run.units.pressure_pa(density) / (0.5 * run.air.density_kg_m3 * u * u);
+    assert!((shader / pascals - 1.0).abs() < 1e-6, "{shader} {pascals}");
+}

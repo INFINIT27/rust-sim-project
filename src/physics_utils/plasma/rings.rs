@@ -136,11 +136,11 @@ pub struct Rings {
 ///
 /// **Chosen**: so that what ITER's rings carry at the end of its burn is about what they are built for (`11.3`, `4.4`, `8.5`, `7.7`, `9.9` and `19.3 MA`, from the top down: ITER, *Plant Description Document*, G A0 FDR 1 01-07-13 R1.0 (2001), ch. 2.1, Table 2.1.1-3, read
 /// 2026-12-27). The equilibrium's corner is sharper than coils so far off can make it: held five times as close, the lowest would carry some `58 MA`.
-const HELD_TO: f64 = 0.05;
+const HELD_TO: f64 = 0.05; // ALGORITHM CONSTANT: the fit's regularisation
 /// How many places of the edge are looked at.
-const EDGE_POINTS: usize = 48; // ALGORITHM CONSTANT
+const EDGE_POINTS: usize = 48; // ALGORITHM CONSTANT: where the fit looks
 /// How many places across and up a cell of it is looked at, for how much of it is in the plasma.
-const CELL_LOOKS: usize = 4; // ALGORITHM CONSTANT
+const CELL_LOOKS: usize = 4; // ALGORITHM CONSTANT: how a cut cell is weighed
 /// How many cells the plasma is cut into, across and up.
 const PLASMA_CELLS: [usize; 2] = [30, 48]; // ALGORITHM CONSTANT: twice as many change no push by a hundredth of the largest, and the field by some 0.02 T
 
