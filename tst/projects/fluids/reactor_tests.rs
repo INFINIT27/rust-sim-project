@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 fn settings(machine: ReactorMachine, density_e20: f64) -> ReactorSettings {
     ReactorSettings {
         machine,
+        scenario: Scenario::Power,
         field_t: machine.tokamak().field_t,
         current_ma: machine.tokamak().current_a * 1.0e-6,
         density_e20,
@@ -24,7 +25,11 @@ fn settings(machine: ReactorMachine, density_e20: f64) -> ReactorSettings {
         gas_pa_m3_s: 0.0,
         pumping: 1.0,
         confinement: 1.0,
+        drives_current: false,
+        cooling: 1.0,
         edge: EdgeChoice::High,
+        bursts: BurstChoice::None,
+        sawteeth: false,
         pulse: false,
         start_kev: 5.0,
         start_fill: 0.5,
@@ -41,6 +46,7 @@ fn settings(machine: ReactorMachine, density_e20: f64) -> ReactorSettings {
         show_machine: true,
         show_cutaway: true,
         disruptions: false,
+        protection: false,
         cut_open: true,
         show_section: true,
         section: SectionQuantity::Temperature,
@@ -604,7 +610,7 @@ fn each_limit_is_told_apart() {
 }
 
 #[test]
-fn both_machines_as_shipped_stay_within_their_limits_from_the_start() {
+fn every_machine_as_shipped_stays_within_their_limits_from_the_start() {
     for machine in ReactorMachine::ALL {
         let s = shipped(machine);
         let volume = Equilibrium::new(s.tokamak(), 0.0).unwrap().volume_m3();
@@ -617,10 +623,11 @@ fn both_machines_as_shipped_stay_within_their_limits_from_the_start() {
             assert!(normalised_beta(&s, d, burn.heat) < REACTOR_BETA_CAUTION);
         }
         println!("{machine:?} turns at {} rad/s", burn.turning_rad_s());
-        let expected = if machine == ReactorMachine::Iter {
-            1.0e4..2.2e4
-        } else {
-            1.0e4..1.0e5
+        let expected = match machine {
+            ReactorMachine::Iter => 1.0e4..2.2e4,
+            ReactorMachine::Sparc => 1.0e4..1.0e5,
+            // As large as ITER, and without its beams to push it round.
+            ReactorMachine::Own | ReactorMachine::Large => 1.0e3..1.0e4,
         };
         assert!(expected.contains(&burn.turning_rad_s()));
         let end = hold(&burn.discharge, burn.heat).unwrap();
@@ -657,4 +664,231 @@ fn a_pellet_cools_the_plasma_by_as_much_as_it_adds_to_share_its_heat() {
         heat * (dilutes - 1.0) * 1.0e-6
     );
     assert!((1.02..1.2).contains(&dilutes));
+}
+
+#[test]
+fn a_cores_crashes_come_on_time_and_cost_no_heat_of_their_own() {
+    let mut asked = settings(ReactorMachine::Iter, 0.7);
+    asked.sawteeth = true;
+    let life = asked.lifecycle(iter_discharge().volume_m3);
+    let mut burn = Burn::new(&life, 1.0, 9.0).unwrap();
+    let (mut crashes, mut last) = (0, burn.since_crash_s);
+    for _ in 0..1000 {
+        let was = burn;
+        assert!(burn.advance(&life, 5.0e7, 0.1));
+        if burn.since_crash_s < last {
+            crashes += 1;
+            let middle = |b: &Burn| b.discharge.temperature_at_kev(b.kev, 0.0);
+            assert!(middle(&burn) < 0.85 * middle(&was), "the middle cools");
+            let lost = was.plasma.thermal_j() - burn.plasma.thermal_j();
+            assert!(lost.abs() < 0.02 * was.plasma.thermal_j(), "{lost}");
+        }
+        last = burn.since_crash_s;
+    }
+    // From half way between two: at 20, 60 and 100 s.
+    assert!((2..=3).contains(&crashes), "{crashes}");
+}
+
+#[test]
+fn iters_own_bursts_are_huge_and_rare_and_controlled_ones_small_and_often() {
+    let volume = iter_discharge().volume_m3;
+    let run = |bursts| {
+        let mut asked = settings(ReactorMachine::Iter, 0.7);
+        asked.bursts = bursts;
+        let life = asked.lifecycle(volume);
+        let mut burn = Burn::new(&life, 1.0, 9.0).unwrap();
+        burn.advance(&life, 5.0e7, 60.0);
+        let power = mean_fusion_w(&life, &mut burn, 5.0e7);
+        (burn, power)
+    };
+    let (none, usual_w) = run(BurstChoice::None);
+    let (small, small_w) = run(BurstChoice::Controlled);
+    let (own, own_w) = run(BurstChoice::Natural);
+    assert_eq!(none.bursts_per_s(), 0.0);
+    // Kirk (2015), §3: about one a second of some 20 MJ; Perillo et al. (2026): 12% of what it holds.
+    assert!(
+        (0.3..2.0).contains(&own.bursts_per_s()),
+        "{}",
+        own.bursts_per_s()
+    );
+    assert!((2.0e7..6.0e7).contains(&own.last_burst.heat_j));
+    assert!(
+        (small.last_burst.heat_j - 0.66e6).abs() < 1.0,
+        "{}",
+        small.last_burst.heat_j
+    );
+    assert!(
+        (30.0..160.0).contains(&small.bursts_per_s()),
+        "{}",
+        small.bursts_per_s()
+    );
+    // As the fit for how long heat is held is of plasmas that burst, how it goes changes little.
+    for power in [small_w, own_w] {
+        assert!((power / usual_w - 1.0).abs() < 0.1, "{power} for {usual_w}");
+    }
+}
+
+#[test]
+fn iters_plant_would_take_about_what_it_makes_and_a_lost_plasma_makes_nothing() {
+    let asked = settings(ReactorMachine::Iter, 0.69);
+    let life = asked.lifecycle(iter_discharge().volume_m3);
+    let mut burn = Burn::new(&life, 1.0, 9.0).unwrap();
+    burn.advance(&life, 5.0e7, 60.0);
+    let made = burn.yields(ReactorMachine::Iter, 5.0e7).unwrap();
+    // All that fusion, breeding and heating give, once nothing in it changes much.
+    let heat_w = burn.flow.fusion_w * (17.6 + 4.78) / 17.6 + 5.0e7;
+    assert!(
+        (made.heat_w / heat_w - 1.0).abs() < 0.05,
+        "{} for {heat_w}",
+        made.heat_w
+    );
+    // 144 MW for its heating and 88 for the rest, of some 210: it was never to make electricity.
+    assert!((-60.0e6..0.0).contains(&made.grid_w()), "{}", made.grid_w());
+    burn.disruption = Some(Disruption::new(
+        Limit::Density,
+        &burn.discharge.machine,
+        burn.discharge.volume_m3,
+        burn.plasma,
+    ));
+    assert!(burn.yields(ReactorMachine::Iter, 0.0).is_none());
+}
+
+#[test]
+fn a_scenario_sets_its_run_and_the_heating_it_has() {
+    let mut s = settings(ReactorMachine::Iter, 0.2);
+    for scenario in Scenario::ALL {
+        for machine in ReactorMachine::ALL {
+            s = s.with_scenario(scenario).with_machine(machine);
+            assert_eq!(s.operation(), machine.run_in(scenario));
+            assert!(s.check().is_ok());
+            assert!(s.heating_mw <= machine.installed_mw(scenario) + 1.0e-9);
+        }
+        assert_eq!(Scenario::from_key(scenario.key()), Some(scenario));
+    }
+    // As built: Creely et al. (2020), Table 1.
+    let built = ReactorMachine::ALL.map(|m| m.installed_mw(Scenario::Power));
+    assert_eq!(built, [73.0, 25.0, 100.0, 100.0]);
+}
+
+#[test]
+fn the_beams_drive_first_and_the_ion_waves_not_at_all() {
+    let mut s = settings(ReactorMachine::Iter, 0.7);
+    s.drives_current = true;
+    let push = |s: &mut ReactorSettings, mw: f64| {
+        s.heating_mw = mw;
+        s.discharge(840.0).pushed_a_m2 * 1.0e-26
+    };
+    assert_eq!(push(&mut s, 0.0), 0.0);
+    assert!((push(&mut s, 20.0) - 6.0).abs() < 1.0e-9);
+    assert!((push(&mut s, 53.0) - 13.4).abs() < 1.0e-9);
+    assert_eq!(push(&mut s, 73.0), push(&mut s, 53.0));
+    s.drives_current = false;
+    assert_eq!(push(&mut s, 53.0), 0.0);
+    // SPARC as built has nothing that can.
+    let mut sparc = settings(ReactorMachine::Sparc, 3.0);
+    sparc.drives_current = true;
+    assert_eq!(push(&mut sparc, 25.0), 0.0);
+}
+
+#[test]
+fn iters_hybrid_run_fuses_as_much_as_published() {
+    // Parail et al., arXiv:1310.8437, §6: a gain of 7.8, 39% of the current by the plasma itself and some 35% by the heating, at 0.8 of Greenwald's
+    // density. Ours at 0.76, with beams that drive less than theirs.
+    let s = ReactorSettings {
+        density_e20: 0.65,
+        edge: EdgeChoice::High,
+        ..shipped(ReactorMachine::Iter).with_scenario(Scenario::Long)
+    };
+    let s = ReactorSettings {
+        density_e20: 0.65,
+        ..s
+    };
+    let volume = Equilibrium::new(s.tokamak(), 0.0).unwrap().volume_m3();
+    let life = s.lifecycle(volume);
+    let mut burn = settled(&life, s.heating_mw * 1.0e6);
+    let gain = mean_fusion_w(&life, &mut burn, s.heating_mw * 1.0e6) / (s.heating_mw * 1.0e6);
+    let driving = burn.flow.driving;
+    println!("gain {gain}, {driving:?}");
+    assert!((gain / 7.8 - 1.0).abs() < 0.08, "{gain}");
+    assert!((0.25..0.39).contains(&driving.bootstrap), "{driving:?}");
+    assert!((0.2..0.36).contains(&driving.driven), "{driving:?}");
+}
+
+#[test]
+fn iters_cooling_lasts_as_published_and_sparcs_is_not_known() {
+    let mut s = settings(ReactorMachine::Iter, 0.7);
+    let plant = s.cooling_plant().unwrap();
+    // Dell'Orco et al. (2008), Table I: 1270 MW in the reference pulse, which lasts 400 s; 900 MW and 3000 s at 350 MW.
+    assert!((plant.over_w(500.0e6) / 820.0e6 - 1.0).abs() < 1.0e-12);
+    assert!((plant.lasts_s(350.0e6, 0.0).unwrap() - 3000.0).abs() < 1.0e-6);
+    assert!(plant.lasts_s(500.0e6, 0.0).unwrap() > 400.0);
+    // The rest of the reference pulse's 1800 s empties the basin again.
+    assert!(820.0e6 * 400.0 + 1400.0 * (150.0e6 - plant.towers_w) < 0.0);
+    // The basin's water would be 16 degrees warmer, full: 20 000 m³ at 4.18 MJ/(m³ K).
+    let warmer = plant.holds_j / (20_000.0 * 4.18e6);
+    assert!((15.0..17.0).contains(&warmer), "{warmer}");
+    let steady_w = plant.steady_w();
+    assert!((160.0e6..175.0e6).contains(&steady_w), "{steady_w}");
+    assert!(plant.lasts_s(0.99 * steady_w, 0.0).is_none());
+    // Bigger towers carry more, and the basin is as it was.
+    s.cooling = 2.0;
+    let bigger = s.cooling_plant().unwrap();
+    assert_eq!((bigger.towers_w, bigger.holds_j), (9.0e8, plant.holds_j));
+    s.machine = ReactorMachine::Sparc;
+    assert_eq!(s.cooling_plant(), None);
+}
+
+#[test]
+fn the_towers_and_the_basin_are_as_proved_of() {
+    use crate::physics_utils::plasma::proved::holds;
+    let plant = |towers_w: f64| Cooling {
+        towers_w,
+        holds_j: 1.35e6,
+        idle_w: 36.7,
+        each_w: 2.467,
+    };
+    holds("cooling_over", plant(720.0).over_w(251.0));
+    holds("cooling_steady", plant(720.0).steady_w());
+    holds("cooling_lasts", plant(450.0).lasts_s(251.0, 9.0e4).unwrap());
+    assert_eq!(plant(720.0).lasts_s(251.0, 9.0e4), None);
+}
+
+#[test]
+fn each_machine_steps_by_how_long_it_holds_its_heat() {
+    // At a coarse frame the mean power is within a few parts in a hundred of a fine one's.
+    for machine in ReactorMachine::ALL {
+        let s = settings_for_pace(machine);
+        let life = s.lifecycle(
+            crate::physics_utils::plasma::equilibrium::Equilibrium::new(s.tokamak(), 0.0)
+                .unwrap()
+                .volume_m3(),
+        );
+        let mean = |frame_s: f64| {
+            let mut burn = Burn::new(&life, 1.0, 8.0).unwrap();
+            burn.advance(&life, s.heating_mw * 1.0e6, 20.0);
+            let frames = (20.0 / frame_s) as usize;
+            (0..frames)
+                .map(|_| {
+                    burn.advance(&life, s.heating_mw * 1.0e6, frame_s);
+                    burn.flow.fusion_w
+                })
+                .sum::<f64>()
+                / frames as f64
+        };
+        let (coarse, fine) = (mean(1.0 / 3.0), mean(0.005));
+        assert!(
+            (coarse / fine - 1.0).abs() < 0.03,
+            "{machine:?} {coarse:e} {fine:e}"
+        );
+    }
+}
+
+/// `machine` as shipped, held in H-mode without crashes or bursts, so that only the steps differ.
+fn settings_for_pace(machine: ReactorMachine) -> ReactorSettings {
+    ReactorSettings {
+        edge: EdgeChoice::High,
+        sawteeth: false,
+        bursts: BurstChoice::None,
+        ..ReactorSettings::default().with_machine(machine)
+    }
 }

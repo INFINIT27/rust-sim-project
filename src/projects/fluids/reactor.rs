@@ -25,20 +25,43 @@
 //! the [`HeldPlasma`]: the field in balance with its pressure, and all that is drawn from it.
 //! [`History`] remembers what it did, and [`super::pulse`] runs it from beginning to end. `render::reactor` runs and draws them.
 
-use crate::physics_utils::plasma::constants::{BOLTZMANN_J_K, ITER, JOULES_PER_KEV, SPARC};
+use crate::physics_utils::plasma::constants::{
+    BOLTZMANN_J_K, ITER, JOULES_PER_KEV, ROUTE_SALT, SPARC,
+};
 use crate::physics_utils::plasma::disruption::{Disruption, Limit};
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::physics_utils::plasma::fusion::Reaction;
+use crate::physics_utils::plasma::instabilities::{Burst, Bursts, Core, Sawteeth};
 use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::orbit::{self, Species};
 use crate::physics_utils::plasma::particles::{
     gas_atoms_per_s, Contents, Edge, Exhaust, Lifecycle, Plasma, Supply, Tally, Torque,
 };
 use crate::physics_utils::plasma::pellet::Pellet;
+use crate::physics_utils::plasma::plant::{Plant, Yield};
 use crate::physics_utils::plasma::power::{Discharge, Heat, Mode, PowerFlow};
 use crate::physics_utils::plasma::tables::{births, volume_inside, Birth, FieldTable};
 use crate::projects::fluids::constants::*;
 use crate::projects::fluids::reactor_flow::{exhaust_paths, gas_paths, legs_m, vessel_scale, Path};
+
+/// How well something that heats a plasma drives its current.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drives {
+    /// As published for the machine, in `10²⁰ A/(W m²)`.
+    Known(f64),
+    /// As lower hybrid waves of [`REACTOR_WAVES_HZ`] do in the plasma at hand.
+    LowerHybrid,
+}
+
+impl Drives {
+    /// In `A/(W m²)`, in `discharge`.
+    pub fn a_w_m2(self, discharge: &Discharge) -> f64 {
+        match self {
+            Self::Known(e20) => e20 * 1.0e20,
+            Self::LowerHybrid => discharge.waves_drive_a_w_m2(REACTOR_WAVES_HZ),
+        }
+    }
+}
 
 /// Which tokamak.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,6 +71,10 @@ pub enum ReactorMachine {
     Iter,
     /// SPARC.
     Sparc,
+    /// Our own first design, to burn without end ([`REACTOR_OWN`]). Kept as it is, for later ones to be held against.
+    Own,
+    /// Our second, which is to feed the grid too ([`REACTOR_LARGE`]).
+    Large,
 }
 
 /// How a machine is run: what choosing it sets.
@@ -67,17 +94,101 @@ pub struct Operation {
     pub pellets_per_s: f64,
     /// Deuterium let in as gas, `Pa m³/s`.
     pub gas_pa_m3_s: f64,
+    /// How well the plasma holds its heat, over the usual.
+    pub confinement: f64,
+    /// Whether the heating is aimed to drive the current too.
+    pub drives_current: bool,
+    /// How big its cooling towers are, over those it is built with.
+    pub cooling: f64,
+}
+
+/// What carries a machine's heat away: towers that release so much at once, and a basin of water that what is over warms.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cooling {
+    /// The most heat the towers release.
+    pub towers_w: f64,
+    /// The heat the basin takes before its water is too warm to cool with.
+    pub holds_j: f64,
+    /// The heat to carry away with no fusion.
+    pub idle_w: f64,
+    /// And for each watt of fusion.
+    pub each_w: f64,
+}
+
+impl Cooling {
+    /// The heat that warms the basin at `fusion_w`; negative, and it cools.
+    pub fn over_w(&self, fusion_w: f64) -> f64 {
+        self.idle_w + self.each_w * fusion_w - self.towers_w
+    }
+
+    /// The fusion power that can be cooled for as long as wanted.
+    pub fn steady_w(&self) -> f64 {
+        ((self.towers_w - self.idle_w) / self.each_w).max(0.0)
+    }
+
+    /// How long the basin lasts at `fusion_w` with `warmed_j` in it. `None`: for as long as wanted.
+    pub fn lasts_s(&self, fusion_w: f64, warmed_j: f64) -> Option<f64> {
+        let over_w = self.over_w(fusion_w);
+        (over_w > 0.0).then(|| (self.holds_j - warmed_j).max(0.0) / over_w)
+    }
+}
+
+/// What a machine is run for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scenario {
+    /// The most fusion: all the current, pushed by the coil, which is soon used up.
+    #[default]
+    Power,
+    /// A long pulse: less current, some of it driven by the heating.
+    Long,
+    /// The longest: less still, most of it driven by the plasma itself and by heating the machine is not built with.
+    Longest,
+}
+
+impl Scenario {
+    /// All of them.
+    pub const ALL: [Self; 3] = [Self::Power, Self::Long, Self::Longest];
+
+    /// Its name in `reactor.toml`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Power => "power",
+            Self::Long => "long",
+            Self::Longest => "longest",
+        }
+    }
+
+    /// The one `reactor.toml`'s `key` names.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.key() == key)
+    }
+
+    /// Its name for the menu.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Power => "Full power",
+            Self::Long => "Long pulse",
+            Self::Longest => "Longest pulse",
+        }
+    }
 }
 
 impl ReactorMachine {
-    /// Both.
-    pub const ALL: [Self; 2] = [Self::Iter, Self::Sparc];
+    /// All of them.
+    pub const ALL: [Self; 4] = [Self::Iter, Self::Sparc, Self::Own, Self::Large];
+
+    /// Whether it is a design of our own.
+    pub fn is_ours(self) -> bool {
+        matches!(self, Self::Own | Self::Large)
+    }
 
     /// Its name in `reactor.toml`.
     pub fn key(self) -> &'static str {
         match self {
             Self::Iter => "iter",
             Self::Sparc => "sparc",
+            Self::Own => "own",
+            Self::Large => "own_large",
         }
     }
 
@@ -91,14 +202,18 @@ impl ReactorMachine {
         match self {
             Self::Iter => "ITER",
             Self::Sparc => "SPARC",
+            Self::Own => "Our own, 7 m",
+            Self::Large => "Our own, 10 m",
         }
     }
 
-    /// The machine as published.
+    /// The machine, as published if it is.
     pub fn tokamak(self) -> Tokamak {
         match self {
             Self::Iter => ITER,
             Self::Sparc => SPARC,
+            Self::Own => REACTOR_OWN,
+            Self::Large => REACTOR_LARGE,
         }
     }
 
@@ -108,6 +223,8 @@ impl ReactorMachine {
         let ((density_e20, heating_mw), (pellet_mm3, pellets_per_s, gas_pa_m3_s)) = match self {
             Self::Iter => (REACTOR_ITER_RUN, REACTOR_ITER_FUEL),
             Self::Sparc => (REACTOR_SPARC_RUN, REACTOR_SPARC_FUEL),
+            Self::Own => (REACTOR_OWN_RUN, REACTOR_OWN_FUEL),
+            Self::Large => (REACTOR_LARGE_RUN, REACTOR_LARGE_FUEL),
         };
         Operation {
             field_t: machine.field_t,
@@ -117,13 +234,55 @@ impl ReactorMachine {
             pellet_mm3,
             pellets_per_s,
             gas_pa_m3_s,
+            confinement: 1.0,
+            drives_current: self.is_ours(),
+            cooling: match self {
+                Self::Own => REACTOR_OWN_COOLING,
+                Self::Large => REACTOR_LARGE_COOLING,
+                Self::Iter | Self::Sparc => 1.0,
+            },
         }
     }
 
-    /// The flux its coils can give a pulse, and what of it is gone before there is a plasma to speak of, in webers.
+    /// How it is run in `scenario`: its own [`operation`](Self::operation), or with less current and what else a longer pulse takes. Ours is
+    /// made for the longest there is, and has one way only.
+    pub fn run_in(self, scenario: Scenario) -> Operation {
+        let (runs, coolings) = match self {
+            Self::Iter => (REACTOR_ITER_LONG_RUNS, REACTOR_ITER_LONG_COOLING),
+            Self::Sparc => (REACTOR_SPARC_LONG_RUNS, [1.0; 2]),
+            Self::Own | Self::Large => return self.operation(),
+        };
+        let ([current_ma, confinement, density_e20, heating_mw], cooling) = match scenario {
+            Scenario::Power => return self.operation(),
+            Scenario::Long => (runs[0], coolings[0]),
+            Scenario::Longest => (runs[1], coolings[1]),
+        };
+        Operation {
+            current_ma,
+            confinement,
+            density_e20,
+            heating_mw,
+            drives_current: true,
+            cooling,
+            ..self.operation()
+        }
+    }
+
+    /// What heats it from outside in `scenario`, in the order it is turned on: megawatts, and how well each drives current.
+    pub fn drivers(self, scenario: Scenario) -> &'static [(f64, Drives)] {
+        match (self, scenario) {
+            (Self::Iter, Scenario::Longest) => REACTOR_ITER_MORE_DRIVERS,
+            (Self::Iter, _) => REACTOR_ITER_DRIVERS,
+            (Self::Sparc, Scenario::Power) => REACTOR_SPARC_DRIVERS,
+            (Self::Sparc, _) => REACTOR_SPARC_MORE_DRIVERS,
+            (Self::Own | Self::Large, _) => REACTOR_OWN_DRIVERS,
+        }
+    }
+
+    /// The flux its coils can give a pulse (ours, no more than ITER's, though there is room for a larger solenoid), and what of it is gone before there is a plasma to speak of, in webers.
     pub fn flux_wb(self) -> (f64, f64) {
         match self {
-            Self::Iter => REACTOR_ITER_FLUX_WB,
+            Self::Iter | Self::Own | Self::Large => REACTOR_ITER_FLUX_WB,
             Self::Sparc => REACTOR_SPARC_FLUX_WB,
         }
     }
@@ -131,24 +290,59 @@ impl ReactorMachine {
     /// How fast its current is brought up, and down, in megaamperes a second.
     pub fn ramps_ma_s(self) -> (f64, f64) {
         match self {
-            Self::Iter => REACTOR_ITER_RAMPS_MA_S,
+            Self::Iter | Self::Own | Self::Large => REACTOR_ITER_RAMPS_MA_S,
             Self::Sparc => REACTOR_SPARC_RAMPS_MA_S,
         }
     }
 
-    /// All the heating it is built with, in megawatts.
-    pub fn installed_mw(self) -> f64 {
+    /// How long its current takes to die when its plasma is ended on purpose, in seconds.
+    pub fn mitigated_s(self) -> f64 {
         match self {
-            Self::Iter => REACTOR_ITER_INSTALLED_MW,
-            Self::Sparc => REACTOR_SPARC_INSTALLED_MW,
+            Self::Iter | Self::Own | Self::Large => REACTOR_ITER_MITIGATED_S,
+            Self::Sparc => REACTOR_SPARC_MITIGATED_S,
         }
     }
 
-    /// What turns its plasma. SPARC has no beams to.
+    /// The plant it would be.
+    pub fn plant(self) -> Plant {
+        match self {
+            Self::Iter => REACTOR_ITER_PLANT,
+            Self::Sparc => REACTOR_SPARC_PLANT,
+            Self::Own | Self::Large => Plant {
+                turbine: ROUTE_SALT.efficiency(0.0).unwrap_or_default(),
+                ..REACTOR_OWN_PLANT
+            },
+        }
+    }
+
+    /// All the heating it has in `scenario`, in megawatts.
+    pub fn installed_mw(self, scenario: Scenario) -> f64 {
+        self.drivers(scenario).iter().map(|&(mw, _)| mw).sum()
+    }
+
+    /// The crashes of its core, in a plasma whose edge has a safety factor of `edge_q` when it is run as shipped.
+    pub fn sawteeth(self, edge_q: f64) -> Sawteeth {
+        let (period_s, inversion) = match self {
+            Self::Iter | Self::Own | Self::Large => REACTOR_ITER_SAWTEETH,
+            Self::Sparc => REACTOR_SPARC_SAWTEETH,
+        };
+        Sawteeth {
+            period_s,
+            inversion_q: inversion * edge_q,
+        }
+    }
+
+    /// The most heat a burst of its edge may take for its divertor to last. SPARC's was not found: it is ITER's, for a divertor
+    /// as much shorter round.
+    pub fn controlled_j(self) -> f64 {
+        REACTOR_BURST_BEARS.0 * vessel_scale(&self.tokamak())
+    }
+
+    /// What turns its plasma. Only ITER has beams to.
     pub fn torque(self) -> Torque {
         match self {
             Self::Iter => REACTOR_TORQUE,
-            Self::Sparc => Torque {
+            Self::Sparc | Self::Own | Self::Large => Torque {
                 beams_nm_w: 0.0,
                 ..REACTOR_TORQUE
             },
@@ -205,6 +399,46 @@ impl EdgeChoice {
     }
 }
 
+/// What the plasma's edge does with the heat it holds back in H-mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BurstChoice {
+    /// It lets it seep out.
+    None,
+    /// It is made to burst often, so that each is small enough for the divertor: what ITER plans.
+    #[default]
+    Controlled,
+    /// It bursts when it will.
+    Natural,
+}
+
+impl BurstChoice {
+    /// All of them.
+    pub const ALL: [Self; 3] = [Self::None, Self::Controlled, Self::Natural];
+
+    /// Its name in `reactor.toml`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Controlled => "controlled",
+            Self::Natural => "natural",
+        }
+    }
+
+    /// The choice `reactor.toml`'s `key` names.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.key() == key)
+    }
+
+    /// Its name for the menu.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Controlled => "Small, set off early",
+            Self::Natural => "Left to themselves",
+        }
+    }
+}
+
 /// What the cut through the plasma is coloured by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SectionQuantity {
@@ -250,6 +484,8 @@ impl SectionQuantity {
 pub struct ReactorSettings {
     /// The machine.
     pub machine: ReactorMachine,
+    /// What it is run for. Choosing one sets how it is run ([`with_scenario`](Self::with_scenario)).
+    pub scenario: Scenario,
     /// The coils' field, `T`.
     pub field_t: f64,
     /// The plasma's current, `MA`.
@@ -270,8 +506,16 @@ pub struct ReactorSettings {
     pub pumping: f64,
     /// How well the plasma holds its heat, over the usual.
     pub confinement: f64,
+    /// Whether the heating is aimed to drive the current too, which spares the coils' flux.
+    pub drives_current: bool,
+    /// How big the cooling towers are, over those the machine is built with.
+    pub cooling: f64,
     /// Which of its two modes it is in.
     pub edge: EdgeChoice,
+    /// The bursts of its edge.
+    pub bursts: BurstChoice,
+    /// Whether its core crashes every so often.
+    pub sawteeth: bool,
     /// Whether it is run as a pulse, its current up from little and down again, or at full current for as long as wanted. For the
     /// next start.
     pub pulse: bool,
@@ -305,6 +549,8 @@ pub struct ReactorSettings {
     pub show_cutaway: bool,
     /// Whether a plasma past a limit is lost, and not only cautioned about.
     pub disruptions: bool,
+    /// Whether the machine is guarded against that: see [`protection`](super::protection). Only where a plasma can be lost.
+    pub protection: bool,
     /// Whether the machine is drawn cut open, or whole.
     pub cut_open: bool,
     /// Whether the coloured cut through the plasma is, where the machine is cut open.
@@ -321,6 +567,7 @@ impl Default for ReactorSettings {
         let run = machine.operation();
         Self {
             machine,
+            scenario: Scenario::Power,
             field_t: run.field_t,
             current_ma: run.current_ma,
             density_e20: run.density_e20,
@@ -330,8 +577,12 @@ impl Default for ReactorSettings {
             tritium_share: 0.5,
             gas_pa_m3_s: run.gas_pa_m3_s,
             pumping: 1.0,
-            confinement: 1.0,
+            confinement: run.confinement,
+            drives_current: run.drives_current,
+            cooling: run.cooling,
             edge: EdgeChoice::Auto,
+            bursts: BurstChoice::Controlled,
+            sawteeth: true,
             pulse: true,
             start_kev: REACTOR_START_KEV,
             start_fill: REACTOR_START_FILL,
@@ -348,6 +599,7 @@ impl Default for ReactorSettings {
             show_machine: true,
             show_cutaway: true,
             disruptions: true,
+            protection: true,
             cut_open: true,
             show_section: true,
             section: SectionQuantity::Temperature,
@@ -357,10 +609,42 @@ impl Default for ReactorSettings {
 }
 
 impl ReactorSettings {
-    /// With `machine`, run as it is shipped.
+    /// With `machine`, run as it is in the scenario chosen.
     pub fn with_machine(mut self, machine: ReactorMachine) -> Self {
-        let run = machine.operation();
         self.machine = machine;
+        self.run_as_chosen()
+    }
+
+    /// With the machine run as it is in `scenario`.
+    pub fn with_scenario(mut self, scenario: Scenario) -> Self {
+        self.scenario = scenario;
+        self.run_as_chosen()
+    }
+
+    /// With all that the machine and the scenario set.
+    fn run_as_chosen(self) -> Self {
+        let run = self.machine.run_in(self.scenario);
+        self.with_operation(run)
+    }
+
+    /// How it is run.
+    pub fn operation(&self) -> Operation {
+        Operation {
+            field_t: self.field_t,
+            current_ma: self.current_ma,
+            density_e20: self.density_e20,
+            heating_mw: self.heating_mw,
+            pellet_mm3: self.pellet_mm3,
+            pellets_per_s: self.pellets_per_s,
+            gas_pa_m3_s: self.gas_pa_m3_s,
+            confinement: self.confinement,
+            drives_current: self.drives_current,
+            cooling: self.cooling,
+        }
+    }
+
+    /// Run as `run`.
+    pub fn with_operation(mut self, run: Operation) -> Self {
         self.field_t = run.field_t;
         self.current_ma = run.current_ma;
         self.density_e20 = run.density_e20;
@@ -368,6 +652,9 @@ impl ReactorSettings {
         self.pellet_mm3 = run.pellet_mm3;
         self.pellets_per_s = run.pellets_per_s;
         self.gas_pa_m3_s = run.gas_pa_m3_s;
+        self.confinement = run.confinement;
+        self.drives_current = run.drives_current;
+        self.cooling = run.cooling;
         self
     }
 
@@ -393,9 +680,10 @@ impl ReactorSettings {
         within("pumping", self.pumping, 0.0, 10.0)?;
         within("tritium_share", self.tritium_share, 0.0, 1.0)?;
         within("confinement", self.confinement, 0.1, 3.0)?;
+        within("cooling", self.cooling, 0.1, 10.0)?;
         within("start_kev", self.start_kev, REACTOR_COLDEST_KEV, 20.0)?;
         within("start_fill", self.start_fill, 0.02, 1.0)?;
-        within("discharge_pace", self.discharge_pace, 0.0, 20.0)?;
+        within("discharge_pace", self.discharge_pace, 0.0, 200.0)?;
         within("fuel_ions", f64::from(self.fuel_ions), 2.0, 1.0e6)?;
         within("reactions", f64::from(self.reactions), 1.0, 1.0e4)?;
         within(
@@ -421,23 +709,54 @@ impl ReactorSettings {
         }
     }
 
+    /// What carries its heat away, where that is known.
+    pub fn cooling_plant(&self) -> Option<Cooling> {
+        (self.machine != ReactorMachine::Sparc).then_some(Cooling {
+            towers_w: self.cooling * REACTOR_ITER_COOLING.towers_w,
+            ..REACTOR_ITER_COOLING
+        })
+    }
+
+    /// What the heating pushes `discharge`'s current with ([`Discharge::pushed_a_m2`]): each kind there is, till all that is asked for is used.
+    fn pushed_a_m2(&self, discharge: &Discharge) -> f64 {
+        if !self.drives_current {
+            return 0.0;
+        }
+        let mut left_mw = self.heating_mw;
+        let mut pushed = 0.0;
+        for &(mw, drives) in self.machine.drivers(self.scenario) {
+            let used_mw = left_mw.min(mw);
+            left_mw -= used_mw;
+            pushed += 1.0e6 * drives.a_w_m2(discharge) * used_mw;
+        }
+        pushed
+    }
+
     /// The discharge these make in a plasma of `volume_m3` at the density asked for, with SPARC's published
     /// shares of fuel, helium and impurity: what [`Burn`] starts from, not what it comes to. The peaking
     /// of the profiles and what the impurities radiate are SPARC's too ([`REACTOR_PLASMA`]), for ITER as
     /// well: ITER's were not found in the open.
     pub fn discharge(&self, volume_m3: f64) -> Discharge {
-        Discharge {
+        let discharge = Discharge {
             machine: self.tokamak(),
             volume_m3,
             electron_density_m3: self.density_e20 * 1.0e20,
             confinement_factor: self.confinement,
             ..REACTOR_PLASMA
+        };
+        Discharge {
+            pushed_a_m2: self.pushed_a_m2(&discharge),
+            ..discharge
         }
     }
 
     /// How a plasma of `volume_m3` run by these is filled, burns and empties.
     pub fn lifecycle(&self, volume_m3: f64) -> Lifecycle {
         let usual_m3_s = REACTOR_PUMP_M3_S * vessel_scale(&self.machine.tokamak()).powi(2);
+        let as_shipped = Discharge {
+            machine: self.machine.tokamak(),
+            ..self.discharge(volume_m3)
+        };
         Lifecycle {
             discharge: self.discharge(volume_m3),
             impurities: REACTOR_IMPURITIES,
@@ -458,6 +777,15 @@ impl ReactorSettings {
             heats_ions: REACTOR_HEATS_IONS,
             torque: self.machine.torque(),
             edge: self.edge.edge(),
+            sawteeth: self
+                .sawteeth
+                .then(|| self.machine.sawteeth(as_shipped.edge_safety_factor())),
+            bursts: match self.bursts {
+                BurstChoice::None => None,
+                BurstChoice::Controlled => Some(self.machine.controlled_j()),
+                BurstChoice::Natural => Some(f64::INFINITY),
+            }
+            .map(|most_j| Bursts { most_j }),
         }
     }
 
@@ -492,8 +820,18 @@ pub struct Burn {
     pub since_pellet_s: f64,
     /// How long before that the one before was; nothing before there have been two.
     pub between_pellets_s: f64,
+    /// How long ago its core crashed.
+    pub since_crash_s: f64,
+    /// How long ago its edge burst.
+    pub since_burst_s: f64,
+    /// How long before that it did before; nothing before there have been two.
+    pub between_bursts_s: f64,
+    /// The last burst.
+    pub last_burst: Burst,
     /// How long it has been past a limit.
     pub past_limit_s: f64,
+    /// The heat in the cooling plant's basin since the start, over what it is with none.
+    pub warmed_j: f64,
     /// Its end, once one has come.
     pub disruption: Option<Disruption>,
 }
@@ -518,7 +856,13 @@ impl Burn {
             pellets: 0,
             since_pellet_s: f64::INFINITY,
             between_pellets_s: 0.0,
+            // Half way between two, when its core is as usual.
+            since_crash_s: life.sawteeth.map_or(0.0, |s| 0.5 * s.period_s),
+            since_burst_s: f64::INFINITY,
+            between_bursts_s: 0.0,
+            last_burst: Burst::default(),
             past_limit_s: 0.0,
+            warmed_j: 0.0,
             disruption: None,
         })
     }
@@ -532,6 +876,55 @@ impl Burn {
         }
     }
 
+    /// What `machine`'s plant makes and takes now, with `heating_w` from outside. `None` once the plasma is lost.
+    pub fn yields(&self, machine: ReactorMachine, heating_w: f64) -> Option<Yield> {
+        let burning = self.disruption.is_none();
+        burning.then(|| machine.plant().yields(&self.flow, heating_w))
+    }
+
+    /// Bursts of its edge a second lately, as [`pellets_per_s`](Self::pellets_per_s).
+    pub fn bursts_per_s(&self) -> f64 {
+        if self.between_bursts_s > 0.0 && self.disruption.is_none() {
+            1.0 / self.between_bursts_s.max(self.since_burst_s)
+        } else {
+            0.0
+        }
+    }
+
+    /// The core's crash and the edge's burst, if either is due `step_s` after the last look.
+    fn unsettle(&mut self, life: &Lifecycle, step_s: f64) {
+        self.since_crash_s += step_s;
+        if let Some(sawteeth) = life.sawteeth {
+            if self.since_crash_s >= sawteeth.period_s {
+                self.since_crash_s = 0.0;
+            }
+        }
+        self.plasma = life.crashed(&self.plasma, self.since_crash_s);
+        self.since_burst_s += step_s;
+        if let Some((next, burst)) = life.burst(&self.plasma) {
+            self.plasma = next;
+            self.between_bursts_s = if self.since_burst_s.is_finite() {
+                self.since_burst_s / f64::from(burst.count)
+            } else {
+                0.0
+            };
+            self.since_burst_s = 0.0;
+            self.last_burst = burst;
+        }
+    }
+
+    /// The longest step it can be moved by, with `heating_w` from outside: a share of the time its heat is held or, while it warms or cools quicker than
+    /// that, of the time in which what it holds would double or be gone.
+    fn longest_step_s(&self, heating_w: f64) -> f64 {
+        let (least_s, most_s) = REACTOR_DISCHARGE_STEPS_S;
+        let flow = &self.flow;
+        let gains_w = heating_w + flow.from_helium_w() + flow.driving.ohmic_w
+            - flow.leaked_w
+            - flow.radiated_w;
+        let changes_s = flow.thermal_j / gains_w.abs().max(1.0);
+        (REACTOR_DISCHARGE_STEP * flow.confinement_s.min(changes_s)).clamp(least_s, most_s)
+    }
+
     /// `span_s` later, with `heating_w` from outside. Never colder than [`REACTOR_COLDEST_KEV`]. `false` if
     /// it would be hotter than the reactivity is known for: its heat is held there, and the rest goes on. Once it
     /// disrupts it only comes apart, whatever is put in.
@@ -540,7 +933,7 @@ impl Burn {
             self.come_apart(life, disruption, span_s);
             return true;
         }
-        let steps = (span_s / REACTOR_DISCHARGE_STEP_S).ceil().max(1.0);
+        let steps = (span_s / self.longest_step_s(heating_w)).ceil().max(1.0);
         let step_s = span_s / steps;
         let mut known = true;
         for _ in 0..steps as usize {
@@ -564,11 +957,20 @@ impl Burn {
             self.plasma = next;
             self.tally = self.tally.plus(&gone);
             known = !beyond;
+            self.unsettle(life, step_s);
         }
         (self.discharge, self.heat, self.flow) = life.look(&self.plasma);
         self.kev = self.heat.ions_kev;
         self.time_s += span_s;
         known
+    }
+
+    /// Warm the basin of `plant` by what its towers do not carry away in `span_s` at the power of the moment, or cool it.
+    pub fn soak(&mut self, plant: Option<Cooling>, span_s: f64) {
+        if let Some(plant) = plant {
+            let over_j = plant.over_w(self.flow.fusion_w) * span_s;
+            self.warmed_j = (self.warmed_j + over_j).max(0.0);
+        }
     }
 
     /// Count how long the plasma has been past `limit`, if it is past one, and have it disrupt after
@@ -585,6 +987,15 @@ impl Burn {
         }
     }
 
+    /// End it on purpose as it passes `limit`, so that its current takes `current_s` to go.
+    pub fn mitigate(&mut self, limit: Limit, current_s: f64) {
+        if self.disruption.is_none() {
+            let d = &self.discharge;
+            let lost = Disruption::new(limit, &d.machine, d.volume_m3, self.plasma);
+            self.disruption = Some(lost.mitigated(current_s));
+        }
+    }
+
     /// Let what is left of it go, as at the end of a pulse: it comes apart as one that disrupts does.
     pub fn let_go(&mut self) {
         if self.disruption.is_none() {
@@ -596,7 +1007,7 @@ impl Burn {
     /// `span_s` more of `disruption`, the pellets and the gas shut off: the heat goes to the walls, and the ions after it, to be pumped away as gas.
     fn come_apart(&mut self, life: &Lifecycle, mut disruption: Disruption, span_s: f64) {
         disruption.since_s += span_s;
-        let was = life.discharge_of(&disruption.from.contents);
+        let was = life.discharge_in(&disruption.from);
         let [electrons, ions] = was.heat_capacities_j_kev();
         let contents = disruption.contents();
         let [electrons_now, ions_now] = life.discharge_of(&contents).heat_capacities_j_kev();
@@ -615,6 +1026,8 @@ impl Burn {
             spin_kg_m2_s: disruption.from.spin_kg_m2_s * contents.fuel()
                 / disruption.from.contents.fuel().max(1.0),
             mode: Mode::Low,
+            core: Core::default(),
+            due_j: 0.0,
         };
         self.tally.pumped = self.tally.pumped.plus(&pumped);
         self.disruption = Some(disruption);
@@ -653,7 +1066,7 @@ pub struct Moment {
     pub put_in_w: f64,
     /// Whether any of it was from outside.
     pub is_heated: bool,
-    /// The average temperature of the ions.
+    /// The temperature of the ions in the middle.
     pub ions_kev: f64,
     /// The electrons'.
     pub electrons_kev: f64,
@@ -677,8 +1090,10 @@ impl Moment {
             fusion_w: burn.flow.fusion_w,
             put_in_w,
             is_heated: burn.disruption.is_none() && heating_w > 0.0,
-            ions_kev: burn.heat.ions_kev,
-            electrons_kev: burn.heat.electrons_kev,
+            ions_kev: burn.discharge.temperature_at_kev(burn.heat.ions_kev, 0.0),
+            electrons_kev: burn
+                .discharge
+                .temperature_at_kev(burn.heat.electrons_kev, 0.0),
             current_a: left * burn.discharge.machine.current_a,
         }
     }

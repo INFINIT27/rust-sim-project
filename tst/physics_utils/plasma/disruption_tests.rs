@@ -14,6 +14,8 @@ fn plasma() -> Plasma {
         fast_j: 4.0e7,
         spin_kg_m2_s: 100.0,
         mode: Default::default(),
+        core: Default::default(),
+        due_j: 0.0,
     }
 }
 

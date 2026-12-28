@@ -14,7 +14,10 @@ fn holes(separation: f64) -> PlaneHoles {
             DVec2::new(-heavy * separation, 0.0),
         ],
         masses: [heavy, light],
-        separation,
+        shape: OrbitShape {
+            semi_major: separation,
+            eccentricity: 0.0,
+        },
     }
 }
 
@@ -26,13 +29,18 @@ fn the_plane_holds_the_holes_where_the_orbit_has_them() {
         light: crate::core::scene::BodyId(1),
         total_mass_kg: 2.0e36,
         centre_units: DVec3::ZERO,
+        start: OrbitShape {
+            semi_major: 14.0,
+            eccentricity: 0.0,
+        },
         orbit: BinaryOrbit::circular(nu, 14.0, PostNewtonian::ALL),
     };
     let plane = PlaneHoles::of(&binary);
     let (heavy_at, light_at) = binary.orbit.positions();
     assert_eq!(plane.centres[0], DVec2::new(heavy_at.z, heavy_at.x));
     assert_eq!(plane.centres[1], DVec2::new(light_at.z, light_at.x));
-    assert!((plane.separation - 14.0).abs() < 1e-12);
+    assert!((plane.shape.semi_major - 14.0).abs() < 1e-12);
+    assert_eq!(plane.shape.eccentricity, 0.0);
     assert!((plane.masses[1] / plane.masses[0] - 0.8).abs() < 1e-9);
     // Holman & Wiegert's edge for μ = 0.444: 2.42 separations.
     assert!(
@@ -49,7 +57,10 @@ fn leapfrog_keeps_a_clumps_energy_round_one_hole() {
     let holes = PlaneHoles {
         centres: [DVec2::ZERO, DVec2::new(1.0e6, 0.0)],
         masses: [1.0, 1.0e-12],
-        separation: 1.0e6,
+        shape: OrbitShape {
+            semi_major: 1.0e6,
+            eccentricity: 0.0,
+        },
     };
     let energy = |x: DVec2, v: DVec2| 0.5 * v.length_squared() - 1.0 / x.length();
     let (mut x, mut v) = (DVec2::new(5.0, 0.0), DVec2::new(0.0, 0.2_f64.sqrt()));
@@ -228,4 +239,36 @@ fn a_fast_clumps_streak_is_no_longer_than_its_arc() {
     assert!(length <= BINARY_DISC_STREAK_RAD * r + 1e-9, "{length}");
     // Behind it, along its velocity.
     assert!((streak[1] - streak[0]).normalize().dot(DVec2::X) > 0.999);
+}
+
+#[test]
+fn another_eccentricity_starts_the_pair_again_and_widens_the_gap_round_it() {
+    let mut app = App::new();
+    app.insert_resource(
+        crate::projects::interstellar::binary_black_hole::binary_black_hole().scene,
+    )
+    .insert_resource(BinarySettings { eccentricity: 0.0 })
+    .init_resource::<BinaryDisc>()
+    .add_systems(Update, restart_binary_system);
+    let pair = |app: &App| app.world().resource::<Scene>().binary.clone().unwrap();
+    let before = pair(&app);
+    app.update();
+    assert_eq!(pair(&app), before, "as it was asked for already");
+    let edge = PlaneHoles::of(&before).inner_edge();
+    app.world_mut()
+        .resource_mut::<BinaryDisc>()
+        .build(&PlaneHoles::of(&before));
+    app.world_mut()
+        .resource_mut::<BinarySettings>()
+        .eccentricity = 0.3;
+    app.update();
+    let after = pair(&app);
+    assert_eq!(after.start.eccentricity, 0.3);
+    assert_eq!(after.start.semi_major, before.start.semi_major);
+    assert!(PlaneHoles::of(&after).inner_edge() > 1.2 * edge);
+    assert!(app.world().resource::<BinaryDisc>().clumps().is_empty());
+    // The bodies went with it.
+    let scene = app.world().resource::<Scene>();
+    let at = scene.get(after.heavy).unwrap().body.center();
+    assert!(at.distance(after.states()[0].0) < 1e-6);
 }

@@ -15,6 +15,7 @@
 //! | `trails.toml` | [`TrailConfig`] |
 //! | `collision.toml` | [`CollisionSettings`], copied into the scene every frame |
 //! | `wormhole.toml` | [`WormholeSettings`] |
+//! | `binary.toml` | [`BinarySettings`] |
 //! | `stream.toml` | [`StreamSettings`], for `experiment_11` |
 //! | `creek.toml` | [`CreekSettings`], for `experiment_12` |
 //! | `gas.toml` | [`GasSettings`], for `experiment_13` |
@@ -44,13 +45,13 @@ use serde::Serialize;
 use crate::bindings::KeyMap;
 use crate::compute::particles::GpuSolver;
 use crate::config::constants::{
-    CAMERA_FILE, COLLISION_FILE, CONFIG_DIR_NAME, CONFIG_DIR_VAR, CONTROLS_FILE, CREEK_FILE,
-    GAS_FILE, PERFORMANCE_FILE, REACTOR_FILE, SAVED_DIR_NAME, SAVED_FILE_HEADER, SPACECRAFT_FILE,
-    STREAM_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
+    BINARY_FILE, CAMERA_FILE, COLLISION_FILE, CONFIG_DIR_NAME, CONFIG_DIR_VAR, CONTROLS_FILE,
+    CREEK_FILE, GAS_FILE, PERFORMANCE_FILE, REACTOR_FILE, SAVED_DIR_NAME, SAVED_FILE_HEADER,
+    SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
 };
 use crate::config::files::{
-    CameraFile, CollisionFile, ControlsFile, CreekFile, GasFile, PerformanceFile, ReactorFile,
-    SpacecraftFile, StreamFile, TrailsFile, UiFile, WormholeFile,
+    BinaryFile, CameraFile, CollisionFile, ControlsFile, CreekFile, GasFile, PerformanceFile,
+    ReactorFile, SpacecraftFile, StreamFile, TrailsFile, UiFile, WormholeFile,
 };
 use crate::core::scene::CollisionSettings;
 use crate::input::camera::CameraSettings;
@@ -59,6 +60,7 @@ use crate::projects::fluids::creek::CreekSettings;
 use crate::projects::fluids::gas::GasSettings;
 use crate::projects::fluids::reactor::ReactorSettings;
 use crate::projects::fluids::stream::StreamSettings;
+use crate::projects::interstellar::binary_black_hole::BinarySettings;
 use crate::projects::interstellar::wormhole::WormholeSettings;
 use crate::render::mission::Mission;
 use crate::render::trail::TrailConfig;
@@ -116,6 +118,8 @@ pub struct Config {
     pub solver: GpuSolver,
     /// From `wormhole.toml`.
     pub wormhole: WormholeSettings,
+    /// From `binary.toml`.
+    pub binary: BinarySettings,
     /// From `stream.toml`.
     pub stream: StreamSettings,
     /// From `creek.toml`.
@@ -162,6 +166,7 @@ impl Config {
             compass,
             arrival,
             wormhole: read::<WormholeFile, _>(&file(WORMHOLE_FILE), WormholeFile::into_runtime)?,
+            binary: read::<BinaryFile, _>(&file(BINARY_FILE), BinaryFile::into_runtime)?,
             stream: read::<StreamFile, _>(&file(STREAM_FILE), StreamFile::into_runtime)?,
             creek: read::<CreekFile, _>(&file(CREEK_FILE), CreekFile::into_runtime)?,
             gas: read::<GasFile, _>(&file(GAS_FILE), GasFile::into_runtime)?,
@@ -187,6 +192,7 @@ impl Config {
             .insert_resource(self.compass)
             .insert_resource(self.arrival)
             .insert_resource(self.wormhole)
+            .insert_resource(self.binary)
             .insert_resource(self.stream)
             .insert_resource(self.creek)
             .insert_resource(self.gas)
@@ -239,6 +245,7 @@ pub struct Configured<'w> {
     compass: Option<Res<'w, CompassConfig>>,
     arrival: Option<Res<'w, ArrivalPopupConfig>>,
     wormhole: Option<Res<'w, WormholeSettings>>,
+    binary: Option<Res<'w, BinarySettings>>,
     trails: Option<Res<'w, TrailConfig>>,
     collision: Option<Res<'w, CollisionSettings>>,
     solver: Option<Res<'w, GpuSolver>>,
@@ -313,6 +320,11 @@ fn write_page(dir: &Path, target: SaveTarget, c: &Configured) -> Result<PathBuf,
             dir,
             WORMHOLE_FILE,
             &WormholeFile::from_runtime(&or_default(&c.wormhole)),
+        ),
+        SaveTarget::Binary => write_file(
+            dir,
+            BINARY_FILE,
+            &BinaryFile::from_runtime(&or_default(&c.binary)),
         ),
         SaveTarget::Spacecraft => {
             let fleet = c

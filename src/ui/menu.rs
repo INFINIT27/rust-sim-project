@@ -78,6 +78,7 @@ use crate::projects::fluids::creek::CreekSettings;
 use crate::projects::fluids::gas::GasSettings;
 use crate::projects::fluids::reactor::ReactorSettings;
 use crate::projects::fluids::stream::StreamSettings;
+use crate::projects::interstellar::binary_black_hole::BinarySettings;
 use crate::projects::interstellar::catalog::ExperimentSpec;
 use crate::projects::interstellar::selection::Selection;
 use crate::projects::interstellar::wormhole::WormholeSettings;
@@ -99,10 +100,10 @@ use crate::ui::constants::{
 use crate::ui::crosshair::CrosshairConfig;
 use crate::ui::hud::DebugPanel;
 use crate::ui::settings::{
-    arrival_group, camera_group, collision_group, compass_group, creek_groups, crosshair_group,
-    draw_group, gas_groups, in_use, interstellar, marked, reactor_groups, solver_group,
-    stream_groups, tab_file, tab_project, tab_title, tab_uses, trails_group, unused_note,
-    video_group, wormhole_group,
+    arrival_group, binary_group, camera_group, collision_group, compass_group, creek_groups,
+    crosshair_group, draw_group, gas_groups, in_use, interstellar, marked, reactor_groups,
+    solver_group, stream_groups, tab_file, tab_project, tab_title, tab_uses, trails_group,
+    unused_note, video_group, wormhole_group,
 };
 use crate::ui::stream_hud::stream_rows;
 
@@ -205,6 +206,8 @@ pub enum SaveTarget {
     Collisions,
     /// `wormhole.toml`: the shape of the wormhole.
     Wormhole,
+    /// `binary.toml`: the two black holes' orbit.
+    Binary,
     /// `spacecraft.toml`.
     Spacecraft,
     /// `stream.toml`.
@@ -220,7 +223,7 @@ pub enum SaveTarget {
 impl SaveTarget {
     /// Every page that has a file, so the whole configuration can be written at once (which is
     /// what a relaunch does, to carry unsaved changes into the new run).
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Controls,
         Self::Video,
         Self::Camera,
@@ -228,6 +231,7 @@ impl SaveTarget {
         Self::Trails,
         Self::Collisions,
         Self::Wormhole,
+        Self::Binary,
         Self::Spacecraft,
         Self::Stream,
         Self::Creek,
@@ -245,6 +249,7 @@ impl SaveTarget {
             SettingsTab::Trails => Self::Trails,
             SettingsTab::Collisions => Self::Collisions,
             SettingsTab::Wormhole => Self::Wormhole,
+            SettingsTab::Binary => Self::Binary,
             SettingsTab::Spacecraft => Self::Spacecraft,
             SettingsTab::Stream => Self::Stream,
             SettingsTab::Creek => Self::Creek,
@@ -395,6 +400,7 @@ pub struct MenuSettings<'w> {
     trails: ResMut<'w, TrailConfig>,
     collision: ResMut<'w, CollisionSettings>,
     wormhole: ResMut<'w, WormholeSettings>,
+    binary: ResMut<'w, BinarySettings>,
     solver: ResMut<'w, GpuSolver>,
     camera: ResMut<'w, CameraSettings>,
     crosshair: ResMut<'w, CrosshairConfig>,
@@ -780,6 +786,7 @@ fn settings_page(
             draw_group(ui, &mut s.solver, &solver_group(), page, running);
         }
         SettingsTab::Wormhole => draw_group(ui, &mut s.wormhole, &wormhole_group(), page, running),
+        SettingsTab::Binary => draw_group(ui, &mut s.binary, &binary_group(), page, running),
         SettingsTab::Spacecraft => match s.mission.as_mut() {
             Some(mission) => spacecraft_tab(ui, mission),
             None => {
@@ -843,6 +850,7 @@ fn reset_tab(tab: SettingsTab, menu: &mut MenuState, s: &mut MenuSettings) {
             edit_copy(&mut s.solver, |solver| *solver = GpuSolver::DEFAULT);
         }
         SettingsTab::Wormhole => edit_copy(&mut s.wormhole, |w| *w = WormholeSettings::default()),
+        SettingsTab::Binary => edit_copy(&mut s.binary, |b| *b = BinarySettings::default()),
         SettingsTab::Spacecraft => {
             if let Some(mission) = s.mission.as_mut() {
                 if mission.fleet != Fleet::default() {
@@ -1191,6 +1199,7 @@ impl Plugin for MenuPanelPlugin {
             .init_resource::<TrailConfig>()
             .init_resource::<CollisionSettings>()
             .init_resource::<WormholeSettings>()
+            .init_resource::<BinarySettings>()
             .init_resource::<GpuSolver>()
             .init_resource::<CameraSettings>()
             .init_resource::<CrosshairConfig>()

@@ -11,9 +11,12 @@
 //!   ITER has enough.
 //! - **Burn.** At full current the heating is all that is installed until the plasma is in
 //!   H-mode, has its fuel, and would stay in it on what is asked for, and then that.
-//! - **Down.** When the flux is used up, or when asked to, current and fuel go down together. The heating stays on until half the
+//! - **Down.** When the flux is used up, or when asked to, or when the machine is in danger ([`Ending`]), current and fuel go down together. The heating stays on until half the
 //!   current is gone.
 //! - **Over.** What is left is let go ([`Burn::let_go`]).
+//!
+//! With beams and waves driving some of the current ([`Scenario`]) the flux lasts longer: minutes where it was seconds, an hour where it
+//! was minutes.
 //!
 //! It begins where the current is enough for the plasma's shape, with its X-point, as that is all that is drawn: a little over a
 //! quarter of it. The flux it took to get there is counted as used. The plasma is drawn full size from then on, where a real one
@@ -23,8 +26,11 @@ use super::constants::{
     REACTOR_LIT_DENSITY, REACTOR_LIT_MARGIN, REACTOR_PULSE_ENDS, REACTOR_PULSE_HEATS,
     REACTOR_PULSE_STARTS, REACTOR_PULSE_WATCHED_S, REACTOR_RAMP_HEATING,
 };
+#[cfg(doc)]
+use super::reactor::Scenario;
 use super::reactor::{Burn, EdgeChoice, ReactorSettings};
 use crate::physics_utils::plasma::constants::H_MODE_KEPT;
+use crate::physics_utils::plasma::disruption::Limit;
 #[cfg(doc)]
 use crate::physics_utils::plasma::power::Discharge;
 use crate::physics_utils::plasma::power::Mode;
@@ -54,6 +60,17 @@ impl Stage {
     }
 }
 
+/// Why a pulse was brought to its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// The coils' flux was used up: as long as it can be.
+    FluxUsed,
+    /// It was asked to.
+    Asked,
+    /// It was too near this limit ([`protection`](super::protection)).
+    Protected(Limit),
+}
+
 /// A pulse under way, or over.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pulse {
@@ -69,6 +86,8 @@ pub struct Pulse {
     pub entered: bool,
     /// Whether it would stay in it on the heating asked for: the heating is then as asked.
     pub lit: bool,
+    /// Why its current was brought down, once it is.
+    pub ending: Option<Ending>,
     /// The current when it began to fall.
     from_ma: f64,
 }
@@ -85,7 +104,23 @@ impl Pulse {
             burned_s: 0.0,
             entered: false,
             lit: false,
+            ending: None,
             from_ma: current_ma,
+        }
+    }
+
+    /// One made of a plasma that has been held at full current for as long as wanted, `burned_s` so far, so that it can be brought to an
+    /// end. Its flux was not counted, and never runs out.
+    pub fn of_held(settings: &ReactorSettings, burned_s: f64) -> Self {
+        Self {
+            stage: Stage::Burning,
+            current_ma: settings.current_ma,
+            used_wb: f64::NEG_INFINITY,
+            burned_s,
+            entered: true,
+            lit: true,
+            ending: None,
+            from_ma: settings.current_ma,
         }
     }
 
@@ -106,7 +141,7 @@ impl Pulse {
             Stage::Rising => REACTOR_RAMP_HEATING * asked,
             // With the heating off none is wanted at all.
             Stage::Burning if !self.lit && asked > 0.0 => {
-                asked.max(settings.machine.installed_mw())
+                asked.max(settings.machine.installed_mw(settings.scenario))
             }
             Stage::Burning => asked,
             Stage::Falling if self.current_ma > REACTOR_PULSE_HEATS * self.from_ma => asked,
@@ -123,7 +158,7 @@ impl Pulse {
         }
         // What is asked for is the average of the volume, and not of a line.
         let full = settings.lifecycle(1.0).discharge;
-        if settings.machine.installed_mw() * 1.0e6 > full.threshold_w() {
+        if settings.machine.installed_mw(settings.scenario) * 1.0e6 > full.threshold_w() {
             return share;
         }
         let mean = full.electron_density_m3 / full.line_density_m3();
@@ -141,10 +176,11 @@ impl Pulse {
     }
 
     /// Begin to bring the current down, if it is not already.
-    pub fn end(&mut self) {
+    pub fn end(&mut self, why: Ending) {
         if matches!(self.stage, Stage::Rising | Stage::Burning) {
             self.stage = Stage::Falling;
             self.from_ma = self.current_ma;
+            self.ending = Some(why);
         }
     }
 
@@ -189,7 +225,7 @@ impl Pulse {
             _ => {}
         }
         if self.left_wb(settings) <= 0.0 {
-            self.end();
+            self.end(Ending::FluxUsed);
         }
     }
 

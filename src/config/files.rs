@@ -27,9 +27,10 @@ use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::projects::fluids::creek::{CreekSettings, Step};
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
 use crate::projects::fluids::reactor::{
-    EdgeChoice, ReactorMachine, ReactorSettings, SectionQuantity,
+    BurstChoice, EdgeChoice, ReactorMachine, ReactorSettings, Scenario, SectionQuantity,
 };
 use crate::projects::fluids::stream::{Rock, StreamSettings};
+use crate::projects::interstellar::binary_black_hole::BinarySettings;
 use crate::projects::interstellar::constants::{
     WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
 };
@@ -525,6 +526,35 @@ impl WormholeFile {
 }
 
 // ---------------------------------------------------------------------------------------------
+// binary.toml
+// ---------------------------------------------------------------------------------------------
+
+/// `binary.toml`: the orbit of the two black holes in `experiment_10`. Changing it starts them again.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct BinaryFile {
+    /// How far from round the orbit starts: `0`, a circle, to `0.4`.
+    pub eccentricity: f64,
+}
+
+impl BinaryFile {
+    /// The file that describes `settings`, for saving.
+    pub fn from_runtime(settings: &BinarySettings) -> Self {
+        Self {
+            eccentricity: settings.eccentricity,
+        }
+    }
+
+    /// The [`BinarySettings`] this file describes, or a message naming the bad key.
+    pub fn into_runtime(self) -> Result<BinarySettings, String> {
+        let settings = BinarySettings {
+            eccentricity: self.eccentricity,
+        };
+        settings.check().map(|()| settings)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // stream.toml
 // ---------------------------------------------------------------------------------------------
 
@@ -1003,8 +1033,10 @@ impl GasFile {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ReactorFile {
-    /// `iter` or `sparc`.
+    /// `iter`, `sparc`, `own` (`7 m`) or `own_large` (`10 m`).
     pub machine: String,
+    /// `power`, `long` or `longest`: what it is run for.
+    pub scenario: String,
     /// The coils' field, `T`; left out, the machine's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field_t: Option<f64>,
@@ -1030,10 +1062,21 @@ pub struct ReactorFile {
     pub tritium_share: f64,
     /// How hard the pumps pull, over what the divertor was designed for.
     pub pumping: f64,
-    /// How well the plasma holds its heat, over the usual.
-    pub confinement: f64,
+    /// How well the plasma holds its heat, over the usual; left out, the scenario's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confinement: Option<f64>,
+    /// Whether the heating drives the current too; left out, the scenario's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drives_current: Option<bool>,
+    /// How big the cooling towers are, over those the machine is built with; left out, the scenario's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cooling: Option<f64>,
     /// `auto`, `high` or `low`: which mode the plasma is in.
     pub edge: String,
+    /// `none`, `controlled` or `natural`: the bursts of its edge in H-mode.
+    pub bursts: String,
+    /// Whether its core crashes every so often.
+    pub sawteeth: bool,
     /// Whether it is run as a pulse, from beginning to end.
     pub pulse: bool,
     /// The average temperature it starts at, `keV`.
@@ -1066,6 +1109,8 @@ pub struct ReactorFile {
     pub show_cutaway: bool,
     /// Whether a plasma past a limit is lost.
     pub disruptions: bool,
+    /// Whether the machine is guarded against that.
+    pub protection: bool,
     /// Whether the machine is drawn cut open, or whole.
     pub cut_open: bool,
     /// Whether the coloured cut through the plasma is drawn.
@@ -1088,6 +1133,9 @@ impl Default for ReactorFile {
             pellet_mm3: None,
             pellets_per_s: None,
             gas_pa_m3_s: None,
+            confinement: None,
+            drives_current: None,
+            cooling: None,
             ..Self::from_runtime(&ReactorSettings::default())
         }
     }
@@ -1098,6 +1146,7 @@ impl ReactorFile {
     pub fn from_runtime(settings: &ReactorSettings) -> Self {
         Self {
             machine: settings.machine.key().to_string(),
+            scenario: settings.scenario.key().to_string(),
             field_t: Some(settings.field_t),
             current_ma: Some(settings.current_ma),
             density_e20: Some(settings.density_e20),
@@ -1107,8 +1156,12 @@ impl ReactorFile {
             gas_pa_m3_s: Some(settings.gas_pa_m3_s),
             tritium_share: settings.tritium_share,
             pumping: settings.pumping,
-            confinement: settings.confinement,
+            confinement: Some(settings.confinement),
+            drives_current: Some(settings.drives_current),
+            cooling: Some(settings.cooling),
             edge: settings.edge.key().to_string(),
+            bursts: settings.bursts.key().to_string(),
+            sawteeth: settings.sawteeth,
             pulse: settings.pulse,
             start_kev: settings.start_kev,
             start_fill: settings.start_fill,
@@ -1125,6 +1178,7 @@ impl ReactorFile {
             show_machine: settings.show_machine,
             show_cutaway: settings.show_cutaway,
             disruptions: settings.disruptions,
+            protection: settings.protection,
             cut_open: settings.cut_open,
             show_section: settings.show_section,
             section: settings.section.key().to_string(),
@@ -1135,8 +1189,12 @@ impl ReactorFile {
     /// The [`ReactorSettings`] this file describes, or a message naming the bad key: the checks are
     /// [`ReactorSettings::check`]'s, which the menu applies to an edit too.
     pub fn into_runtime(self) -> Result<ReactorSettings, String> {
-        let machine = ReactorMachine::from_key(&self.machine)
-            .ok_or_else(|| format!("`machine` must be iter or sparc, got \"{}\"", self.machine))?;
+        let machine = ReactorMachine::from_key(&self.machine).ok_or_else(|| {
+            format!(
+                "`machine` must be iter, sparc or own, got \"{}\"",
+                self.machine
+            )
+        })?;
         let section = SectionQuantity::from_key(&self.section).ok_or_else(|| {
             format!(
                 "`section` must be temperature, density or fusion, got \"{}\"",
@@ -1145,9 +1203,22 @@ impl ReactorFile {
         })?;
         let edge = EdgeChoice::from_key(&self.edge)
             .ok_or_else(|| format!("`edge` must be auto, high or low, got \"{}\"", self.edge))?;
-        let run = machine.operation();
+        let bursts = BurstChoice::from_key(&self.bursts).ok_or_else(|| {
+            format!(
+                "`bursts` must be none, controlled or natural, got \"{}\"",
+                self.bursts
+            )
+        })?;
+        let scenario = Scenario::from_key(&self.scenario).ok_or_else(|| {
+            format!(
+                "`scenario` must be power, long or longest, got \"{}\"",
+                self.scenario
+            )
+        })?;
+        let run = machine.run_in(scenario);
         let settings = ReactorSettings {
             machine,
+            scenario,
             field_t: self.field_t.unwrap_or(run.field_t),
             current_ma: self.current_ma.unwrap_or(run.current_ma),
             density_e20: self.density_e20.unwrap_or(run.density_e20),
@@ -1157,8 +1228,12 @@ impl ReactorFile {
             gas_pa_m3_s: self.gas_pa_m3_s.unwrap_or(run.gas_pa_m3_s),
             tritium_share: self.tritium_share,
             pumping: self.pumping,
-            confinement: self.confinement,
+            confinement: self.confinement.unwrap_or(run.confinement),
+            drives_current: self.drives_current.unwrap_or(run.drives_current),
+            cooling: self.cooling.unwrap_or(run.cooling),
             edge,
+            bursts,
+            sawteeth: self.sawteeth,
             pulse: self.pulse,
             start_kev: self.start_kev,
             start_fill: self.start_fill,
@@ -1175,6 +1250,7 @@ impl ReactorFile {
             show_machine: self.show_machine,
             show_cutaway: self.show_cutaway,
             disruptions: self.disruptions,
+            protection: self.protection,
             cut_open: self.cut_open,
             show_section: self.show_section,
             section,

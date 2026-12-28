@@ -29,9 +29,17 @@
 //! `1.5 h_c = 0.44 m`). The rocks stand above that pool, so the water parts round them and closes
 //! behind.
 
-use crate::physics_utils::plasma::constants::{ALPHA, DEUTERON, ITER, TRITON};
+use crate::physics_utils::plasma::coils::CoilDesign;
+use crate::physics_utils::plasma::constants::{ALPHA, DEUTERON, ITER, ROUTE_SALT, TRITON};
+use crate::physics_utils::plasma::instabilities::Core;
+use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::particles::{Impurities, Torque};
+use crate::physics_utils::plasma::plant::Plant;
 use crate::physics_utils::plasma::power::{Discharge, Mode};
+use crate::physics_utils::plasma::superconductor::Cable;
+use crate::projects::fluids::reactor::{Cooling, Drives};
+use crate::projects::fluids::reactor_compare::Figures;
+use crate::projects::fluids::reactor_design::{Coils, Margins};
 
 /// The channel's length along the flow, in metres.
 ///
@@ -721,23 +729,120 @@ pub const REACTOR_ITER_RAMPS_MA_S: (f64, f64) = (14.5 / 80.0, 15.0 / 200.0);
 /// **If you change it.** As [`REACTOR_ITER_RAMPS_MA_S`].
 pub const REACTOR_SPARC_RAMPS_MA_S: (f64, f64) = (1.0, 1.0);
 
-/// All the heating ITER is built with, in megawatts.
+/// What heats ITER from outside, in the order it is turned on: megawatts, and how well it drives current, in `10²⁰ A/(W m²)`.
 ///
-/// **Why this value.** Creely et al. (2020), Table 1.
+/// **Why this value.** Beams, electron cyclotron waves and ion cyclotron waves of `33`, `20` and `20 MW`: V. Parail et al.,
+/// "Self-consistent simulation of plasma scenarios for ITER using a combination of 1.5D transport codes and free boundary equilibrium
+/// codes", arXiv:1310.8437, §6 (read 2026-12-27); together the `73 MW` of Creely et al. (2020), Table 1. The beams' `0.3` is from C. E. Kessel, R. V. Budny and
+/// K. Indireshkumar, "Simulation and Analysis of the Hybrid Operating Mode in ITER", PPPL-4101 (2005), §I
+/// (<https://bp-pub.pppl.gov/pub_report//2005/PPPL-4101.pdf>, read the same day); Parail et al.'s drive about half as much again. The
+/// electron cyclotron waves' is worked back from the `0.74 MA` they drive in Parail et al.'s hybrid scenario, at `0.8` of Greenwald's
+/// density, taken to be along a line. The ion cyclotron waves are taken to drive none.
 ///
-/// **Used by.** [`Pulse::run`](crate::projects::fluids::pulse::Pulse::run): put in at full current until the plasma is in H-mode.
+/// **Used by.** [`ReactorMachine::drivers`](crate::projects::fluids::reactor::ReactorMachine::drivers). All of it is put in at full current until the plasma is
+/// in H-mode.
 ///
-/// **If you change it.** Too little, and it stays in L-mode.
-pub const REACTOR_ITER_INSTALLED_MW: f64 = 73.0;
+/// **If you change it.** Better at driving, and the coils' flux lasts longer. Too little power, and it stays in L-mode.
+pub const REACTOR_ITER_DRIVERS: &[(f64, Drives)] = &[
+    (33.0, Drives::Known(0.3)),
+    (20.0, Drives::Known(0.175)),
+    (20.0, Drives::Known(0.0)),
+];
+
+/// The same with lower hybrid waves added, which ITER is not built with.
+///
+/// **Why this value.** `15 MW`: what Parail et al., as [`REACTOR_ITER_DRIVERS`], add for a steady state. How well they drive is worked back from the
+/// `0.7 MA` they drive there, at `0.8` of Greenwald's density for `10 MA`.
+///
+/// **Used by.** As [`REACTOR_ITER_DRIVERS`].
+///
+/// **If you change it.** As [`REACTOR_ITER_DRIVERS`].
+pub const REACTOR_ITER_MORE_DRIVERS: &[(f64, Drives)] = &[
+    (33.0, Drives::Known(0.3)),
+    (20.0, Drives::Known(0.175)),
+    (15.0, Drives::Known(0.18)),
+    (20.0, Drives::Known(0.0)),
+];
+
+/// SPARC's: ion cyclotron waves, and nothing that drives current.
+///
+/// **Why this value.** Creely et al. (2020), doi:10.1017/S0022377820001257, Table 1.
+///
+/// **Used by.** As [`REACTOR_ITER_DRIVERS`].
+///
+/// **If you change it.** As [`REACTOR_ITER_DRIVERS`].
+pub const REACTOR_SPARC_DRIVERS: &[(f64, Drives)] = &[(25.0, Drives::Known(0.0))];
+
+/// The same with lower hybrid waves added, which SPARC is not built with.
+///
+/// **Why this value.** ARC's, the power plant designed after it: `25 MW` at `0.4`, as its current drive code has them: Sorbom et al. (2015),
+/// arXiv:1409.3540, abstract and §3.3. That they would do as well in SPARC is **assumed**.
+///
+/// **Used by.** As [`REACTOR_ITER_DRIVERS`].
+///
+/// **If you change it.** As [`REACTOR_ITER_DRIVERS`].
+pub const REACTOR_SPARC_MORE_DRIVERS: &[(f64, Drives)] =
+    &[(25.0, Drives::Known(0.4)), (25.0, Drives::Known(0.0))];
+
+/// ITER run for a long pulse, and for as long as it can be: current (`MA`), how well its plasma holds its heat, over the usual, density (`10²⁰`
+/// electrons per cubic metre) and heating (`MW`).
+///
+/// **Why this value.** Parail et al., as [`REACTOR_ITER_DRIVERS`], Table 3 and §6: their hybrid scenario (`12 MA`, `1.3`, `73 MW`) and their steady state
+/// without a barrier inside (`10 MA`, `1.35`, `88 MW`). That a plasma holds its heat so much better at less current is seen in today's
+/// machines and **assumed** of ITER, by them too. The densities are **chosen**, under their `0.8` of Greenwald's: at that density this model gives the first its `Q` of
+/// `7.6` to their `7.8`, and thinner keeps the pressure clear of where the protection acts, drives more current and asks less of the cooling.
+///
+/// **Used by.** [`ReactorMachine::run_in`](crate::projects::fluids::reactor::ReactorMachine::run_in).
+///
+/// **If you change it.** At the usual confinement they fuse far less, and their pulses are shorter.
+pub const REACTOR_ITER_LONG_RUNS: [[f64; 4]; 2] =
+    [[12.0, 1.3, 0.55, 73.0], [10.0, 1.35, 0.5, 88.0]];
 
 /// SPARC's.
 ///
-/// **Why this value.** The same table.
+/// **Why this value.** **Chosen**, none being published: about the shares of its full current that ITER's are of its own, held as well, at the
+/// power its added waves have.
 ///
-/// **Used by.** As [`REACTOR_ITER_INSTALLED_MW`].
+/// **Used by.** As [`REACTOR_ITER_LONG_RUNS`].
 ///
-/// **If you change it.** As [`REACTOR_ITER_INSTALLED_MW`].
-pub const REACTOR_SPARC_INSTALLED_MW: f64 = 25.0;
+/// **If you change it.** As [`REACTOR_ITER_LONG_RUNS`].
+pub const REACTOR_SPARC_LONG_RUNS: [[f64; 4]; 2] = [[7.0, 1.3, 2.0, 25.0], [5.5, 1.3, 1.8, 25.0]];
+
+/// The plant that carries ITER's heat away.
+///
+/// **Why this value.** G. Dell'Orco et al. (2008), "The Heat Rejection System of the ITER Reactor", AIChE Annual Meeting, paper P138182
+/// (<https://skoge.folk.ntnu.no/prost/proceedings/aiche-2008/data/papers/P138182.pdf>, read 2026-12-27), text and Table I. Its towers release up to
+/// `450 MW`; what comes over that warms a basin of `20 000 m³`. The heat to be carried away is `1270 MW` in the reference pulse, taken to be the one
+/// of `500 MW` of fusion, and `900 MW` at `350 MW`: a line through the two. How much the basin takes is **worked out**: what is over in `3000 s` at
+/// `900 MW`, which the plant was checked for, and which warms that water by `16 °C`. So it is the least it takes. The design has changed since. SPARC's was not found.
+///
+/// **Used by.** [`ReactorSettings::cooling_plant`](crate::projects::fluids::reactor::ReactorSettings::cooling_plant).
+///
+/// **If you change it.** Bigger towers, and a long pulse can be at more power; at `1112 MW` ITER's long run never fills the basin.
+pub const REACTOR_ITER_COOLING: Cooling = Cooling {
+    towers_w: 450.0e6,
+    holds_j: (900.0e6 - 450.0e6) * 3000.0,
+    idle_w: 1270.0e6 - 500.0e6 * (1270.0 - 900.0) / (500.0 - 350.0),
+    each_w: (1270.0 - 900.0) / (500.0 - 350.0),
+};
+
+/// How much bigger ITER's cooling towers are for its long runs, over those it is built with.
+///
+/// **Why this value.** **Chosen**: the least, to a half, that carries all the heat of each as it comes, by [`REACTOR_ITER_COOLING`]: some `1110 MW` and `870 MW`.
+///
+/// **Used by.** [`ReactorMachine::run_in`](crate::projects::fluids::reactor::ReactorMachine::run_in).
+///
+/// **If you change it.** At `1` the basin is full in some half an hour of the first and an hour of the second, and the protection turns them down.
+pub const REACTOR_ITER_LONG_COOLING: [f64; 2] = [2.5, 2.0];
+
+/// The share of the power that can be cooled for ever, or of a pressure's own limit, that the protection turns the plasma down to.
+///
+/// **Why this value.** Chosen: enough under each that the basin empties again, and that the pressure stays short of [`REACTOR_HOLDS_AT`].
+///
+/// **Used by.** [`Protection::ease`](crate::projects::fluids::protection::Protection::ease).
+///
+/// **If you change it.** Lower, and it loses more power to be safe.
+pub const REACTOR_TURNS_DOWN_TO: f64 = 0.85;
 
 /// The share of the density asked for it must have before the rest of the heating is turned off.
 ///
@@ -826,13 +931,92 @@ pub const REACTOR_PLASMA: Discharge = Discharge {
     tritium_share: 0.5,
     ion_fraction: 0.85 + 0.06 + (1.0 - 0.85 - 2.0 * 0.06) / 8.0,
     effective_charge: 1.5,
+    pushed_a_m2: 0.0,
     temperature_peaking: 2.5,
     density_peaking: 1.33,
     fuel_peaking: 1.23,
     radiation_factor: 2.25,
     confinement_factor: 1.0,
     mode: Mode::High,
+    core: Core {
+        mixed: 0.0,
+        flattened: 0.0,
+    },
 };
+
+/// Seconds between two crashes of the core, and how far out over the edge's radius one cools the plasma and does not warm it, in
+/// ITER as it is run.
+///
+/// **Why this value.** `40 s` and `0.48`: what I. T. Chapman et al. (2013), "Power requirements for electron cyclotron current drive and ion
+/// cyclotron resonance heating for sawtooth control in ITER", arXiv:1306.4569, take for one left to itself (§§4 and 5; read
+/// 2026-12-27). Transport codes give `20` to `50 s` (their §2), and their model without its adjusted number `200`; for the place
+/// they have `0.33` to `0.45` elsewhere, and "mid-radius". Theirs is where the safety factor is one, taken here for where a crash
+/// neither cools nor warms.
+///
+/// **Used by.** [`ReactorMachine::sawteeth`](crate::projects::fluids::reactor::ReactorMachine::sawteeth).
+///
+/// **If you change it.** Farther out, and each crash costs more fusion.
+pub const REACTOR_ITER_SAWTEETH: (f64, f64) = (40.0, 0.48);
+
+/// The same of SPARC.
+///
+/// **Why this value.** About `1 s` and `0.5`: P. Rodriguez-Fernandez et al. (2020), J. Plasma Phys. 86, 865860503, §3, by a model whose
+/// timing they call "highly uncertain" (read 2026-12-27).
+///
+/// **Used by.** As [`REACTOR_ITER_SAWTEETH`].
+///
+/// **If you change it.** As [`REACTOR_ITER_SAWTEETH`].
+pub const REACTOR_SPARC_SAWTEETH: (f64, f64) = (1.0, 0.5);
+
+/// The heat a burst of the edge may take from ITER's plasma, in joules, and how much of it then falls on a square metre of the
+/// divertor.
+///
+/// **Why this value.** `0.66 MJ` and `0.5 MJ/m²`: over that, repeated, the tungsten does not last. P. T. Lang et al. (2013), "ELM control strategies
+/// and tools: status and potential for ITER", §1, <https://pure.mpg.de/rest/items/item_2144947/component/file_2144946/content>;
+/// two or three times as much melts it in places (read 2026-12-27). One left to itself would take some `20 MJ` by theirs.
+///
+/// **Used by.** [`burst_j_m2`](crate::projects::fluids::reactor_parts::burst_j_m2), and
+/// [`ReactorMachine::controlled_j`](crate::projects::fluids::reactor::ReactorMachine::controlled_j).
+///
+/// **If you change it.** Controlled bursts are as much bigger, and rarer.
+pub const REACTOR_BURST_BEARS: (f64, f64) = (0.66e6, 0.5e6);
+
+/// How long a burst's heat takes to fall on the divertor, in seconds.
+///
+/// **Why this value.** About `500 µs` for ITER: A. Kirk (2015), arXiv:1503.08981, §3 (read 2026-12-27). SPARC's is taken to be as long.
+///
+/// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
+///
+/// **If you change it.** Quicker, and the plates get hotter, as one over its root.
+pub const REACTOR_BURST_LASTS_S: f64 = 5.0e-4;
+
+/// How much the core's temperature may change its shape before the cut and the ions follow it: of the way from usual to flat.
+///
+/// **Why this value.** Chosen: ten steps from one crash to the next.
+///
+/// **Used by.** [`reactor_system`](crate::render::reactor::reactor_system).
+///
+/// **If you change it.** Finer is smoother, and draws the ions' places anew as much oftener.
+pub const REACTOR_CORE_FOLLOWS: f64 = 0.1;
+
+/// How long the panel and the banner tell of a burst, in seconds of the plasma's clock.
+///
+/// **Why this value.** Chosen: longer than ITER's own are apart, so the banner does not blink.
+///
+/// **Used by.** [`criticals`](crate::projects::fluids::reactor_parts::criticals).
+///
+/// **If you change it.** Under a second and a half it blinks.
+pub const REACTOR_BURST_TOLD_S: f64 = 3.0;
+
+/// How much brighter the plasma's legs shine as a burst comes down them, for one as large as ITER's own, and the seconds that
+/// takes to fade to a third.
+///
+/// **Why this value.** Chosen: a real one is over in a millisecond, too quick to see.
+///
+/// **Used by.** [`reactor_glow_system`](crate::render::reactor::reactor_glow_system).
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_BURST_FLASH: (f64, f64) = (4.0, 0.25);
 
 /// The share of the heating from outside that goes to the reactor's ions, and not its electrons.
 ///
@@ -870,6 +1054,66 @@ pub const REACTOR_TORQUE: Torque = Torque {
 ///
 /// **If you change it.** At `0` it ends the moment a limit is passed.
 pub const REACTOR_LIMIT_GRACE_S: f64 = 1.0;
+
+/// The share of a limit past which the protection holds fuel or heating back.
+///
+/// **Why this value.** Chosen: over what either machine comes to as shipped, and short of [`REACTOR_SHUTS_AT`] by more than half a
+/// pellet. A. M. Wang et al. (2024), arXiv:2402.09387, Table 1, have a SPARC plasma's current brought down within `0.5` to `0.8` of the density
+/// limit (read 2026-12-27), which is stricter.
+///
+/// **Used by.** [`Protection`](crate::projects::fluids::protection::Protection).
+///
+/// **If you change it.** Lower, and it gets in the way of an ordinary pulse.
+pub const REACTOR_HOLDS_AT: f64 = 0.9;
+
+/// The share of a limit under which the heating held back is let on again.
+///
+/// **Why this value.** Chosen: enough under [`REACTOR_HOLDS_AT`] that it is not switched to and fro.
+///
+/// **Used by.** As [`REACTOR_HOLDS_AT`].
+///
+/// **If you change it.** Nearer to that, and the heating flickers.
+pub const REACTOR_EASES_AT: f64 = 0.8;
+
+/// The share of a limit past which the protection shuts the reactor down.
+///
+/// **Why this value.** Chosen. The one share T. Vu et al. (2020), arXiv:2010.16145, §IV, give is as much, for the energy left to TCV's
+/// heating beams, not for a limit of the plasma (read 2026-12-27).
+///
+/// **Used by.** As [`REACTOR_HOLDS_AT`].
+///
+/// **If you change it.** Nearer `1`, and the limit may be passed before the current is down.
+pub const REACTOR_SHUTS_AT: f64 = 0.95;
+
+/// How long the plasma may be too near a limit, or past it, before the protection acts, in seconds of its own clock.
+///
+/// **Why this value.** Chosen: half of [`REACTOR_LIMIT_GRACE_S`], so that it is there first, and a slider dragged through a limit and
+/// back is still let off.
+///
+/// **Used by.** As [`REACTOR_HOLDS_AT`].
+///
+/// **If you change it.** As long as that one or longer, and the plasma is lost before it is mitigated.
+pub const REACTOR_ACTS_AFTER_S: f64 = 0.5;
+
+/// How long ITER's current takes to die when its plasma is ended on purpose, in seconds.
+///
+/// **Why this value.** The middle of the `50` to `150 ms` it is to be kept within: O. Vallhagen et al. (2024), arXiv:2401.14167, §1, who
+/// aim at `50` and at `100` (§3.1; read 2026-12-27). Their time is that from `80` to `20%` over `0.6`: for a straight line, all of it.
+///
+/// **Used by.** [`ReactorMachine::mitigated_s`](crate::projects::fluids::reactor::ReactorMachine::mitigated_s).
+///
+/// **If you change it.** Shorter, and the vessel is pulled at harder; longer, and the plasma has time to drift into the wall.
+pub const REACTOR_ITER_MITIGATED_S: f64 = 0.1;
+
+/// SPARC's.
+///
+/// **Why this value.** **Chosen** within the `3.2` to `40 ms` it is to be kept within: I. Ekmark et al. (2025), arXiv:2502.19891, §2.3
+/// (read 2026-12-27).
+///
+/// **Used by.** As [`REACTOR_ITER_MITIGATED_S`].
+///
+/// **If you change it.** As [`REACTOR_ITER_MITIGATED_S`].
+pub const REACTOR_SPARC_MITIGATED_S: f64 = 0.01;
 
 /// The top of the plasma's temperature scale, in `°C`: as hot as is drawn brightest.
 ///
@@ -1299,6 +1543,24 @@ pub const REACTOR_TARGET_MOST_W_M2: f64 = 20.0e6;
 /// **If you change it.** The coils are said to fail at a field its square root times the design's: at `1.5`, `6.5 T` in ITER.
 pub const REACTOR_COIL_MARGIN: f64 = 1.5;
 
+/// The cable of ITER's toroidal coils.
+///
+/// **Why this value.** `900` strands, `68 kA`, `11.8 T` and `5 K`: P. Védrine (2014), "Large Superconducting Magnet Systems", CERN,
+/// arXiv:1501.07169, its table of ITER's coils and Table 8 (read 2026-12-27). The strain is what makes its margin the `0.8 K` that
+/// table gives. It lies within what was measured of such cables, up to `0.97%`: M. Breschi et al. (2021), "Impact of mechanical and thermal
+/// cycles…", doi:10.1088/1361-6668/ac0f8d, §4.1 (accepted manuscript, read the same day).
+///
+/// **Used by.** [`loads`](crate::projects::fluids::reactor_parts::loads). SPARC's is of another superconductor, and its margin was not found.
+///
+/// **If you change it.** Squeezed more, and the coils quench at less field: at this, about `1.06` times ITER's.
+pub const REACTOR_ITER_CABLE: Cable = Cable {
+    strands: 900.0,
+    current_a: 68.0e3,
+    field_t: 11.8,
+    kelvin: 5.0,
+    strain: -0.0068,
+};
+
 /// The most static stress in ITER's toroidal coils' steel at its design field, in pascals.
 ///
 /// **Why this value.** Second-hand: "about 667 MPa", by a search engine's extract of "Cryogenic Structural Materials of the ITER
@@ -1562,14 +1824,25 @@ pub const REACTOR_START_KEV: f64 = 2.0;
 /// **If you change it.** Below about `0.01` the ions drawn barely move.
 pub const REACTOR_COLDEST_KEV: f64 = 0.1;
 
-/// The longest step the discharge's temperature is moved by, in seconds.
+/// The longest step the discharge is moved by, over the time its heat is held or the time it would double in, whichever is less.
 ///
-/// **Why this value.** A thirtieth of the time SPARC's heat is held, the shortest of the two.
+/// **Why this value.** SPARC's `0.02 s` over its `0.8 s`: at twice that its mean power is `1%` off, at eight times `11%` (measured
+/// 2026-12-27 against steps of `2.5 ms`).
 ///
 /// **Used by.** [`Burn::advance`](crate::projects::fluids::reactor::Burn::advance).
 ///
-/// **If you change it.** Shorter costs more each frame.
-pub const REACTOR_DISCHARGE_STEP_S: f64 = 0.02;
+/// **If you change it.** Less costs more each frame.
+pub const REACTOR_DISCHARGE_STEP: f64 = 0.025;
+
+/// The shortest and the longest that step may be, in seconds.
+///
+/// **Why this value.** The first is what every machine was once moved by. The second is a quarter of the time between two of ITER's
+/// pellets, so that they still come when they are due; its mean power is within `1%` at that.
+///
+/// **Used by.** As [`REACTOR_DISCHARGE_STEP`].
+///
+/// **If you change it.** A longer one delays pellets and bursts.
+pub const REACTOR_DISCHARGE_STEPS_S: (f64, f64) = (0.02, 0.0625);
 
 /// The fusion power at which every reaction asked for is drawn, in watts.
 ///
@@ -1710,3 +1983,293 @@ pub const REACTOR_Q_CAUTION: f64 = 2.0;
 ///
 /// **If you change it.** The shift key still multiplies it.
 pub const REACTOR_CAMERA_SPEED_M_S: f32 = 6.0;
+
+/// The plant ITER would be, if it had a turbine and a blanket that breeds. It has neither: it is built to show the plasma works.
+///
+/// **Why this value.**
+/// - The turbine's `0.31` is of a plant cooled by water, its divertor's heat used too: M. Kovari et al. (2016), "PROCESS … Part 2:
+///   Engineering", arXiv:1601.06147, Table 3. ITER's own water, at some `100 °C`, is too cold for one.
+/// - Its heating takes about `210 MW` of electricity to give the plasma `73 MW`, and all but that and its coils `88.2 MW` as it burns, cooling
+///   water `46.1` and the cryoplant `26.7` of it: "ITER Plant Description Document", G A0 FDR 1 01-07-13 R1.0 (2001), ch. 3.4, §3.4.3 and Table 3.4.4-1
+///   (<https://www.fusion.qst.go.jp/ITER/FDR/PDD/PDD_3_4_Power.pdf>). An older design's, and without the allowance for growth that makes it `112`.
+/// - `1.1` tritium a neutron is what designs aim for: Segal et al. (2020), arXiv:2008.10485, §4. No more than about `1.15` is thought within reach:
+///   Sawan and Abdou (2005), UWFDM-1273, §3.3.
+///
+/// All read 2026-12-27.
+///
+/// **Used by.** [`ReactorMachine::plant`](crate::projects::fluids::reactor::ReactorMachine::plant).
+///
+/// **If you change it.** As it is, it takes a little more than it makes at `500 MW`.
+pub const REACTOR_ITER_PLANT: Plant = Plant {
+    turbine: 0.31,
+    pumps: 0.0,
+    heating: 73.0 / 210.0,
+    own_w: Some(88.2e6),
+    breeding: 1.1,
+};
+
+/// The plant SPARC would be. It has no turbine and breeds nothing; ARC, the power plant designed at the same field, is to.
+///
+/// **Why this value.** ARC's: a turbine's `0.40`, `1.1` tritium a neutron, and heating by radio waves that takes `19 MW` to give the plasma
+/// `13.6`: B. N. Sorbom et al. (2015), "ARC: A compact, high-field, fusion nuclear science facility and demonstration power plant with
+/// demountable magnets", arXiv:1409.3540, Table 1 and §3.6 (read 2026-12-27). What the rest of it takes that paper leaves to a full design, and
+/// SPARC's was not found.
+///
+/// **Used by.** [`ReactorMachine::plant`](crate::projects::fluids::reactor::ReactorMachine::plant).
+///
+/// **If you change it.** ARC's bolder versions, with a hotter blanket, have a turbine's `0.46` and `0.50`.
+pub const REACTOR_SPARC_PLANT: Plant = Plant {
+    turbine: 0.40,
+    pumps: 0.0,
+    heating: 13.6 / 19.0,
+    own_w: None,
+    breeding: 1.1,
+};
+
+/// How often the lower hybrid waves that drive our own reactor's current swing, in hertz.
+///
+/// **Why this value.** ARC's: B. N. Sorbom et al. (2015), arXiv:1409.3540, §3.4 (read 2026-12-27), "to avoid parasitic damping on alpha particles", which at `5 GHz` take a
+/// fifth of them. How well they drive follows, by [`Discharge::waves_drive_a_w_m2`](crate::physics_utils::plasma::power::Discharge::waves_drive_a_w_m2): `0.41e20 A/(W m²)`. That
+/// four times ARC's power of them can be let in, from the inner side as ARC's are, is **assumed**.
+///
+/// **Used by.** [`appraise`](crate::projects::fluids::reactor_design::appraise), [`ReactorSettings::discharge`](crate::projects::fluids::reactor::ReactorSettings::discharge).
+///
+/// **If you change it.** Next to nothing here: slower, the helium's loss that is not reckoned grows.
+pub const REACTOR_WAVES_HZ: f64 = 8.0e9;
+
+/// What our own reactor's toroidal coils are made of, and the room before them.
+///
+/// **Why this value.** ITER's: `1.1 m`, `35 MA/m²` outside the steel and `660 MPa`, as T. Auclair et al. (2026), arXiv:2606.07201, Table 2 has them (read
+/// 2026-12-27). Coils like these have been built.
+///
+/// **Used by.** [`appraise`](crate::projects::fluids::reactor_design::appraise).
+///
+/// **If you change it.** A thicker blanket pushes the coils in, where the field is stronger for the same plasma.
+pub const REACTOR_OWN_COILS: Coils = Coils {
+    design: CoilDesign {
+        gap_m: 1.1,
+        winding_a_m2: 35.0e6,
+        allowed_pa: 660.0e6,
+    },
+    most_t: 11.85,
+};
+
+/// Toroidal coils of a superconductor that bears more field, and steel that bears more stress.
+///
+/// **Why this value.** ARC's current density and stress: Auclair et al. (2026), as [`REACTOR_OWN_COILS`], Table 2. `20 T` is what SPARC's prototype reached ([`REACTOR_SPARC_COIL_K`]), though it was far smaller than these.
+///
+/// **Used by.** [`reactor_design`](crate::projects::fluids::reactor_design)'s wider search.
+///
+/// **If you change it.** As [`REACTOR_OWN_COILS`].
+pub const REACTOR_STRONG_COILS: Coils = Coils {
+    design: CoilDesign {
+        gap_m: 1.1,
+        winding_a_m2: 120.0e6,
+        allowed_pa: 1.0e9,
+    },
+    most_t: 20.0,
+};
+
+/// The neon ITER is asked for by [`Discharge::neon_asked`](crate::physics_utils::plasma::power::Discharge::neon_asked) at its `500 MW`, for each electron.
+///
+/// **Why this value.** This sandbox's own ITER: a test holds it. More than one is of course nonsense: that formula is only for comparing.
+///
+/// **Used by.** [`reactor_design`](crate::projects::fluids::reactor_design), `ui::reactor_hud`.
+///
+/// **If you change it.** The others' go as one over it.
+pub const REACTOR_ITER_NEON: f64 = 13.5;
+
+/// How much thicker real coils are than [`CoilDesign::inner_leg`] reckons.
+///
+/// **Why this value.** ITER's are published as `0.90 m` and come out at `0.64`: Auclair et al. (2026), as [`REACTOR_OWN_COILS`], Table 2. It is the worst of the
+/// four machines there that the tests go through.
+///
+/// **Used by.** As [`REACTOR_OWN_COILS`].
+///
+/// **If you change it.** Less, and machines pass whose solenoid would not fit.
+pub const REACTOR_COILS_THICKER: f64 = 0.90 / 0.637;
+
+/// The length of ITER's two strikes on the divertor's plates, round the ring, in metres.
+///
+/// **Why this value.** Worked back from this sandbox's own field of ITER: a test holds it.
+///
+/// **Used by.** As [`REACTOR_OWN_COILS`].
+///
+/// **If you change it.** Longer, and more power may leave the plasma.
+pub const REACTOR_ITER_PLATES_M: f64 = 65.5;
+
+/// The heat the divertor's plates can be under for ever, in watts per square metre.
+///
+/// **Why this value.** ITER's plates are designed for `10 MW/m²` in steady state: its *Design Requirements and Guidelines, Level 2* (2001), §6.2.1, as
+/// [`REACTOR_TARGET_MOST_W_M2`].
+///
+/// **Used by.** As [`REACTOR_OWN_COILS`].
+///
+/// **If you change it.** More, and a smaller machine would do.
+pub const REACTOR_PLATES_BEAR_W_M2: f64 = 10.0e6;
+
+/// What a machine that is to burn without end has to keep to.
+///
+/// **Why this value.** **Chosen**: a tenth more current than is needed, as nothing can be made up from the solenoid; the plates a tenth under what they bear; a normalised beta
+/// under `2`, two thirds of where plasmas break up; H-mode with half as much again as it takes; two and a half times as
+/// much fused as is put in, so that the helium's fifth of it heats the plasma half as much as we do.
+///
+/// **Used by.** [`Appraisal::is_endless`](crate::projects::fluids::reactor_design::Appraisal::is_endless).
+///
+/// **If you change it.** Plates that bear more, and machines pass that make more than they take.
+pub const REACTOR_ENDLESS: Margins = Margins {
+    driven: 1.1,
+    plates: 0.9,
+    beta: 2.0,
+    edge: 1.5,
+    gain: 2.5,
+};
+
+/// Our own first reactor: a tokamak that is to burn without end.
+///
+/// **Why this value.** **Chosen**, 2026-12-27, of the `4500` machines [`appraise`](crate::projects::fluids::reactor_design::appraise) was asked about: `60` pass
+/// [`REACTOR_ENDLESS`], one size of them smaller (`6.5 m`), with nothing to spare; of those of `7 m` none gains more by over a hundredth, and this fuses most. `7 m`, `6 T` and `11 MA` are a safety factor of `5` at its edge; its shape is ITER's.
+///
+/// **Used by.** [`ReactorMachine::tokamak`](crate::projects::fluids::reactor::ReactorMachine::tokamak).
+///
+/// **If you change it.** A test holds it to those margins. More current needs more power to drive, which the divertor has to bear.
+pub const REACTOR_OWN: Tokamak = Tokamak {
+    major_radius_m: 7.0,
+    minor_radius_m: 7.0 * 2.0 / 6.2,
+    elongation: 1.85,
+    triangularity: 0.48,
+    field_t: 6.0,
+    current_a: 11.0e6,
+};
+
+/// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
+///
+/// **Why this value.** As [`REACTOR_OWN`]: `0.7` of Greenwald's limit, and the least power, by tens, that drives a tenth more current than it needs.
+///
+/// **Used by.** [`ReactorMachine::operation`](crate::projects::fluids::reactor::ReactorMachine::operation).
+///
+/// **If you change it.** Denser, it fuses more, and the waves drive less.
+pub const REACTOR_OWN_RUN: (f64, f64) = (0.43, 90.0);
+
+/// Its pellets' volume (`mm³`), the most of them a second, and the gas let in (`Pa m³/s`).
+///
+/// **Why this value.** [`REACTOR_ITER_FUEL`], for as many more ions as it holds and as much more surface.
+///
+/// **Used by.** As [`REACTOR_OWN_RUN`].
+///
+/// **If you change it.** As [`REACTOR_ITER_FUEL`].
+pub const REACTOR_OWN_FUEL: (f64, f64, f64) = (82.0, 4.0, 127.0);
+
+/// What heats it: four launchers of lower hybrid waves, each like ARC's `25 MW`.
+///
+/// **Why this value.** As [`REACTOR_WAVES_HZ`]. The hundredth megawatt is for getting into H-mode.
+///
+/// **Used by.** [`ReactorMachine::drivers`](crate::projects::fluids::reactor::ReactorMachine::drivers).
+///
+/// **If you change it.** Under some `80 MW` its current is no longer all driven, and the solenoid's flux runs out.
+pub const REACTOR_OWN_DRIVERS: &[(f64, Drives)] = &[(100.0, Drives::LowerHybrid)];
+
+/// Its cooling towers, over ITER's.
+///
+/// **Why this value.** **Chosen**: enough, with a tenth over, for all its heat for ever, by [`REACTOR_ITER_COOLING`].
+///
+/// **Used by.** As [`REACTOR_OWN_RUN`].
+///
+/// **If you change it.** Under about `1.45` its basin fills, and the protection turns it down.
+pub const REACTOR_OWN_COOLING: f64 = 1.6;
+
+/// The plant it would be.
+///
+/// **Why this value.** Its heat goes out by molten salt ([`ROUTE_SALT`]): the one blanket that fits in the `1.1 m` its coils leave. Its pumps are that route's, so ITER's `46.1 MW` for cooling water come off the rest ([`REACTOR_ITER_PLANT`]); half of the electricity its waves take reaches them, as ARC's source does: Sorbom et al. (2015),
+/// arXiv:1409.3540, §3.6 (read 2026-12-27). What is lost on the way to the plasma is left out.
+///
+/// **Used by.** [`ReactorMachine::plant`](crate::projects::fluids::reactor::ReactorMachine::plant).
+///
+/// **If you change it.** Its turbine's share is not here, but reckoned by [`ReactorMachine::plant`](crate::projects::fluids::reactor::ReactorMachine::plant). It takes more from the grid than it gives: it is to burn long first.
+pub const REACTOR_OWN_PLANT: Plant = Plant {
+    pumps: ROUTE_SALT.pumps,
+    heating: 0.5,
+    own_w: Some(88.2e6 - 46.1e6),
+    ..REACTOR_ITER_PLANT
+};
+
+/// What our first reactor, [`REACTOR_OWN`], came to: what later ones are held against.
+///
+/// **Why this value.** This sandbox's own, on 2026-12-27, as shipped and settled: the mean of a minute after four.
+///
+/// **Used by.** `ui::reactor_hud`, beside [`REACTOR_LARGE`]'s as it burns.
+///
+/// **If you change it.** Do not, unless the machine itself is changed: a test says when what is reckoned of it has parted from this by three in a hundred, and then the change in the physics is what to look at.
+pub const REACTOR_FIRST: Figures = Figures {
+    fusion_w: 2.486e8,
+    gain: 2.762,
+    driven: 1.178,
+    grid_w: -4.83e7,
+    plates_w_m2: 8.98e6,
+    neon: 2.476,
+    wall_years: 7.29,
+    plates_years: 3.5,
+};
+
+/// Our second reactor: one that is to burn without end and feed the grid.
+///
+/// **Why this value.** **Chosen**, 2026-12-27, of the `6400` machines `the_finer_search` in `reactor_design`'s tests asks about, of which `1075` pass [`REACTOR_ENDLESS`]: the one that gives the grid most. `10 m`, `7.5 T` and
+/// `10.5 MA` are a safety factor of `5` at its edge. It is a quarter slimmer than ITER for its size, which leaves its coils further from the axis, in less field. It is as large and as slim as was asked about,
+/// so there may be better beyond. Its `R/a` of `4.1` is over ITER's `3.1`: how well the fits used here hold there was not checked.
+///
+/// **Used by.** As [`REACTOR_OWN`].
+///
+/// **If you change it.** As [`REACTOR_OWN`].
+pub const REACTOR_LARGE: Tokamak = Tokamak {
+    major_radius_m: 10.0,
+    minor_radius_m: 0.75 * 10.0 * 2.0 / 6.2,
+    elongation: 1.85,
+    triangularity: 0.48,
+    field_t: 7.5,
+    current_a: 10.5e6,
+};
+
+/// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
+///
+/// **Why this value.** As [`REACTOR_LARGE`]: `0.85` of Greenwald's limit.
+///
+/// **Used by.** As [`REACTOR_OWN_RUN`].
+///
+/// **If you change it.** As [`REACTOR_OWN_RUN`].
+pub const REACTOR_LARGE_RUN: (f64, f64) = (0.435, 100.0);
+
+/// Its pellets' volume (`mm³`), the most of them a second, and the gas let in (`Pa m³/s`).
+///
+/// **Why this value.** [`REACTOR_OWN_FUEL`], for `1.66` times the ions and `1.53` times the surface.
+///
+/// **Used by.** As [`REACTOR_OWN_RUN`].
+///
+/// **If you change it.** As [`REACTOR_ITER_FUEL`].
+pub const REACTOR_LARGE_FUEL: (f64, f64, f64) = (136.0, 4.0, 194.0);
+
+/// Its cooling towers, over ITER's.
+///
+/// **Why this value.** As [`REACTOR_OWN_COOLING`], for twice the power.
+///
+/// **Used by.** As [`REACTOR_OWN_RUN`].
+///
+/// **If you change it.** Under about `2.9` its basin fills, and the protection turns it down.
+pub const REACTOR_LARGE_COOLING: f64 = 3.2;
+
+/// The most of the discharge's time that passes before its limits are looked at again, in seconds.
+///
+/// **Why this value.** Chosen: a frame's at a pace of `20`, the most there once was; a third of the second a plasma may be past a limit.
+///
+/// **Used by.** `render::reactor`.
+///
+/// **If you change it.** Longer, and the protection acts too late at a quick pace.
+pub const REACTOR_LOOKED_AT_S: f64 = 1.0 / 3.0;
+
+/// The most times they are looked at in one frame.
+///
+/// **Why this value.** Chosen: some `5 ms` of a frame for a large machine, and enough for a pace of `200` at `30` frames a second.
+///
+/// **Used by.** As [`REACTOR_LOOKED_AT_S`].
+///
+/// **If you change it.** Less, and a ramp or a slow frame falls behind the pace sooner.
+pub const REACTOR_LOOKS_MOST: usize = 20;

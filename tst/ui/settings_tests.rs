@@ -8,8 +8,9 @@ use std::fmt::Debug;
 
 use super::*;
 use crate::config::constants::{
-    CAMERA_FILE, COLLISION_FILE, CONTROLS_FILE, CREEK_FILE, GAS_FILE, PERFORMANCE_FILE,
-    REACTOR_FILE, SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
+    BINARY_FILE, CAMERA_FILE, COLLISION_FILE, CONTROLS_FILE, CREEK_FILE, GAS_FILE,
+    PERFORMANCE_FILE, REACTOR_FILE, SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE, UI_FILE,
+    WORMHOLE_FILE,
 };
 use crate::ui::menu::SaveTarget;
 
@@ -240,6 +241,8 @@ fn every_built_in_value_lies_within_its_controls_range() {
     check_fields(&collision_group(), &CollisionSettings::default());
     check_fields(&solver_group(), &GpuSolver::DEFAULT);
     check_fields(&wormhole_group(), &WormholeSettings::default());
+    check_fields(&binary_group(), &BinarySettings::default());
+    check_fields(&binary_group(), &BinarySettings { eccentricity: 0.2 });
     check_fields(&video_group(), &PerformanceSettings::default());
     for group in stream_groups() {
         check_fields(&group, &StreamSettings::default());
@@ -336,6 +339,7 @@ fn every_tab_has_a_title_a_file_and_a_save_target_of_its_own() {
         TRAILS_FILE,
         COLLISION_FILE,
         WORMHOLE_FILE,
+        BINARY_FILE,
         SPACECRAFT_FILE,
         STREAM_FILE,
         CREEK_FILE,
@@ -484,17 +488,22 @@ fn an_experiments_own_controls_are_all_drawn_and_change_nothing_untouched() {
 
 #[test]
 fn the_reactors_sliders_keep_within_what_may_be_typed_and_hold_what_is_shipped() {
-    use crate::projects::fluids::reactor::{ReactorMachine, ReactorSettings};
+    use crate::projects::fluids::reactor::{ReactorMachine, ReactorSettings, Scenario};
     let controls = &reactor_groups()[0];
     let numbers: Vec<_> = controls
         .fields
         .iter()
         .filter(|f| matches!(f.kind, Kind::Number { .. }))
         .collect();
-    assert_eq!(numbers.len(), 11);
+    assert_eq!(numbers.len(), 12);
     assert!(numbers.iter().all(|f| f.slide.is_some()));
-    for machine in ReactorMachine::ALL {
-        let settings = ReactorSettings::default().with_machine(machine);
+    let runs = ReactorMachine::ALL
+        .into_iter()
+        .flat_map(|machine| Scenario::ALL.map(|scenario| (machine, scenario)));
+    for (machine, scenario) in runs {
+        let settings = ReactorSettings::default()
+            .with_machine(machine)
+            .with_scenario(scenario);
         for field in &numbers {
             let Kind::Number { get, range, .. } = &field.kind else {
                 unreachable!()

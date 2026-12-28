@@ -11,6 +11,58 @@ one exists. The convention is specified in
 
 ### Added
 
+- **A reactor of our own** (`machine = "own"`, Settings > Reactor > Machine), designed to burn without end: `7 m`, `6 T`, `11 MA`. Waves and the plasma's own pressure drive all its
+  current, so its solenoid's flux is not used once it is up; its cooling and its divertor keep up with its heat; its coils are at no more field than ITER's. It was chosen from `4500` machines by
+  `fluids::reactor_design`, with a new model of how thick coils must be (`plasma::coils`, Auclair et al. 2026). It fuses some `250 MW` for `90` put in, and would take power from the grid.
+- **How well lower hybrid waves drive a current is reckoned** from the field, the density and how clean the plasma is (Sorbom et al. 2015, eqs. (11) and (21)), for our own reactor, where ARC's figure was borrowed. It comes to as much.
+- **Our second reactor** (`machine = "own_large"`; "Our own, 10 m" in the menu): `10 m` by `2.4`, `7.5 T`, molten salt. It burns without end and gives the grid some `67 MW`. The first, of `7 m`, stays as it was; what it came to is kept (`REACTOR_FIRST`),
+  and the panel shows the new one against it.
+- **The machine is drawn round its own plasma**: moved out and slimmed with it, not only made larger.
+- **From heat to electricity** (`plasma::conversion`): water, helium or molten salt to carry the heat, a turbine for each, what the pumps take and the room the blanket needs, held to the EU's DEMO as published. Our own
+  reactor's is molten salt, the one that fits in the room its coils leave. The panel says what goes to the pumps and what is thrown away as heat.
+- **What it takes to cool the divertor's plates** (`plasma::edge`), over what ITER's take, in the panel.
+- **A wider search for our own reactor**: slimmer plasmas, stronger coils, each blanket, and what it gives the grid. The best within every margin is `10 m` large and gives `57 MW`.
+- **How long a reactor would last** (`plasma::endurance`; in the panel, under "If it were a power plant"): years until neutrons make the wall too brittle and the divertor's plates are worn through, and until the tritium
+  it began with is bred again. Ours: `7` years, `3.5` at best, and `2`.
+- **Proofs in Lean** (`proofs/`) of what that design rests on: that a burn whose current is all driven uses no flux however long it lasts, that a basin the towers keep up with never fills, what a coil's margin is,
+  and more. Rust tests are held to values Lean works out from the same formulas, and CI checks the proofs.
+- **The discharge can run up to `200` times as fast as real time**, where it was `20`: an hour in `18 s`. The protection still looks at every third of a second.
+- **The reactor's cooling can run out, and the protection turns the plasma down for it.** ITER's towers release `450 MW`, and a basin of water takes what is over
+  (Dell'Orco et al. 2008): full power never fills it in a pulse, but the long runs would in half an hour to an hour, so they come with towers `2.5` and `2` times as big (`cooling`
+  in `reactor.toml`, a slider in the menu). Nearly full, the plasma's fuel is let run down until it can be cooled for ever, some `140 MW` with the towers ITER has, and it burns on. The same is
+  done near the pressure limit, where turning the heating off is not enough: a plasma that holds its heat half as well again now burns on, where it was shut down.
+- **The reactor can burn for far longer.** What ended a pulse was the coils' flux, which pushes the plasma's current. `scenario` (Settings > Reactor > Run for)
+  now has, beside full power as before, a long pulse and the longest: less current, which leaves more flux; a plasma that holds its heat better; and beams and
+  waves that drive part of the current (`plasma::current`). ITER burns for some `75` minutes at `436 MW`, or over three hours at less, where it was `8` minutes at `494`; SPARC for
+  `227 s` at `114 MW`, or `415 s` at `65`, where it was `15 s` at `123`. ITER's are those of Parail et al. (arXiv:1310.8437); SPARC's are chosen, and need waves and water-cooled tiles it is not
+  built with. `drives_current` can be switched by itself. The panel says how much of the current the heating drives.
+- **The reactor guards itself** (`fluids::protection`), in three steps. Past `90%` of a limit it holds back fuel or heating; past `95%` it brings the
+  current down early; past the limit it ends the plasma on purpose, as gently as ITER's and SPARC's are to be ended, before it is lost by
+  itself. Until now it only showed the harm afterwards. The steps are those of the TCV tokamak's supervisor (Vu et al. 2020); the shares are chosen, and an
+  ordinary pulse comes to `81%` at most. On as shipped: `protection` in `reactor.toml`, and in the menu.
+- **The reactor says why it stopped.** The banner has a calm blue "Pulse complete" when the coils' flux is used up, which is how a run usually ends, amber
+  for what the protection does, and red as before for what fails. The panel names the reason and the limit that is nearest.
+- **The reactor's plasma has its small, regular instabilities** (`plasma::instabilities`). In the core, sawteeth: every `40 s` in ITER and `1 s` in
+  SPARC, as published, the middle mixes, cools at once and warms again. No heat is lost, but SPARC's fusion power swings by about a
+  tenth. At the edge, in H-mode, bursts (ELMs) that carry three tenths of the heat leaking out: how large one is follows Perillo et al. (2026)'s
+  fit. "Left to themselves", ITER's take some `43 MJ` about once a second and SPARC's `1.1 MJ` nine times a second, and the banner says
+  they melt the divertor. As shipped they are set off early and small (`0.66 MJ` in ITER, what its divertor is to bear), as ITER plans. On average neither
+  changes the fusion power by more than a hundredth. `sawteeth` and `bursts` in `reactor.toml`, both in the menu; the panel tells of both, and
+  the plasma's legs flash.
+- **A failure of the reactor's machine has consequences.** ITER's coils can stop superconducting (`plasma::superconductor`): ITER's own law for
+  niobium-tin, at its cable's published current, field and margin of `0.8 K`, has that happen at about `1.06` times their field, `5.6 T`, well before their steel
+  yields. That, steel that gives way, or a wall that melts ends the plasma after a second, and what is harmed stays so until the machine is mended to
+  start again. The panel gives the coils' margin; SPARC's was not found, and it says so. A disruption's heat now shows on the inner wall:
+  to some `700 °C` in ITER and `1540 °C` in SPARC, gone within a second.
+- **What a power plant round the reactor's plasma would give and use** (`plasma::plant`), in the panel: heat, electricity, what its heating and the
+  plant itself take, and the tritium burned and bred. At `500 MW` a plant round ITER's plasma would take some `10 MW` more than it made: ITER was
+  never to have a turbine. SPARC's is reckoned by the figures of ARC, the power plant designed after it, and leaves out what is not known. The heat agrees with ARC's published
+  `708 MW` within `1%`.
+- **`experiment_10`'s black holes can start on an eccentric orbit**: Settings > Two holes, `config/binary.toml`, `0` (a circle, as shipped) to `0.4`. They start
+  at their farthest, at the speed that brings them as near as asked under relativity's pull, not Kepler's. The orbit grows rounder as it
+  shrinks, and the gap in the disc round them is as much wider. At `0.4` they merge in under half the time.
+- **Published checks of the relativity**, all passed: how far an orbit's nearest point moves on each time round; light bent by a hole up to a whole
+  turn; how fast light leaves a spinning hole's photon orbit; and the shadow's width against what Kerr allows.
 - **A banner says when the reactor is critical**, at the top of the window: "Critical State:" and the cause, by how much, and whatever
   else is wrong under it (`ui::reactor_banner`, `reactor_parts::criticals`). It has a disruption, the inner wall or the divertor's plates
   melting, the magnet coils' steel giving way, the plasma's own limits, and too much heat on the divertor. The panels no longer
@@ -32,6 +84,10 @@ one exists. The convention is specified in
 
 ### Changed
 
+- **The plasma's model costs `8` to `20` times less**: `0.7 ms` for a second of ITER's discharge and `1.8` for SPARC's, where it was about `15`. Its averages are summed at eight well-chosen places, not two hundred even
+  ones, and closer; and its steps follow how long each machine holds its heat.
+- **The reactor's frame time was measured**: `1.2 ms` a frame for ITER and `1.8` for SPARC, without the drawing, of which its ions are under `0.5`. What it does to
+  its parts is worked out once a frame, where it was twice; nothing else was worth changing.
 - **The current's own heat is worked out**, for both machines, where SPARC had its published `1.7 MW` and ITER none: `2.1` and `1.0 MW`. SPARC
   settles at `120 MW` for `116`. With its heating off a plasma now stays near `2 keV`, and does not go cold.
 

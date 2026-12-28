@@ -113,6 +113,7 @@ fn whole(machine: ReactorMachine) -> Came {
     });
     let end = run.burn.disruption.expect("let go");
     assert_eq!(end.limit, None);
+    assert_eq!(run.pulse.ending, Some(Ending::FluxUsed));
     // Hundreds of megajoules in the burn, and hardly any is left to strike the walls.
     assert!(end.heat_j() < 3.0e6, "{:e}", end.heat_j());
     // Over, it stays so, and uses no more.
@@ -193,7 +194,7 @@ fn a_pulse_can_be_ended_and_a_disruption_ends_it() {
     let mut run = Run::new(settings(ReactorMachine::Sparc));
     run.step(1.0);
     let risen = run.pulse.current_ma;
-    run.pulse.end();
+    run.pulse.end(Ending::Asked);
     run.step(0.5);
     assert_eq!(run.pulse.stage, Stage::Falling);
     assert!(run.pulse.current_ma < risen);
@@ -203,7 +204,7 @@ fn a_pulse_can_be_ended_and_a_disruption_ends_it() {
     assert!(run.pulse.used_wb < used);
     // Ended again, it goes on as it was.
     let was = run.pulse;
-    run.pulse.end();
+    run.pulse.end(Ending::Asked);
     assert_eq!(run.pulse, was);
 
     let mut lost = Run::new(settings(ReactorMachine::Sparc));

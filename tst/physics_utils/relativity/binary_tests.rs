@@ -132,3 +132,124 @@ fn the_stable_circumbinary_orbits_start_where_holman_and_wiegert_found() {
     // Eccentric binaries clear a wider cavity.
     assert!(circumbinary_stability_radius(0.4, 0.3) > circumbinary_stability_radius(0.4, 0.0));
 }
+
+/// The angle an orbit's nearest point moves on by each time round, from its `n`th to its `n + 1`th: over a whole turn.
+fn advance_of_the_nearest(start: BinaryOrbit, terms: PostNewtonian, fraction: f64) -> f64 {
+    let mut orbit = start;
+    let mut nearest = Vec::new();
+    let mut swept = 0.0;
+    while nearest.len() < 2 {
+        let h = fraction * TAU * orbit.separation.length().powf(1.5);
+        let next = orbit.step(h, terms);
+        let turned = orbit.separation.angle_between(next.separation);
+        let (before, after) = (orbit.closing(), next.closing());
+        if before < 0.0 && after >= 0.0 {
+            // Where between the two it stopped closing.
+            nearest.push(swept + turned * before / (before - after));
+        }
+        swept += turned;
+        orbit = next;
+    }
+    nearest[1] - nearest[0] - TAU
+}
+
+#[test]
+fn the_nearest_point_moves_on_as_einstein_said() {
+    // At 1PN, 3 M^1.5 / (a^2.5 (1 − e²)) a unit of time: H. Arakida (2026), arXiv:2612.32721, Sec. II.2, read 2026-12-27. Times Kepler's
+    // period, 6π M / (a (1 − e²)) an orbit, whatever the masses' ratio.
+    let (a, e) = (1000.0, 0.3);
+    let shape = OrbitShape {
+        semi_major: a,
+        eccentricity: e,
+    };
+    let first = PostNewtonian {
+        first: true,
+        ..PostNewtonian::NEWTON
+    };
+    let expected = 3.0 * TAU / (a * (1.0 - e * e));
+    for nu in [0.01, 0.25] {
+        let start = BinaryOrbit::eccentric(nu, shape, first).unwrap();
+        let measured = advance_of_the_nearest(start, first, 1.0e-3);
+        // What is next is about a/M smaller, times some 5.
+        assert!(
+            (measured / expected - 1.0).abs() < 0.01,
+            "nu {nu}: {measured} for {expected}"
+        );
+    }
+    // And not at all for Newton.
+    let start = BinaryOrbit::eccentric(0.25, shape, PostNewtonian::NEWTON).unwrap();
+    let measured = advance_of_the_nearest(start, PostNewtonian::NEWTON, 1.0e-3);
+    assert!(measured.abs() < 1e-7, "{measured}");
+}
+
+#[test]
+fn an_eccentric_orbit_is_as_near_and_as_far_as_asked() {
+    for (a, e) in [(14.0, 0.29), (14.0, 0.4), (20.0, 0.1), (200.0, 0.6)] {
+        let shape = OrbitShape {
+            semi_major: a,
+            eccentricity: e,
+        };
+        let conservative = PostNewtonian::CONSERVATIVE;
+        let mut orbit = BinaryOrbit::eccentric(nu(), shape, conservative).unwrap();
+        assert!((orbit.separation.length() - a * (1.0 + e)).abs() < 1e-9);
+        let (mut least, mut most) = (f64::INFINITY, 0.0_f64);
+        for _ in 0..4000 {
+            let r = orbit.separation.length();
+            (least, most) = (least.min(r), most.max(r));
+            orbit = orbit.step(1.0e-3 * TAU * r.powf(1.5), conservative);
+        }
+        assert!(
+            (least / (a * (1.0 - e)) - 1.0).abs() < 2e-3,
+            "{a} {e}: {least}"
+        );
+        assert!(
+            (most / (a * (1.0 + e)) - 1.0).abs() < 2e-3,
+            "{a} {e}: {most}"
+        );
+        let found = orbit.shape();
+        assert!((found.semi_major / a - 1.0).abs() < 2e-3, "{found:?}");
+        assert!((found.eccentricity - e).abs() < 2e-3, "{found:?}");
+    }
+}
+
+#[test]
+fn an_orbit_too_near_to_turn_is_not_one() {
+    let shape = OrbitShape {
+        semi_major: 6.0,
+        eccentricity: 0.6,
+    };
+    assert!(BinaryOrbit::eccentric(nu(), shape, PostNewtonian::ALL).is_none());
+}
+
+#[test]
+fn an_eccentric_pair_grows_rounder_and_closer_until_it_merges() {
+    let shape = OrbitShape {
+        semi_major: 14.0,
+        eccentricity: 0.4,
+    };
+    let mut orbit = BinaryOrbit::eccentric(nu(), shape, PostNewtonian::ALL).unwrap();
+    let (mut time, mut turned) = (0.0, 0.0);
+    let mut last = orbit.shape();
+    while !orbit.has_ended() {
+        let (next, went) = orbit.advance(5.0, 1.0e-3, PostNewtonian::ALL);
+        turned += orbit.separation.angle_between(next.separation);
+        time += went;
+        orbit = next;
+        let now = orbit.shape();
+        assert!(now.semi_major < last.semi_major * 1.02, "{now:?} {last:?}");
+        last = now;
+        assert!(time < 1.0e4);
+    }
+    println!(
+        "e 0.4: {time:.0} M, {:.1} turns, at the end {last:?}",
+        turned / TAU
+    );
+    assert!(last.eccentricity < 0.4);
+    assert!(last.semi_major < 9.0, "{last:?}");
+    // It radiates faster than a circle of the same size, as most of it goes out while they are near.
+    let circle = BinaryOrbit::circular(nu(), 14.0, PostNewtonian::ALL)
+        .advance(1.0e4, 1.0e-3, PostNewtonian::ALL)
+        .1;
+    println!("circle: {circle:.0} M");
+    assert!(time < 0.8 * circle, "{time} {circle}");
+}

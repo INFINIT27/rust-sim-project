@@ -35,10 +35,13 @@ water's device, `StreamDevice`); without one their panels say so.
 | `stream.rs` | `StreamSettings` (`config/stream.toml`), `Rock`, and `build_stream`, which turns them into a grid with the water already running: the inflow, the outlet held at the normal depth, the pool behind the sill filled. Also the normal depth and the level the sill holds the pool to. `stream_setup` adds its colours, banks and camera. |
 | `creek.rs` | `CreekSettings` (`config/creek.toml`), `Step`, and `build_creek`: a valley `100 m` long carved into terrain (not walled), its gravel channel winding on a sine eased straight at both ends, riffles between the bends and pools at them, a point bar inside each bend, pebbles (smooth seeded noise), a waterfall (its face a smoothstep across the whole valley, bare dark rock, a plunge pool scoured at its foot, no boulders on it), a rock step with a pool below, a narrows between rock walls, and seeded boulders (SplitMix64, as `interstellar::random::Rng` has it). The water comes in across the channel's mouth (an inflow over part of the west side, widened to whole cells) and starts level at Manning's normal depth over the even bed. `creek_setup` adds its colours and camera, the camera below the waterfall looking back up at it. |
 | `gas.rs` | `experiment_13`, gas past a shape. `GasSettings` (`config/gas.toml`: the air's temperature and pressure, the wind, the shape and its size, the wing's NACA digits, angle and span, the car's slant, the rocket's or the airliner's pitch, a model's file, axes and footing, the box in shape sizes, tunnel walls or open sides, the resolution, the lattice speed, Smagorinsky's `C`, the outlet's viscous layer, the views), with `check` (the box at least twice the shape's `extent` across and up, half a size of gas before and behind it); `GasShapeKind` (cylinder, sphere, block, wing, car; the Saturn V, an airliner, a saloon and an open-wheel racing car, a wind turbine; the CAARC building and the BARC bridge deck, sharp blocks; a model file). Each built-in one is a Blender model in `assets/models/` (`models_dir`, `tools/blender/`), which `GasRun::drawn` holds placed for the renderer; the gas flows past the same model (`fluid::gas_mesh`), or past the formula where there is an exact one (cylinder, sphere, block, wing, building, deck). The wing's section and the car's slant move the model's corners. Each has its `fit` (`ShapeFit`: a box, a distance from the inlet and nodes across that hold it, which the menu sets on choosing it and `gas.toml` assumes when they are left out). `SliceQuantity` is speed, pressure or vorticity. `build_gas` (or `try_build_gas`, which says why a model cannot be read) turns them into a `GasRun`: the lattice's `GasSetup3d` with the shape placed, the `Air` (`fluid::air`), the `LatticeUnits` that turn lattice numbers into metres, seconds, newtons and pascals, the Reynolds and Mach numbers, and the start (the wind everywhere, with a nudge across the wake so a symmetric shape starts shedding). `shedding_frequency` reads the strongest peak of the lift's spectrum (block-averaged, Hann-windowed, refined between bins), if it stands `PEAK_OVER_MEDIAN` above the band's median, so a turbulent wake's many crossings of its mean are not periods; `mach_warning` cautions past `COMPRESSIBLE_MACH` (`0.3`), giving the air's `stagnation_density_rise`; `roshko_strouhal` is Roshko's (NACA Report 1191, Eqs. 2a and 2b); `naca_digits` reads a four-digit section. The rocket's five engines are jets (`Posed::engines`), blowing at `exhaust_winds` times the wind, off at `0`. |
-| `reactor.rs` | `experiment_14`, a fusion reactor. `ReactorSettings` (`config/reactor.toml`), `ReactorMachine` (ITER or SPARC, and how each is run), `SectionQuantity`. `Burn`: what is in the plasma, how hot its ions and electrons are, its power and how fast it turns, moved on by `particles::Lifecycle`, and all that has gone in and out. `History`: what it held, made and took since the start, a `Moment` at a time, for the panel's charts. `ions_drawn`: how many ions to draw of what is there. `hold`: the field in balance with the plasma at a temperature, and what is drawn from it (`HeldPlasma`: the ions' table, where fuel lies and fuses, field lines, surfaces, the ways out to the pumps, the edge's safety factor); it takes most of a second, so the view calls it off the frame. `section_values`, `fuel_births`, `product_speeds_m_s`; `starved` and `choked`, for what the panel cautions of; `limits_passed`, for what would end a real plasma; `limit_passed` and `Burn::watch`, for what ends this one. |
+| `reactor.rs` | `experiment_14`, a fusion reactor. `ReactorSettings` (`config/reactor.toml`), `ReactorMachine` (ITER, SPARC or our own, and how each is run), `Scenario` (full power, or a longer pulse, and the heating that drives its current), `SectionQuantity`. `Burn`: what is in the plasma, how hot its ions and electrons are, its power and how fast it turns, moved on by `particles::Lifecycle`, and all that has gone in and out. `History`: what it held, made and took since the start, a `Moment` at a time, for the panel's charts. `ions_drawn`: how many ions to draw of what is there. `hold`: the field in balance with the plasma at a temperature, and what is drawn from it (`HeldPlasma`: the ions' table, where fuel lies and fuses, field lines, surfaces, the ways out to the pumps, the edge's safety factor); it takes most of a second, so the view calls it off the frame. `section_values`, `fuel_births`, `product_speeds_m_s`; `starved` and `choked`, for what the panel cautions of; `limits_passed`, for what would end a real plasma; `limit_passed` and `Burn::watch`, for what ends this one. |
+| `reactor_design.rs` | Choosing our own reactor. `appraise` runs a machine of a given size, field, current, density and heating until it is settled, and says whether it could burn without end. |
+| `reactor_compare.rs` | Our designs held against each other. `Figures`: what a reactor comes to as it burns, in the figures it was chosen for. The first design's are kept in `REACTOR_FIRST`. |
+| `protection.rs` | `Protection`: the guard. `nearness` to every limit; `hold_back` of fuel and heating, `ease` (the plasma turned down by its fuel), then the `Order` to shut down, then to mitigate. |
 | `pulse.rs` | `Pulse`: a run from beginning to end. The current is brought up, the fuel burns, the current is brought down and what is left is let go (`Stage`), and it counts the coils' flux that takes. `run` gives the settings of the moment; `quickened` how much faster a ramp is shown. |
 | `reactor_flow.rs` | The way into its plasma and out. `exhaust_paths`: along open field lines to a divertor plate, then as gas past the dome, round under the outer plates and through a duct to the next pump the way it was going; `gas_paths`, from the valves at the top; `legs_m`, the plasma's two legs. `pellet_track`, a pellet's way in from the inner wall and what is left of it; `Flight`, one as it is drawn; `streaks`, what flows along the paths, drawn, and slower once it is gas. |
-| `reactor_parts.rs` | Its machine's parts. `VesselCut`: which is where in a cut through the Blender model. `loads`: how hot each is and what presses on it as the plasma burns, from ITER's own design figures; what was not found of SPARC is `None`. `criticals`: what of all that, and of the plasma's limits, would end a real shot or machine, the worst first, for the banner. |
+| `reactor_parts.rs` | Its machine's parts. `VesselCut`: which is where in a cut through the Blender model. `loads`: how hot each is and what presses on it as the plasma burns, from ITER's own design figures; what was not found of SPARC is `None`. `criticals`: what of all that, and of the plasma's limits, would end a real shot or machine, the worst first, for the banner; `machine_failed` and `harms`: what of it ends the plasma, and what it leaves harmed. A burst's (`burst_j_m2`) and a disruption's heat are in it. |
 | `setup.rs` | `FluidSetup`, what the view needs of any fluid experiment (water, the brink it falls from if any, bed colours, banks, inlet, camera, tracers); `cell_within`, the coarsest cell that keeps a grid under a cell limit (the CPU's fallback); `mix_colour`. |
 | `constants.rs` | The shipped stream, creek, gas and reactor: their size, slope, flow, roughness and features, and the cell limits. The module docs work through the depths these give. |
 
@@ -69,6 +72,14 @@ water's device, `StreamDevice`); without one their panels say so.
 | `GAS_STEPS_PER_FRAME`, `GAS_MAX_NODES` | `16`; `16 000 000` | `0.6×` real time at sixty frames a second (`0.35×` measured, drawing at about 35); the most a box may have, `2.4 GB` of populations. |
 | `GAS_SMOKE`, `GAS_WING`, `GAS_CAR_SLANT_DEG` | `40 000` particles, `48` lines; a NACA 0012 at `6°`, `4` chords across; `25°` | Dense streaklines; the symmetric test section; one of the two slants ERCOFTAC's case AC1-05 measured. |
 | `REACTOR_ITER_RUN`, `REACTOR_SPARC_RUN` | `0.69e20 /m³`, `50 MW`; `3.1e20`, `11.1 MW` | ITER's heating is published; its density is **chosen** to give its `500 MW`. SPARC's are Creely et al.'s. |
+| `REACTOR_OWN`, `REACTOR_OWN_RUN` | `7 m`, `6 T`, `11 MA`; `0.43e20 /m³`, `90 MW` | **Chosen** by `reactor_design`, below. |
+| `REACTOR_LARGE`, `REACTOR_LARGE_RUN` | `10 m` by `2.4`, `7.5 T`, `10.5 MA`; `0.435e20 /m³`, `100 MW` | **Chosen** by `reactor_design`, below. |
+| `REACTOR_FIRST` | `249 MW` of fusion, `48 MW` from the grid, and six more | What `REACTOR_OWN` came to on 2026-12-27. A test says when it parts from that by `3%`. |
+| `REACTOR_ENDLESS` | a tenth more current driven than needed, plates at `0.9` of `10 MW/m²`, `β_N` under `2`, a gain of `2.5`, `11.85 T` at the coils | What it had to keep to. **Chosen**. |
+| `REACTOR_OWN_COILS`, `REACTOR_STRONG_COILS` | `11.85 T`; `20 T` | ITER's, and ARC's: Auclair et al. (2026), Table 2. |
+| `REACTOR_ITER_NEON` | `13.5` | This sandbox's ITER, by a formula good for comparing only. |
+| `REACTOR_WAVES_HZ` | `8 GHz` | ARC's: slower waves lose their power to the helium. |
+| `REACTOR_DISCHARGE_STEP`, `REACTOR_DISCHARGE_STEPS_S` | `1/40` of the time the heat is held; `0.02` to `0.0625 s` | Mean power within some `1%` of far finer steps. |
 | `REACTOR_ITER_FUEL`, `REACTOR_SPARC_FUEL` | `92 mm³`, `4` a second, `100 Pa m³/s`; `10`, `16`, `9` | US ITER's pellets and their usual rate; the gas, and all of SPARC's, **chosen**. |
 | `REACTOR_PUMP_M3_S`, `REACTOR_DIVERTOR_SHARE` | `50 m³/s`; `0.08` of the plasma's volume | Parisi et al. (2024), arXiv:2410.05238, for six pumps (SPARC by its wall's area, **chosen**); **chosen**. |
 | `REACTOR_PLATES`, `REACTOR_DUCT_M`, `REACTOR_TUBE_MOUTH_M`, `REACTOR_GAS_MOUTH_M` and their angles | the ports, in ITER's metres | **Chosen**; `tools/blender/reactor.py` has the same, and a test holds them together. |
@@ -111,6 +122,12 @@ why it has its value, what uses it, and what changing it does.
   published, settles at `120 MW` for its published `140`.
 - **How long a pulse lasts is worked out, not set.** The coils' flux, the ramps' rates and the heating are published (SPARC's rates and
   what makes its plasma are **chosen**); that ITER then burns for some `480 s` and SPARC for `15` follows. They are designed for `400` and `10`.
+- **The longer pulses rest on assumptions.** ITER's are published scenarios: a plasma that holds its heat `1.3` times as well as usual, or `1.35`, at less current. That is seen in today's machines
+  and not proven in ITER; at the usual confinement they fuse less. The beams are taken to drive less than there. What the heating pushes the current with does not
+  depend on the temperature. SPARC's runs are **chosen**: they need lower hybrid waves (ARC's) and water behind its tiles, and it is built with neither. As built, its tiles come near melting after
+  some `45 s` of the long run. ITER's long runs need bigger cooling towers than it has.
+- **The cooling plant is one basin and its towers.** What the towers cannot release warms the basin. How much it takes is worked out from the longest pulse ITER's was checked for, so it is the
+  least it takes. A new discharge starts with it cool. Nothing between the plasma and the basin takes time.
 - **H-mode is by experiment.** The heating it takes is a fit, and that it is kept on half as much is **chosen** within what was
   measured. SPARC's `11 MW` do not get it in, nor its `25` as dense as it burns: a pulse puts in all `25`, and holds the fuel at some
   `1.9e20 /m³` until it is in, as it is planned to (Hughes et al. 2020). Out of a pulse (`pulse = false`) nothing does, and it
@@ -123,9 +140,54 @@ why it has its value, what uses it, and what changing it does.
   under the divertor and is pumped. With the pumps off it all comes back, and helium chokes the burn.
 - **Pellets and streaks are drawn far slower than they go**, and the streaks are not simulated: where they go and
   how many there are is worked out, how fast is not.
-- **Only the plasma's limits end a run.** Past one (density, beta, the edge's twist) for a second it disrupts, unless `disruptions`
-  is off. A wall that melts or a coil pushed past its steel is only said to be, by the banner: the machine is never harmed. Coils
-  that would stop superconducting first are not worked out.
+- **Bursts of the edge do not end a run.** Left to themselves they melt the divertor's plates, which the banner and the panel say. They take what would have
+  leaked meanwhile, so that how long heat is held on the whole stays the published fit's.
+- **Our own first reactor is made to burn without end, and for nothing else.** Of `4500` machines of ITER's shape, `1898` drive all their own current, and `60` also keep their plates cool, their coils
+  at a field ITER's bear, and gain `2.5`. The one chosen is `7 m`, `6 T`, `11 MA`, driven by `90 MW` of waves: `11.5 T` at the coils, about `250 MW` of fusion, no flux used. It takes more electricity than it
+  would make. How well its waves drive follows from its field, its density and how clean it is (`Discharge::waves_drive_a_w_m2`): `0.41e20 A/(W m²)`, as well as ARC's. **What it hangs on:** that four times ARC's power of them can be let in, and a clean plasma: at an effective charge of `2.5`, where it has some `1.4`, they and the plasma would drive `4%` more than it needs on average (`19%` as it is) and at moments less, and the
+  impurities that would cool its plates do that.
+  `cargo test --release -- --ignored the_search --nocapture` does the search again. What follows from its formulas is proved in [`proofs/`](../../../proofs/README.md).
+- **What would stop it is wear** (`plasma::endurance`), in years of burning without a break: its wall lasts some `7` in today's steel and `18` in the steel hoped for; its plates `3.5` if the plasma before them is
+  kept cool and clean, and `4` months if not, which is not reckoned. The first `2.5 kg` of tritium are bred again in some `2`. The coils' ageing and the time it takes to change a wall or a plate are left out.
+- **A quick pace is cut in slices.** Limits are looked at every third of a second of the discharge, twenty times a frame at most. Past that (a ramp at a pace over some `50`, or few frames a second) it falls behind the pace asked for.
+- **How the heat is taken out decides the shape.** A blanket as the EU's DEMO has, cooled by water or helium, needs `1.82 m` between the plasma and the coils; ours has ITER's `1.1`. With `1.82` its coils would be at `14.4 T`, where
+  ITER's are known at `11.8`. Molten salt, as in ARC, fits, and is hotter: `44%` of the heat becomes electricity, not `34`. So that is our own's plant. With coils like ARC's it could have either.
+- **To feed the grid it would have to be larger.** Of `1350` machines asked for each blanket and each kind of coil (`the_wider_search`), what gives most within every margin:
+
+  | Blanket | Coils | Endless | Best for the grid | Size, field | Fusion |
+  | --- | --- | --- | --- | --- | --- |
+  | Salt | ITER's | `23` | `+57 MW` | `10 m`, `7 T` | `435 MW` |
+  | Salt | ARC's | `30` | `+57 MW` | the same | |
+  | Water | ITER's | `12` | `−63 MW` | `9 m`, `6 T` | `313 MW` |
+  | Water | ARC's | `30` | `−10 MW` | `10 m`, `7 T` | `435 MW` |
+  | Helium | ITER's | `12` | `−91 MW` | `9 m`, `6 T` | `313 MW` |
+  | Helium | ARC's | `30` | `−40 MW` | `10 m`, `7 T` | `435 MW` |
+
+  What holds it back is the divertor: plates that bore half as much again would allow `+135 MW` with salt and ITER's coils, `+199` with ARC's. What the plant itself takes is `42 MW` whatever its size, which flatters the large ones.
+- **Our second reactor feeds the grid** (`machine = "own_large"`). A finer search round the first line of that table (`the_finer_search`: `6400` asked, `1075` endless) found better in a slimmer plasma: `10 m` by `2.4`, `7.5 T`, `10.5 MA`, `100 MW` of
+  waves. As shipped and settled, beside the first as it was kept (`REACTOR_FIRST`; the panel shows the two side by side):
+
+  | | First, `7 m` | Second, `10 m` |
+  | --- | --- | --- |
+  | Fusion, gain | `249 MW`, `2.8` | `489 MW`, `4.9` |
+  | To the grid | `−48 MW` | `+67 MW` |
+  | Current driven | `118%` | `118%` |
+  | On the plates | `9.0 MW/m²` | `8.6 MW/m²` |
+  | Neon to cool what goes there, over ITER's | `2.5` | `2.9` |
+  | Wall, in today's steel | `7.3` years | `5.7` years |
+  | Nearest to the density limit | `73%` | `89%` |
+
+  It is at the edge of what was asked about in size and slimness, so there may be better beyond. Its `R/a` is `4.1`, ITER's `3.1`: how well the fits used hold there was not checked.
+- **The vessel is ITER's, fitted to the plasma** (`reactor_flow::Vessel`): moved out to its radius, and as much larger across as the plasma is. So the second's coils stand `1.3 m` from its plasma where `1.1` was reckoned with, in `12.0 T` and not `11.6`.
+- **Cooling what goes to the plates is harder than in ITER** (`plasma::edge`), as the plasma is thinner, so that waves can drive its current. The formula is good for comparing only.
+- **The power plant is not there.** Neither ITER nor SPARC has a turbine or breeds its tritium. The panel reckons what a plant round the same plasma would
+  make and take at that moment (`REACTOR_ITER_PLANT`, `REACTOR_SPARC_PLANT`), not over whole pulses and the gaps between them. What SPARC's
+  own cooling and cold would take was not found.
+- **What ends a run** is a limit of the plasma (density, beta, the edge's twist) or the machine failing (`machine_failed`: a coil that stops
+  superconducting or whose steel gives way, a wall that melts), held for a second, unless `disruptions` is off. The guard (`protection`) acts first: it sees every danger at once and rightly,
+  which a real one does not, and the time its injected ice takes to arrive is left out. What is harmed (`Harm`) stays so
+  until another plasma is started, which mends it. ITER's coils quench at about `1.06` times their field, well before their steel yields at
+  `1.22`. SPARC's margin was not found, and is not guessed.
 - **The gas's shipped run sheds.** At `Re 137` the cylinder sheds a clean street (measured in
   the app, `St 0.194`, `C_D 1.54`). The other shapes at the same wind did not shed when run (the
   sphere, the block, the wing and the car, 32 000 steps each); their lift swung only with the

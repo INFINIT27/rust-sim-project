@@ -140,6 +140,7 @@ fn each_danger_is_critical_only_once_it_is_one_and_the_worst_is_first() {
 
     // The coils' steel yields at √1.5 times the field they are made for, and not a little under.
     let mut strong = as_run.clone();
+    // (That they quench first is another test's.)
     strong.field_t = 5.3 * 1.49_f64.sqrt();
     assert_eq!(told(&strong, &held, &burn, &calm), [""; 0]);
     strong.field_t = 5.3 * 1.51_f64.sqrt();
@@ -184,4 +185,121 @@ fn a_plasma_let_go_at_the_end_of_its_pulse_is_not_critical() {
     burn.let_go();
     let loads = loads(&settings, &held, &life, &burn);
     assert_eq!(criticals(&settings, &held, &burn, &loads), []);
+}
+
+#[test]
+fn a_burst_left_to_itself_melts_the_plates_and_a_controlled_one_does_not() {
+    use crate::projects::fluids::reactor::BurstChoice;
+    // What ITER's plates are to bear, and three times that, which melts them in places: Lang et al. (2013), §1.
+    let hot =
+        |j_m2: f64| soaking_surface_c(j_m2 / REACTOR_BURST_LASTS_S, 1000.0, REACTOR_BURST_LASTS_S);
+    assert!(hot(0.5e6) < REACTOR_TUNGSTEN_MELTS_C && hot(1.5e6) > REACTOR_TUNGSTEN_MELTS_C);
+    assert!((burst_j_m2(ReactorMachine::Iter, 0.66e6) / 0.5e6 - 1.0).abs() < 1.0e-9);
+    for machine in ReactorMachine::ALL {
+        for (bursts, melts) in [
+            (BurstChoice::Controlled, false),
+            (BurstChoice::Natural, true),
+        ] {
+            let settings = ReactorSettings {
+                bursts,
+                sawteeth: false,
+                edge: crate::projects::fluids::reactor::EdgeChoice::High,
+                ..ReactorSettings::default().with_machine(machine)
+            };
+            let volume = Equilibrium::new(machine.tokamak(), 0.0)
+                .unwrap()
+                .volume_m3();
+            let life = settings.lifecycle(volume);
+            let mut burn = Burn::new(&life, 0.9, 7.0).unwrap();
+            burn.advance(&life, settings.heating_mw * 1.0e6, 8.0);
+            let held = hold(&burn.discharge, burn.heat).unwrap();
+            let loads = loads(&settings, &held, &life, &burn);
+            assert!(loads.burst.is_some(), "{machine:?} {bursts:?}");
+            let told = criticals(&settings, &held, &burn, &loads)
+                .iter()
+                .any(|c| c.cause.contains("bursts"));
+            assert_eq!(told, melts, "{machine:?} {bursts:?} {:?}", loads.burst);
+        }
+    }
+}
+
+/// `settings` for 60 s at full current, and what it does to the machine.
+fn run_by(settings: &ReactorSettings) -> (Loads, Burn, HeldPlasma) {
+    let volume = 782.0;
+    let life = settings.lifecycle(volume);
+    let mut burn = Burn::new(&life, 0.5, 5.0).unwrap();
+    burn.advance(&life, settings.heating_mw * 1.0e6, 60.0);
+    let held = hold(&burn.discharge, burn.heat).unwrap();
+    (loads(settings, &held, &life, &burn), burn, held)
+}
+
+#[test]
+fn iters_coils_quench_before_their_steel_yields_and_the_plasma_is_lost() {
+    let at = |field_t: f64| ReactorSettings {
+        field_t,
+        ..ReactorSettings::default().with_machine(ReactorMachine::Iter)
+    };
+    let (calm, burn, _) = run_by(&at(5.3));
+    assert!((calm.coil_margin_k.unwrap() - 0.8).abs() < 0.03);
+    assert_eq!(machine_failed(&at(5.3), &calm), None);
+    assert_eq!(harms(&burn, &calm), []);
+    let strong = at(5.8);
+    let (loads, mut burn, held) = run_by(&strong);
+    assert_eq!(machine_failed(&strong, &loads), Some(Limit::Quench));
+    let said = criticals(&strong, &held, &burn, &loads);
+    assert_eq!(said[0].cause, Limit::Quench.threatens());
+    // Only once the plasma is lost to it is the coil taken to have been warmed.
+    assert_eq!(harms(&burn, &loads), []);
+    burn.watch(Some(Limit::Quench), 2.0);
+    assert_eq!(harms(&burn, &loads), [Harm::Quenched]);
+    assert_eq!(
+        machine_failed(&at(7.0), &run_by(&at(7.0)).0),
+        Some(Limit::Steel)
+    );
+}
+
+#[test]
+fn a_wall_that_melts_ends_the_plasma_and_stays_harmed() {
+    let (mut loads, burn, _) = run(ReactorMachine::Iter, 60.0);
+    let settings = ReactorSettings::default().with_machine(ReactorMachine::Iter);
+    loads.states[0].temperature_c = Some(3500.0);
+    assert_eq!(machine_failed(&settings, &loads), Some(Limit::Melt));
+    assert_eq!(harms(&burn, &loads), [Harm::Wall]);
+    // SPARC's tiles soak its heat up, and last out a pulse and its rise.
+    let (sparc, ..) = run(ReactorMachine::Sparc, 45.0);
+    assert!(!melts(&sparc, Part::Target) && !melts(&sparc, Part::FirstWall));
+    assert_eq!(sparc.coil_margin_k, None);
+}
+
+#[test]
+fn a_disruptions_heat_strikes_the_wall_and_soaks_in() {
+    for machine in ReactorMachine::ALL {
+        let settings = ReactorSettings::default().with_machine(machine);
+        let volume = Equilibrium::new(machine.tokamak(), 0.0)
+            .unwrap()
+            .volume_m3();
+        let life = settings.lifecycle(volume);
+        let mut burn = Burn::new(&life, 1.0, 8.0).unwrap();
+        let held = hold(&burn.discharge, burn.heat).unwrap();
+        burn.watch(Some(Limit::Kink), 2.0);
+        let mut wall = |span_s: f64| {
+            burn.advance(&life, 0.0, span_s);
+            loads(&settings, &held, &life, &burn)
+                .state(Part::FirstWall)
+                .temperature_c
+                .unwrap()
+        };
+        let thermal_s = burn_quench_s(machine);
+        let before = wall(0.0);
+        let struck = wall(thermal_s);
+        let after = wall(1.0);
+        println!("{machine:?}: {before:.0}, {struck:.0}, {after:.0} C");
+        assert!(struck > before + 200.0, "{before} to {struck}");
+        assert!(after < before + 0.05 * (struck - before), "{after}");
+    }
+}
+
+/// How long the heat of `machine`'s plasma takes to go.
+fn burn_quench_s(machine: ReactorMachine) -> f64 {
+    crate::physics_utils::plasma::constants::THERMAL_QUENCH_S_M * machine.tokamak().minor_radius_m
 }

@@ -2,9 +2,16 @@
 # config/README.md. The machine and the second group apply when it next starts; the rest at once from
 # the menu. Needs a GPU: the ions are followed there and nowhere else.
 
-# The tokamak: iter or sparc. Left out, field_t, current_ma, density_e20, heating_mw, pellet_mm3,
+# The tokamak: iter, sparc, or a design of ours that is to burn without end: own, of 7 m, or own_large, of 10 m, which would
+# feed the grid too. Left out, field_t, current_ma, density_e20, heating_mw, pellet_mm3,
 # pellets_per_s and gas_pa_m3_s are the machine's own; choosing a machine in the menu sets them too.
 machine = "iter"
+# What it is run for: power (the most fusion, until the coils' flux is used up: some 8 minutes in ITER, 15 seconds in SPARC);
+# long (less current, some of it driven by the heating: 75 minutes, 4 minutes); or longest (less still, with waves
+# added that ITER is not built with: over 3 hours, 7 minutes). The long ones count on a plasma that holds its heat better, and
+# SPARC's on waves and water-cooled tiles it is not built with. Left out, current_ma, density_e20, heating_mw, confinement,
+# drives_current and cooling are the scenario's. own has one way to be run, whichever is named.
+scenario = "power"
 # The coils' field at the middle of the plasma, in tesla, and the current through the plasma, in
 # megaamperes. The current twists the field, which is what holds the plasma.
 # field_t = 5.3
@@ -28,15 +35,30 @@ tritium_share = 0.5
 # plasma comes back, helium with it, which crowds out the fuel; at 0 they are off.
 pumping = 1.0
 # How well the plasma holds its heat, over the usual by experiments.
-confinement = 1.0
+# confinement = 1.0
+# Whether the beams and waves that heat the plasma drive its current too, which spares the coils' flux.
+# drives_current = false
+# How big the cooling towers are, over those ITER is built with. Too small for the power, and a basin of water warms until the
+# plasma has to be turned down. SPARC's are not known, and it takes no notice of this.
+# cooling = 1.0
 # Which of its two modes the plasma is in: auto, the one its heating is enough for; high (H-mode, which holds
 # its heat about twice as long) or low (L-mode), whatever its heating.
 edge = "auto"
+# How the plasma's edge lets go of the heat it holds back in H-mode: controlled, in many small bursts set off
+# early, as ITER plans; natural, in a few big ones, which melt the divertor; or none, evenly.
+bursts = "controlled"
+# Whether the middle of the plasma mixes every so often (a sawtooth): about every 40 seconds in ITER, every
+# second in SPARC.
+sawteeth = true
 # Whether a plasma held past a limit (density, beta, edge safety factor, or no balance at all) for a second is
-# lost, as a real one would be. The panel then has a button to start another.
+# lost, as a real one would be, and so is one whose machine fails: a coil that stops superconducting or gives
+# way, or a wall that melts. The panel then has a button to start another.
 disruptions = true
+# Whether the machine is guarded against that: near a limit, fuel and heating are held back; nearer, the current is
+# brought down early; past it, the plasma is ended on purpose, gently. Only where disruptions is true.
+protection = true
 # How many seconds of the plasma's warming and cooling pass a real second. The ions run on a clock
-# of their own, in slow motion.
+# of their own, in slow motion. 0 to 200: at 200 an hour takes 18 seconds.
 discharge_pace = 1.0
 
 # Whether it is run as a pulse, as a real one is: the current brought up from about a quarter, the fuel with it;

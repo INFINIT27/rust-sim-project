@@ -42,10 +42,12 @@ use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::creek::CreekSettings;
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
 use crate::projects::fluids::reactor::{
-    EdgeChoice, ReactorMachine, ReactorSettings, SectionQuantity,
+    BurstChoice, EdgeChoice, ReactorMachine, ReactorSettings, Scenario, SectionQuantity,
 };
 use crate::projects::fluids::stream::StreamSettings;
+use crate::projects::interstellar::binary_black_hole::BinarySettings;
 use crate::projects::interstellar::catalog::ExperimentId;
+use crate::projects::interstellar::constants::BINARY_ECCENTRICITY_RANGE;
 use crate::projects::interstellar::constants::{
     WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
 };
@@ -91,6 +93,11 @@ pub fn spacecraft(entry: CatalogEntry) -> bool {
 /// The wormhole, `experiment_9`.
 pub fn wormhole(entry: CatalogEntry) -> bool {
     entry == CatalogEntry::Interstellar(ExperimentId::Wormhole)
+}
+
+/// The two black holes, `experiment_10`.
+pub fn binary(entry: CatalogEntry) -> bool {
+    entry == CatalogEntry::Interstellar(ExperimentId::BinaryBlackHole)
 }
 
 /// The stream, `experiment_11`.
@@ -143,6 +150,7 @@ pub fn tab_project(tab: SettingsTab) -> Option<Project> {
         | SettingsTab::Trails
         | SettingsTab::Collisions
         | SettingsTab::Wormhole
+        | SettingsTab::Binary
         | SettingsTab::Spacecraft => Some(Project::Interstellar),
         SettingsTab::Stream | SettingsTab::Creek | SettingsTab::Gas | SettingsTab::Reactor => {
             Some(Project::Fluids)
@@ -160,6 +168,7 @@ pub fn tab_title(tab: SettingsTab) -> &'static str {
         SettingsTab::Trails => "Trails",
         SettingsTab::Collisions => "Collisions",
         SettingsTab::Wormhole => "Wormhole",
+        SettingsTab::Binary => "Two holes",
         SettingsTab::Spacecraft => "Spacecraft",
         SettingsTab::Stream => "Stream",
         SettingsTab::Creek => "Creek",
@@ -178,6 +187,7 @@ pub fn tab_file(tab: SettingsTab) -> &'static str {
         SettingsTab::Trails => "trails.toml",
         SettingsTab::Collisions => "collision.toml",
         SettingsTab::Wormhole => "wormhole.toml",
+        SettingsTab::Binary => "binary.toml",
         SettingsTab::Spacecraft => "spacecraft.toml",
         SettingsTab::Stream => "stream.toml",
         SettingsTab::Creek => "creek.toml",
@@ -192,6 +202,7 @@ pub fn tab_uses(tab: SettingsTab) -> Uses {
         SettingsTab::Controls | SettingsTab::Video | SettingsTab::Camera => everywhere,
         SettingsTab::Interface | SettingsTab::Trails | SettingsTab::Collisions => interstellar,
         SettingsTab::Wormhole => wormhole,
+        SettingsTab::Binary => binary,
         SettingsTab::Spacecraft => spacecraft,
         SettingsTab::Stream => stream,
         SettingsTab::Creek => creek,
@@ -1162,6 +1173,26 @@ pub fn wormhole_group() -> Group<WormholeSettings> {
     ])
 }
 
+/// Settings > Two holes: `binary.toml`.
+pub fn binary_group() -> Group<BinarySettings> {
+    let (low, high) = BINARY_ECCENTRICITY_RANGE;
+    Group::<BinarySettings>::new(
+        "",
+        vec![Field::<BinarySettings>::slider(
+            "Eccentricity of their orbit",
+            |b: &BinarySettings| b.eccentricity,
+            |b, v| b.eccentricity = v,
+            low..=high,
+            false,
+        )],
+    )
+    .notes(&[
+        "The two black holes of experiment 10. At 0 they circle each other; the higher it is, the nearer they pass and the farther \
+         they swing out, and the sooner they merge. Changing it starts them again; once they have merged, it waits for the \
+         experiment's next start.",
+    ])
+}
+
 /// Settings > Stream: `stream.toml`, the stream of `experiment_11`, in groups. Its boulders are
 /// edited in the file.
 pub fn stream_groups() -> Vec<Group<StreamSettings>> {
@@ -1962,6 +1993,25 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                 )
 .slide(|_| 0.3..=2.0)
                 .hint("How well the plasma holds its heat; 1 is the usual, by experiments."),
+                Field::<ReactorSettings>::toggle(
+                    "Drive the current",
+                    "Aim the beams and waves that heat the plasma so that they push its current too, which spares the coils' flux. SPARC as \
+                     built has none that can",
+                    |g| g.drives_current,
+                    |g, v| g.drives_current = v,
+                ),
+                Field::<ReactorSettings>::number(
+                    "Cooling towers (× as built)",
+                    |g| g.cooling,
+                    |g, v| g.cooling = v,
+                    0.1..=10.0,
+                    0.1,
+                )
+                .slide(|_| 0.5..=4.0)
+                .hint(
+                    "ITER's carry away the heat of some 170 MW of fusion for ever, and of more until a basin of water is warm: half an \
+                     hour at 440 MW. SPARC's are not known, and it takes no notice of this.",
+                ),
                 Field::<ReactorSettings>::choice(
                     "Confinement mode",
                     &EdgeChoice::ALL,
@@ -1973,22 +2023,46 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     "With enough heating a plasma goes over from L-mode to H-mode, which holds its heat about twice \
                      as long.",
                 ),
+                Field::<ReactorSettings>::choice(
+                    "Bursts of its edge",
+                    &BurstChoice::ALL,
+                    |b| b.label().to_string(),
+                    |g| g.bursts,
+                    |g, b| g.bursts = b,
+                )
+                .hint(
+                    "In H-mode the edge lets heat go in bursts (ELMs). Set off early they are small enough for the \
+                     divertor, as ITER plans; left to themselves they melt it.",
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Sawteeth",
+                    "Have the middle of the plasma mix every so often: it cools at once, and warms again",
+                    |g| g.sawteeth,
+                    |g, v| g.sawteeth = v,
+                ),
                 Field::<ReactorSettings>::toggle(
                     "Disruptions",
-                    "Lose the plasma if it is held past a limit for a second, as a real one would be",
+                    "Lose the plasma if it is held past a limit, or a coil or a wall fails, for a second, as a real one would be",
                     |g| g.disruptions,
                     |g, v| g.disruptions = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Protection",
+                    "Guard the machine: near a limit hold back fuel and heating, nearer still shut it down early, and past it end \
+                     the plasma gently. It has nothing to guard against without disruptions",
+                    |g| g.protection,
+                    |g, v| g.protection = v,
                 ),
                 Field::<ReactorSettings>::number(
                     "Discharge pace",
                     |g| g.discharge_pace,
                     |g, v| g.discharge_pace = v,
-                    0.0..=20.0,
+                    0.0..=200.0,
                     0.1,
                 )
-.slide(|_| 0.0..=5.0)
+.slide(|_| 0.0..=200.0)
                 .hint(
-                    "Seconds of warming and cooling a real second. The ions have their own clock.",
+                    "Seconds of warming and cooling a real second: at 200, an hour in 18 s. The ions have their own clock.",
                 ),
             ],
         )
@@ -2003,7 +2077,24 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     |g| g.machine,
                     |g, m| *g = g.clone().with_machine(m),
                 )
-                .hint("Choosing one sets its field, current, density, heating, pellets and gas too.")
+                .hint(
+                    "Our own two are designed here to burn without end: all their current is driven by waves and by the plasma itself. The one of 7 m is \
+                     the first; that of 10 m would feed the grid too, and is shown against it. Choosing one \
+                     sets its field, current, density, heating, pellets and gas too.",
+                )
+                .applies(restart),
+                Field::<ReactorSettings>::choice(
+                    "Run for",
+                    &Scenario::ALL,
+                    |s| s.label().to_string(),
+                    |g| g.scenario,
+                    |g, s| *g = g.clone().with_scenario(s),
+                )
+                .hint(
+                    "Full power burns until the coils' flux is used up, some minutes in ITER. The longer pulses have less current, and \
+                     beams and waves drive some of it; they count on a plasma that holds its heat better. Sets the current, \
+                     density, heating and confinement. Our own reactors have one way only.",
+                )
                 .applies(restart),
                 Field::<ReactorSettings>::toggle(
                     "Run as a pulse",

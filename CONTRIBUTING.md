@@ -52,6 +52,8 @@ Here they run on their own with four threads,
 because compiling all of them at once fails spuriously on Windows. `--locked` fails if
 `Cargo.lock` would change, as it does in CI.
 
+If you changed a formula that [`proofs/`](proofs/README.md) proves something of, also run `lake build --wfail` there.
+
 In Windows PowerShell 5.1, which has no `&&`, the same as one line that stops at the first failure:
 
 ```powershell

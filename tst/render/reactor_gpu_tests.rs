@@ -6,13 +6,16 @@
 
 use super::*;
 use crate::projects::fluids::pulse::Stage;
-use crate::projects::fluids::reactor::{EdgeChoice, ReactorMachine, SectionQuantity};
+use crate::projects::fluids::reactor::{
+    BurstChoice, EdgeChoice, ReactorMachine, Scenario, SectionQuantity,
+};
 use bevy::asset::AssetApp;
 use std::time::Duration;
 
 fn settings() -> ReactorSettings {
     ReactorSettings {
         machine: ReactorMachine::Iter,
+        scenario: Scenario::Power,
         field_t: 5.3,
         current_ma: 15.0,
         density_e20: 0.8,
@@ -23,7 +26,11 @@ fn settings() -> ReactorSettings {
         gas_pa_m3_s: 100.0,
         pumping: 1.0,
         confinement: 1.0,
+        drives_current: false,
+        cooling: 1.0,
         edge: EdgeChoice::High,
+        bursts: BurstChoice::None,
+        sawteeth: false,
         pulse: false,
         start_kev: 6.0,
         start_fill: 1.0,
@@ -41,6 +48,7 @@ fn settings() -> ReactorSettings {
         show_machine: true,
         show_cutaway: true,
         disruptions: false,
+        protection: false,
         cut_open: true,
         show_section: true,
         section: SectionQuantity::Temperature,
@@ -153,6 +161,7 @@ fn a_plasma_pushed_past_its_limit_is_lost_and_another_can_be_started() {
     let mut app = app(
         ReactorSettings {
             disruptions: true,
+            protection: false,
             ..settings()
         },
         true,
@@ -192,6 +201,74 @@ fn a_plasma_pushed_past_its_limit_is_lost_and_another_can_be_started() {
 }
 
 #[test]
+fn a_coil_that_quenches_ends_the_plasma_and_is_mended_for_the_next() {
+    let mut app = app(
+        ReactorSettings {
+            disruptions: true,
+            protection: false,
+            ..settings()
+        },
+        true,
+    );
+    run_until(&mut app, "ions in flight", |v| v.ions.time_s() > 0.0);
+    assert!(view(&app).loads.coil_margin_k.unwrap() > 0.5);
+    app.world_mut().resource_mut::<ReactorSettings>().field_t = 5.8;
+    run_until(&mut app, "a quench", |v| v.harm.contains(&Harm::Quenched));
+    let lost = view(&app).burn.disruption.unwrap();
+    assert_eq!(lost.limit, Some(Limit::Quench));
+    app.world_mut().resource_mut::<ReactorSettings>().field_t = 5.3;
+    app.world_mut().resource_mut::<ReactorView>().start_again = true;
+    run_until(&mut app, "a new discharge", |v| {
+        v.burn.disruption.is_none() && v.burn.time_s > 0.2
+    });
+    assert!(view(&app).harm.is_empty());
+}
+
+#[test]
+fn the_protection_brings_down_a_plasma_near_its_limit_and_ends_one_past_it() {
+    let mut app = app(
+        ReactorSettings {
+            disruptions: true,
+            protection: true,
+            discharge_pace: 1.0,
+            ..settings()
+        },
+        true,
+    );
+    run_until(&mut app, "ions in flight", |v| v.ions.time_s() > 0.0);
+    // Held at full current for as long as wanted, until its field is so weak that it all but kinks.
+    let v = view(&app);
+    assert!(v.pulse.is_none());
+    let q95 = v.held.q95_in(&v.burn.discharge);
+    app.world_mut().resource_mut::<ReactorSettings>().field_t = 5.3 * 2.0 / q95 / 0.97;
+    run_until(&mut app, "a shutdown", |v| {
+        v.pulse
+            .is_some_and(|p| p.ending == Some(Ending::Protected(Limit::Kink)))
+    });
+    assert!(view(&app).burn.disruption.is_none());
+    let current = view(&app).settings.current_ma;
+    run_until(&mut app, "less current", |v| {
+        v.settings.current_ma < current - 0.1
+    });
+    // Weaker still: it cannot be saved.
+    app.world_mut().resource_mut::<ReactorSettings>().field_t = 2.0;
+    run_until(&mut app, "its end", |v| {
+        v.burn.disruption.is_some_and(|d| d.is_over())
+    });
+    let end = view(&app).burn.disruption.unwrap();
+    // So weak a field cannot hold its pressure either: which limit is told first is not the point.
+    assert!(end.is_mitigated && end.limit.is_some(), "{end:?}");
+    // Put right, another starts with a guard that has forgotten it.
+    app.world_mut().resource_mut::<ReactorSettings>().field_t = 5.3;
+    app.world_mut().resource_mut::<ReactorView>().start_again = true;
+    run_until(&mut app, "a new discharge", |v| {
+        v.burn.disruption.is_none() && v.burn.time_s > 0.2
+    });
+    assert!(view(&app).pulse.is_none() && view(&app).protection.shut_down.is_none());
+    assert!(!view(&app).ions.has_failed());
+}
+
+#[test]
 fn a_pulse_runs_from_beginning_to_end_with_its_field_and_another_follows() {
     let machine = ReactorMachine::Sparc;
     let mut app = app(
@@ -199,6 +276,7 @@ fn a_pulse_runs_from_beginning_to_end_with_its_field_and_another_follows() {
             edge: EdgeChoice::Auto,
             pulse: true,
             disruptions: true,
+            protection: true,
             start_kev: 2.0,
             discharge_pace: 1.5,
             ..settings().with_machine(machine)
@@ -230,6 +308,8 @@ fn a_pulse_runs_from_beginning_to_end_with_its_field_and_another_follows() {
     });
     let v = view(&app);
     assert_eq!(v.burn.disruption.unwrap().limit, None);
+    // The protection had no part in it.
+    assert_eq!(v.pulse.unwrap().ending, Some(Ending::Asked));
     assert!(v.refused.is_none() && !v.ions.has_failed());
     app.world_mut().resource_mut::<ReactorView>().start_again = true;
     run_until(&mut app, "another", |v| {

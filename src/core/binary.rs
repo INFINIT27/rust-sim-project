@@ -34,7 +34,7 @@ use crate::constants::METRES_PER_UNIT;
 use crate::core::integrator::GravityModel;
 use crate::core::scene::{Body, BodyId, Scene};
 use crate::physics_utils::physics_constants::GRAVITATIONAL_CONSTANT;
-use crate::physics_utils::relativity::binary::{remnant, BinaryOrbit, PostNewtonian};
+use crate::physics_utils::relativity::binary::{remnant, BinaryOrbit, OrbitShape, PostNewtonian};
 use crate::physics_utils::relativity::constants::SPEED_OF_LIGHT_M_S;
 use crate::physics_utils::relativity::kerr::{horizon_radius, KerrBlackHole};
 use crate::time::simulation::TimeStep;
@@ -53,6 +53,8 @@ pub struct BinaryHoles {
     pub total_mass_kg: f64,
     /// The centre of mass, in world units; it stays where it is.
     pub centre_units: DVec3,
+    /// The size and shape its orbit began with, in total masses.
+    pub start: OrbitShape,
     /// The orbit, in units of the total mass.
     pub orbit: BinaryOrbit,
 }
@@ -81,6 +83,16 @@ impl BinaryHoles {
             (self.centre_units + length * x1, speed * v1),
             (self.centre_units + length * x2, speed * v2),
         ]
+    }
+
+    /// Begin the inspiral again, on an orbit of `start`. `false`, and nothing changes, if there is no such orbit.
+    pub fn restart(&mut self, start: OrbitShape) -> bool {
+        let orbit = BinaryOrbit::eccentric(self.orbit.nu, start, PostNewtonian::ALL);
+        if let Some(orbit) = orbit {
+            self.start = start;
+            self.orbit = orbit;
+        }
+        orbit.is_some()
     }
 
     /// Put the two holes' bodies where the orbit says.

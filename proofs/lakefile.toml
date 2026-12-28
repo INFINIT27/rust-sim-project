@@ -1,0 +1,12 @@
+name = "reactor"
+defaultTargets = ["Reactor", "values"]
+
+[leanOptions]
+weak.linter.unusedSectionVars = false
+
+[[lean_lib]]
+name = "Reactor"
+
+[[lean_exe]]
+name = "values"
+root = "Values"

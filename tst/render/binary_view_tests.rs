@@ -3,7 +3,7 @@
 use super::*;
 use crate::core::binary::BinaryHoles;
 use crate::performance::SkyMode;
-use crate::physics_utils::relativity::binary::{BinaryOrbit, PostNewtonian};
+use crate::physics_utils::relativity::binary::{BinaryOrbit, OrbitShape, PostNewtonian};
 use crate::render::binary_ray::{march, BinaryRayEnd};
 use crate::render::constants::{BINARY_RAY_PHOTON_SPHERE, KERR_RAY_STEP_FRACTION};
 use bevy::math::DVec3;
@@ -16,6 +16,10 @@ fn binary(separation: f64, centre: DVec3) -> BinaryHoles {
         light: crate::core::scene::BodyId(0),
         total_mass_kg: 2.0e36,
         centre_units: centre,
+        start: OrbitShape {
+            semi_major: separation,
+            eccentricity: 0.0,
+        },
         orbit: BinaryOrbit::circular(nu, separation, PostNewtonian::ALL),
     }
 }

@@ -301,6 +301,7 @@ fn every_page_with_a_file_is_in_save_target_all() {
             | SaveTarget::Trails
             | SaveTarget::Collisions
             | SaveTarget::Wormhole
+            | SaveTarget::Binary
             | SaveTarget::Spacecraft
             | SaveTarget::Stream
             | SaveTarget::Creek

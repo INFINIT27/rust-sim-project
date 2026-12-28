@@ -21,11 +21,18 @@ holds it, and this directory starts from the force on a charge.
 | `equilibrium.rs` | `Equilibrium`: an exact solution of the Grad–Shafranov equation for a D-shaped plasma with an X-point under it: the field anywhere in it and just outside, its surfaces, pressure, volume and safety factor, and its field lines (`field_line_m`, and `open_line_m` outside, down to the divertor). |
 | `orbit.rs` | `Species`, `Particle` and Boris's step; the gyroradius and gyrofrequency. |
 | `collisions.rs` | How electrons, ions and a fast helium nucleus share their heat: the time between collisions, how long the nucleus takes to slow, and what share the ions get. |
-| `current.rs` | What drives the plasma's current: its resistance, the share its own pressure drives, the volts and so the coils' flux it takes, its inductance, and the heat it makes. |
-| `disruption.rs` | `Disruption`: how a plasma past a `Limit` ends, its heat first and then its current, and how long each takes. |
+| `coils.rs` | How thick the toroidal coils' inner leg must be for a field, a current density and a stress (`CoilDesign::inner_leg`), what room that leaves, and the flux a solenoid gives. |
+| `endurance.rs` | What wears out over years of burning: `Wear`, the wall's years under neutrons, the plates' under the plasma, and how long until the tritium it began with is bred again. |
+| `edge.rs` | What streams along the field to the divertor's plates, and how much neon it would take to cool it, held against another machine's: the formula's own figures are far too high. |
+| `conversion.rs` | What carries the heat out (water, helium or molten salt), what a turbine makes of it by its temperature, what the pumps take, and the room the blanket needs. |
+| `current.rs` | What drives the plasma's current: its resistance, the share its own pressure drives and the share beams and waves from outside do, the volts and so the coils' flux it takes, its inductance, and the heat it makes. |
+| `instabilities.rs` | What it lives through: `Sawteeth`, the core's crashes, and `Bursts`, the edge's (ELMs): how the core stands between two, and how much heat a burst takes. `Lifecycle::crashed` and `burst` apply them. |
+| `disruption.rs` | `Disruption`: how a plasma past a `Limit` ends, its heat first and then its current, and how long each takes; `mitigated`, one made gentler. |
 | `power.rs` | `Heat`, the electrons' temperature, the ions' and the energy of the helium still slowing down. `Discharge`: fusion power, radiation, the heat leaking out (IPB98(y,2)), the heating needed, and `Q`, at one moment. |
 | `particles.rs` | `Lifecycle`: the plasma as it changes, after Vitela (2004). Fuel comes in as pellets (`fire`) and gas (`Supply`), burns to helium, and all of it leaks out with the heat, to be pumped from under the divertor (`Exhaust`); `advance` moves it all on by one step, and its `Tally` counts every ion in and out. `Torque`, what turns the ring. `Contents`, the ions and their masses; `mass_lost_kg`, what a reaction turns to energy. |
 | `pellet.rs` | `Pellet`, a piece of frozen fuel; how fast the plasma boils it away (neutral gas shielding: `ablation_per_s`), and how far in it gets (`track`). |
+| `plant.rs` | What a plant round the plasma would give and use up: `Plant::yields`, the heat (its blanket's too), the electricity, what is left for the grid, and the tritium burned and bred. |
+| `superconductor.rs` | How much current a strand of niobium-tin carries in a field, at a temperature, squeezed so much; `Cable::margin_k`, how much warmer a coil could be before it quenches. |
 | `vessel.rs` | What it does to the machine: how hot a surface gets over water or with none, and how hard a field pushes on its coil. |
 | `tables.rs` | `FieldTable`, the field on a grid in `(R, Z)`, and `births`, places drawn from the plasma as a density says: what the GPU's ions need. `volume_inside`, the share of the volume within each surface. |
 | `constants.rs` | Particles (CODATA 2018), `ITER` and `SPARC`, and the solver's resolution. |
@@ -45,12 +52,20 @@ holds it, and this directory starts from the force on a charge.
 | `H_MODE_KEPT`, `MOST_LOOP_V` | `0.5`, `5 V` | **Chosen**: within the `35` to `70%` of DIII-D's; no plasma but a cold one takes more. |
 | `THERMAL_QUENCH_S_M`, `CURRENT_QUENCH_S_M2` | `0.75 ms/m`, `1.67 ms/m²` | How long a disruption takes: Hollmann et al. (2015); Sweeney et al. (2020), eq. (3.1), the quickest seen. |
 | `DISRUPTED_KEV`, `DISRUPTED_LEFT` | `15 eV`, `1e-6` | What it leaves: Sweeney et al. (2020); **chosen**. |
+| `CRASH_DEPTH`, `MOST_MIXED` | `1`, `0.8` | SPARC's fusion varies by `9%` over a sawtooth, for about `10%` in Rodriguez-Fernandez et al. (2020); **chosen**. |
+| `BURST_POWER`, `EDGE_STEP_KEV` | `0.3`, `4.5 keV` | **Chosen** within the `20` to `40%` of Leonard et al. (1997), and between SPARC's and ITER's. |
 | `ATOMIC_MASS_KG` | `1.66053906660e-27` | CODATA 2018. |
 | `GAS_K`, `BOLTZMANN_J_K` | `273.15 K`; `1.380649e-23` | The temperature gas flows in `Pa m³/s` are counted at; exact. |
 | `LONGEST_HEAT_HOLD_S`, `THINNEST_M3` | `10 s`, `5e17` | **Chosen**: a dead plasma still empties, and stops when it is no plasma. |
 | `EQUILIBRIUM_ANGLES`, `EQUILIBRIUM_RADII`, `EQUILIBRIUM_BISECTIONS` | `128`, `32`, `50` | The volume to `5e-4`: the edge has a corner at the X-point. |
 | `PRESSURE_TOLERANCE` | `1e-9` | How near the pressure asked for. |
-| `PROFILE_STEPS` | `200` | The power to `0.1%`. |
+| `PROFILE_NODES` | `8` | Gauss and Legendre's places in each smooth stretch of the plasma: its averages to `0.02%`. |
+| `WAVES_UNTRAPPED` | `0.8` | What trapped electrons leave of the current lower hybrid waves would drive: ARC's `0.4` over `0.5`. |
+| `STEEL_DPA_MW_YEAR`, `STEEL_BEARS_DPA` | `10`; `20` and `50` | Stork et al. (2014): DEMO's first blanket and its second. |
+| `PLATES_LOSE_M_YEAR`, `PLATES_THICK_M` | `1` and `10 mm`; `3.5 mm` | Stork et al. (2014); Todd (2013) for the worse. |
+| `TRITIUM_TO_BEGIN_KG_W` | `1 kg` for `100 MW` | Abdou et al. (2021), abstract. |
+| `EDGE_DENSITY` | `0.4` | Muraca et al. (2026) for ARC; that it is of the average is **chosen**. |
+| `ROUTE_WATER`, `ROUTE_HELIUM`, `ROUTE_SALT` | `299`, `480`, `607 °C`; pumps `1.5`, `4.7`, `1.5%`; `1.82`, `1.82`, `0.89 m` | Barucca et al. (2022), Kovari et al. (2016), ARC. What salt's pumps take was not found: water's is taken. |
 | `FIELD_TABLE_COLUMNS`, `FIELD_TABLE_ROWS` | `256`, `512` | The field between nodes to `1e-4`. |
 | `BIRTH_GRID` | `200` | The volume inside a place to a part in a thousand. |
 | `STEPS_PER_TURN` | `20` | An ion's circle to about `1%`. |

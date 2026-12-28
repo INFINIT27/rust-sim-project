@@ -25,6 +25,13 @@ pub fn soaking_surface_c(heat_w_m2: f64, start_c: f64, time_s: f64) -> f64 {
     start_c + 2.0 * heat_w_m2 * (time_s / stored).sqrt()
 }
 
+/// How much hotter a thick tile's surface is `since_s` after it began to take `heat_w_m2`, which lasted `lasts_s`: as
+/// [`soaking_surface_c`] till then, and after it the same less a second one begun as the first ended.
+pub fn flashed_rise_c(heat_w_m2: f64, lasts_s: f64, since_s: f64) -> f64 {
+    let rise = |time_s: f64| soaking_surface_c(heat_w_m2, 0.0, time_s.max(0.0));
+    rise(since_s) - rise(since_s - lasts_s)
+}
+
 /// `B²/2μ₀`: how hard a field of `field_t` pushes, in pascals.
 pub fn magnetic_pressure_pa(field_t: f64) -> f64 {
     field_t * field_t / (2.0 * VACUUM_PERMEABILITY)

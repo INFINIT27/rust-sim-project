@@ -593,3 +593,28 @@ fn equatorial_coordinates_invert_equatorial_point() {
         }
     }
 }
+
+#[test]
+fn light_leaves_the_photon_orbit_as_fast_as_published() {
+    // Palomino Ylla et al. (2026), arXiv:2612.17943, Table 2, at spin 0.5: r = 2.347296, MΩ = 0.244125, Mλ = 0.185918.
+    let spin = 0.5;
+    let r = photon_orbit_radius(spin, true).unwrap();
+    assert!((r - 2.347_296).abs() < 1e-6, "{r}");
+    let omega = 1.0 / (r.powf(1.5) + spin);
+    assert!((omega - 0.244_125).abs() < 1e-6, "{omega}");
+    // Set down a hair outside it, light draws away as e^λt.
+    let start = r + 1.0e-7;
+    let mut x = equatorial_point(spin, start, 0.0);
+    let mut v = [spin * omega, start * omega, 0.0];
+    let step = 0.01;
+    let away = |x: [f64; 3]| kerr_schild_radius(spin, x) - r;
+    let mut at = Vec::new();
+    for k in 0..=4000 {
+        if k == 2500 || k == 4000 {
+            at.push(away(x));
+        }
+        (x, v) = rk4(spin, x, v, step).unwrap();
+    }
+    let rate = (at[1] / at[0]).ln() / (1500.0 * step);
+    assert!((rate / 0.185_918 - 1.0).abs() < 5e-3, "{rate} {at:?}");
+}

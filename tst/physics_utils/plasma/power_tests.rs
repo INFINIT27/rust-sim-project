@@ -27,6 +27,7 @@ fn sparc() -> Discharge {
         // Their masses against a deuteron's: a triton's 1.5, helium's 2, oxygen's 8.
         exchange_charge: 0.425 * (1.0 + 1.0 / 1.5) + 0.06 * 2.0 + oxygen * 8.0,
         effective_charge: 1.5,
+        pushed_a_m2: 0.0,
         temperature_peaking: 2.5,
         density_peaking: 1.33,
         // §4: the ions' peaking is the electrons' less 0.1.
@@ -34,6 +35,7 @@ fn sparc() -> Discharge {
         radiation_factor: 2.25,
         confinement_factor: 1.0,
         mode: Mode::High,
+        core: Default::default(),
     }
 }
 
@@ -290,12 +292,14 @@ fn the_pressure_from_place_to_place_averages_to_the_mean() {
         ion_fraction: 0.92,
         exchange_charge: 0.85,
         effective_charge: 1.5,
+        pushed_a_m2: 0.0,
         temperature_peaking: 2.5,
         density_peaking: 1.3,
         fuel_peaking: 1.4,
         radiation_factor: 1.0,
         confinement_factor: 1.0,
         mode: Mode::High,
+        core: Default::default(),
     };
     let steps = 10_000;
     let mean = (0..steps)
@@ -303,4 +307,114 @@ fn the_pressure_from_place_to_place_averages_to_the_mean() {
         .sum::<f64>()
         / f64::from(steps);
     assert!((mean / discharge.mean_pressure_pa(7.0) - 1.0).abs() < 1.0e-4);
+}
+
+#[test]
+fn a_crash_moves_heat_and_makes_none() {
+    use crate::physics_utils::plasma::constants::CRASH_DEPTH;
+    let d = sparc();
+    let with = |flattened: f64| Discharge {
+        core: Core {
+            mixed: 0.5,
+            flattened,
+        },
+        ..d
+    };
+    for flattened in [-0.5, 0.0, 0.5, 1.0] {
+        let d = with(flattened);
+        // The average temperature is still the average, and the heat what the profiles hold.
+        let mean = d.volume_mean(|x| d.temperature_at_kev(7.3, x));
+        assert!((mean / 7.3 - 1.0).abs() < 1.0e-3, "{mean}");
+        let summed = 1.5 * d.volume_m3 * d.volume_mean(|x| d.pressure_at_pa(7.3, x));
+        assert!((summed / d.thermal_j(7.3) - 1.0).abs() < 1.0e-3);
+    }
+    let flat = with(1.0);
+    assert!(
+        (flat.temperature_at_kev(7.3, 0.0) - flat.temperature_at_kev(7.3, 0.49)).abs() < 1.0e-9
+    );
+    // Rodriguez-Fernandez et al. (2020), §3: SPARC's fusion power varies by about 10% over one.
+    let heat_j = d.thermal_j(7.3);
+    let fusion = |d: Discharge| d.fusion_w(heat_j / d.thermal_j(1.0)).unwrap();
+    let (before, after) = (with(-0.5 * CRASH_DEPTH), with(0.5 * CRASH_DEPTH));
+    let varies = (fusion(before) - fusion(after)) / fusion(d);
+    assert!((0.08..0.12).contains(&varies), "{varies}");
+}
+
+#[test]
+fn no_core_is_so_steep_that_it_is_colder_than_nothing() {
+    for mixed in [0.05, 0.3, 0.6, 0.8] {
+        let usual = iter();
+        let d = Discharge {
+            core: Core {
+                mixed,
+                flattened: -usual.steepest(mixed),
+            },
+            ..usual
+        };
+        for step in 0..=1000 {
+            let kev = d.temperature_at_kev(9.0, f64::from(step) * 1.0e-3);
+            assert!(kev >= 0.0, "{mixed}: {kev}");
+        }
+        assert!(d.radiated_w(9.0).is_finite());
+    }
+    // What either machine mixes as it is run is not held back by it.
+    assert!(iter().steepest(0.5) > 0.5);
+    assert_eq!(iter().steepest(0.0), 0.0);
+}
+
+#[test]
+fn a_dozen_places_sum_what_twenty_thousand_shells_do() {
+    use crate::physics_utils::plasma::collisions::electron_collision_s;
+    let even = |f: &dyn Fn(f64) -> f64| {
+        let n = 20_000;
+        (0..n)
+            .map(|i| f((f64::from(i) + 0.5) / f64::from(n)))
+            .sum::<f64>()
+            / f64::from(n)
+    };
+    let reaction = Reaction::DeuteriumTritium;
+    for (mixed, flattened) in [(0.0, 0.0), (0.2, 1.0), (0.35, 0.5)] {
+        for kev in [3.0, 8.0, 18.0] {
+            let d = Discharge {
+                core: Core { mixed, flattened },
+                ..sparc()
+            };
+            let fused = |x: f64| {
+                d.fuel_density_at_m3(x).powi(2)
+                    * reaction
+                        .reactivity_m3_s(d.temperature_at_kev(kev, x))
+                        .unwrap_or(0.0)
+            };
+            let shone =
+                |x: f64| d.electron_density_at_m3(x).powi(2) * d.temperature_at_kev(kev, x).sqrt();
+            let shared = |x: f64| {
+                let electrons = (d.electron_density_at_m3(x), d.temperature_at_kev(kev, x));
+                d.fuel_density_at_m3(x) * electrons.1
+                    / electron_collision_s(electrons.0, electrons.1)
+            };
+            let along = |rho: f64| d.electron_density_at_m3(rho * rho);
+            let close = |a: f64, b: f64, what: &str| {
+                assert!(
+                    (a / b - 1.0).abs() < 1.0e-3,
+                    "{what} {mixed} {kev}: {a} {b}"
+                );
+            };
+            close(d.volume_mean(fused), even(&fused), "fused");
+            close(d.volume_mean(shone), even(&shone), "shone");
+            close(d.volume_mean(shared), even(&shared), "shared");
+            close(d.line_density_m3(), even(&along), "line");
+        }
+    }
+}
+
+#[test]
+fn mixes_and_peaks_are_as_proved_of() {
+    use crate::physics_utils::plasma::proved::holds;
+    let mixed = |tritium_share: f64| Discharge {
+        tritium_share,
+        ..sparc()
+    };
+    let share = mixed(0.3).fusion_w(7.3).unwrap() / mixed(0.5).fusion_w(7.3).unwrap();
+    holds("pairs", 0.25 * share);
+    holds("overlap", Discharge::overlap(1.33, 2.5));
 }

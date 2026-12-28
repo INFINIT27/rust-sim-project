@@ -8,14 +8,22 @@ use bevy_egui::{egui, EguiContexts, EguiPlugin};
 use crate::bindings::{keymap_or_default, KeyMap};
 use crate::input::panel::PanelFocus;
 use crate::physics_utils::plasma::constants::{BOLTZMANN_J_K, JOULES_PER_KEV};
-use crate::physics_utils::plasma::disruption::Disruption;
+use crate::physics_utils::plasma::disruption::{Disruption, Limit};
+use crate::physics_utils::plasma::endurance::Wear;
+use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::particles::{Contents, Lifecycle};
 use crate::physics_utils::plasma::power::{Discharge, Mode};
-use crate::projects::fluids::constants::REACTOR_DISRUPTION_SLOWED;
-use crate::projects::fluids::pulse::{Pulse, Stage};
-use crate::projects::fluids::reactor::{
-    choked, normalised_beta, starved, Burn, HeldPlasma, History, Moment, ReactorSettings,
+use crate::projects::fluids::constants::{
+    REACTOR_DISRUPTION_SLOWED, REACTOR_FIRST, REACTOR_ITER_NEON, REACTOR_OWN,
 };
+use crate::projects::fluids::protection::{nearest, nearness, Protection};
+use crate::projects::fluids::pulse::{Ending, Pulse, Stage};
+use crate::projects::fluids::reactor::{
+    choked, normalised_beta, starved, Burn, BurstChoice, Cooling, HeldPlasma, History, Moment,
+    ReactorMachine, ReactorSettings,
+};
+use crate::projects::fluids::reactor_compare::Figures;
+use crate::projects::fluids::reactor_parts::{Harm, Loads};
 use crate::render::reactor::{ReactorProblem, ReactorView};
 use crate::ui::constants::{
     MENU_SECTION_GAP_PX, REACTOR_CHART_PX, REACTOR_GAIN_TOP, REACTOR_KEY_SRGB, REACTOR_LINE_SRGB,
@@ -91,6 +99,20 @@ pub fn disruption_text(disruption: &Disruption) -> String {
             disruption.heat_j() * 1.0e-6
         );
     };
+    if disruption.is_mitigated {
+        let gone = if disruption.is_over() {
+            "died in"
+        } else {
+            "dies in"
+        };
+        return format!(
+            "Ended by the protection: {}. Shot full of deuterium and neon, it shone most of its {:.0} MJ of heat away over the \
+             whole wall, and its current {gone} {:.0} ms.",
+            limit.threatens(),
+            disruption.heat_j() * 1.0e-6,
+            disruption.current_s * 1.0e3
+        );
+    }
     let lost = format!(
         "Disrupted: {}. Its {:.0} MJ of heat struck the walls in {:.2} ms, at {:.0} GW",
         limit.told(),
@@ -141,17 +163,88 @@ pub fn pulse_rows(pulse: &Pulse, asked: &ReactorSettings, burn: &Burn) -> Vec<Se
     let (all_wb, _) = asked.machine.flux_wb();
     let left_wb = pulse.left_wb(asked);
     let lasts = if pulse.stage == Stage::Burning {
-        format!(", some {:.0} s more", pulse.lasts_s(asked, burn))
+        lasts_text(pulse.lasts_s(asked, burn))
     } else {
         String::new()
     };
-    vec![
-        row("Pulse", format!("{}: {state}", pulse.stage.label())),
-        row(
+    let mut rows = vec![row("Pulse", format!("{}: {state}", pulse.stage.label()))];
+    if let Some(ending) = pulse.ending {
+        rows.push(row("Why it ended", ending_text(ending)));
+    }
+    // One that was held for as long as wanted has none counted.
+    if left_wb.is_finite() {
+        rows.push(row(
             "Coils' flux",
             format!("{left_wb:.0} of {all_wb:.0} Wb left{lasts}"),
-        ),
-    ]
+        ));
+    }
+    if let (Stage::Burning, Some(plant)) = (pulse.stage, asked.cooling_plant()) {
+        rows.push(row("Its cooling", cooling_text(&plant, burn)));
+    }
+    rows
+}
+
+/// How warm the cooling plant's basin is, and how long it lasts.
+fn cooling_text(plant: &Cooling, burn: &Burn) -> String {
+    let full = format!(
+        "its basin {:.0} % full of heat",
+        100.0 * burn.warmed_j / plant.holds_j
+    );
+    match plant.lasts_s(burn.flow.fusion_w, burn.warmed_j) {
+        Some(left_s) => format!("{full}{}", lasts_text(left_s)),
+        None => format!("{full}, and no more goes in at this power"),
+    }
+}
+
+/// How much longer something lasts.
+fn lasts_text(left_s: f64) -> String {
+    if left_s < 600.0 {
+        format!(", some {left_s:.0} s more")
+    } else if left_s < 1.0e5 {
+        format!(", some {:.0} minutes more", left_s / 60.0)
+    } else {
+        ", as good as for ever".into()
+    }
+}
+
+/// Why a pulse was brought to its end.
+pub fn ending_text(ending: Ending) -> String {
+    match ending {
+        Ending::FluxUsed => "the coils' flux is used up, which drove its current".into(),
+        Ending::Asked => "it was asked to".into(),
+        Ending::Protected(limit) => format!("the protection: too near {}", limit.name()),
+    }
+}
+
+/// What the protection is doing, and which limit is nearest: a row a figure. `guard` is nothing if it is off.
+pub fn protection_rows(guard: Option<&Protection>, near: &[(Limit, f64)]) -> Vec<SettingsRow> {
+    let doing = match guard {
+        None => "off".into(),
+        Some(guard) => {
+            if let Some(limit) = guard.shut_down {
+                format!("shut the reactor down: too near {}", limit.name())
+            } else if let Some(limit) = guard.holds_heat {
+                format!("keeps the heating off: near {}", limit.name())
+            } else if let Some(limit) = guard.turns_down {
+                format!("lets the fuel run down: near {}", limit.name())
+            } else if guard.holds_fuel {
+                format!("keeps fuel back: near {}", Limit::Density.name())
+            } else {
+                "watching".into()
+            }
+        }
+    };
+    let mut rows = vec![SettingsRow {
+        label: "Protection",
+        value: doing,
+    }];
+    if let Some((limit, share)) = nearest(near) {
+        rows.push(SettingsRow {
+            label: "Nearest limit",
+            value: format!("{}, {:.0} % of the way", limit.name(), 100.0 * share),
+        });
+    }
+    rows
 }
 
 /// What the plasma's mode is, and what it takes.
@@ -169,6 +262,37 @@ fn mode_text(discharge: &Discharge, burn: &Burn, heating_w: f64) -> String {
             power_text(crossing),
             power_text(takes)
         ),
+    }
+}
+
+/// When the plasma's core crashed, and when it will again.
+fn core_text(settings: &ReactorSettings, burn: &Burn) -> String {
+    let life = settings.lifecycle(burn.discharge.volume_m3);
+    life.sawteeth
+        .map_or("mixes no more than usual".into(), |s| {
+            let left_s = (s.period_s - burn.since_crash_s).max(0.0);
+            format!(
+                "mixes every {:.0} s (a sawtooth): again in {left_s:.1} s",
+                s.period_s
+            )
+        })
+}
+
+/// What the plasma's edge lets go at once, and how often.
+fn edge_text(settings: &ReactorSettings, burn: &Burn) -> String {
+    if burn.discharge.mode == Mode::Low {
+        return "holds nothing back".into();
+    }
+    let often = burn.bursts_per_s();
+    if settings.bursts == BurstChoice::None {
+        "lets its heat seep out".into()
+    } else if often > 0.0 {
+        format!(
+            "bursts {often:.1} times a second (ELMs), {:.2} MJ each",
+            burn.last_burst.heat_j * 1.0e-6
+        )
+    } else {
+        "holding heat back for its first burst".into()
     }
 }
 
@@ -270,12 +394,15 @@ pub fn plasma_rows(
         ),
         row("Holds its heat", format!("{:.1} s", flow.confinement_s)),
         row("Mode", mode_text(discharge, burn, heating)),
+        row("Its core", core_text(settings, burn)),
+        row("Its edge", edge_text(settings, burn)),
         row(
             "Current",
             format!(
-                "takes {:.2} V round the ring; {:.0} % of it the plasma drives itself",
+                "takes {:.3} V round the ring; {:.0} % of it the plasma drives itself, {:.0} % the heating",
                 flow.driving.loop_v,
-                100.0 * flow.driving.bootstrap
+                100.0 * flow.driving.bootstrap,
+                100.0 * flow.driving.driven
             ),
         ),
         row("Turns", turning_text(burn)),
@@ -288,6 +415,172 @@ pub fn plasma_rows(
             ),
         ),
     ]
+}
+
+/// How near the coils are to failing, and what harm is done: a row a figure.
+pub fn machine_rows(loads: &Loads, harm: &[Harm]) -> Vec<SettingsRow> {
+    let coils = match loads.coil_margin_k {
+        Some(k) if k > 0.0 => format!("{k:.1} K from ceasing to superconduct"),
+        Some(k) => format!("{:.1} K too warm to superconduct", -k),
+        None => "how near they are to ceasing to superconduct is not known".into(),
+    };
+    let mut rows = vec![SettingsRow {
+        label: "Coils",
+        value: coils,
+    }];
+    if !harm.is_empty() {
+        let told: Vec<&str> = harm.iter().map(|h| h.told()).collect();
+        rows.push(SettingsRow {
+            label: "Harm",
+            value: told.join("; "),
+        });
+    }
+    rows
+}
+
+/// What a plant round this plasma would give and use up: a row a figure. Nothing of a plasma that is lost.
+pub fn plant_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<SettingsRow> {
+    let Some(made) = burn.yields(settings.machine, settings.heating_mw * 1.0e6) else {
+        return Vec::new();
+    };
+    let row = |label: &'static str, value: String| SettingsRow { label, value };
+    let takes = made.own_w.map_or_else(
+        || {
+            format!(
+                "{} for its heating; the rest is not known",
+                power_text(made.heating_w)
+            )
+        },
+        |own_w| {
+            format!(
+                "{} for its heating, {} for cooling, cold and the rest",
+                power_text(made.heating_w),
+                power_text(own_w + made.pumps_w)
+            )
+        },
+    );
+    let grid_w = made.grid_w();
+    let left = match (grid_w < 0.0, made.own_w) {
+        (true, _) => format!("takes {} more than it makes", power_text(-grid_w)),
+        (false, Some(_)) => format!("{} left over", power_text(grid_w)),
+        (false, None) => format!("{} left, less what the rest takes", power_text(grid_w)),
+    };
+    let daily = |kg_s: f64| mass_text(kg_s * 86_400.0);
+    let wear = Wear::of(&burn.flow, &burn.discharge.machine, &made);
+    let mut rows = vec![
+        row(
+            "Makes",
+            format!(
+                "{} of electricity from {} of heat",
+                power_text(made.electric_w),
+                power_text(made.heat_w)
+            ),
+        ),
+        row("Takes", takes),
+        row(
+            "Waste heat",
+            format!("{} to the air or a river", power_text(made.waste_w())),
+        ),
+        row("To the grid", left),
+        row(
+            "Tritium",
+            format!(
+                "burns {} in a day of this, breeds {}",
+                daily(made.burned_kg_s),
+                daily(made.bred_kg_s)
+            ),
+        ),
+        row(
+            "Its stock",
+            format!(
+                "could grow to {:.0} kg, where as much decays",
+                made.most_stock_kg()
+            ),
+        ),
+        row("First load", first_load_text(&wear)),
+        row(
+            "Its wall",
+            format!(
+                "too brittle after {} of this, {} in a better steel",
+                years_text(wear.wall_years[0]),
+                years_text(wear.wall_years[1])
+            ),
+        ),
+    ];
+    // Its tiles are not water-cooled ones of tungsten.
+    if settings.machine != ReactorMachine::Sparc {
+        rows.push(row(
+            "Its plates",
+            format!(
+                "worn through after {} of this, {} if the plasma there is hot",
+                years_text(wear.plates_years[0]),
+                years_text(wear.plates_years[1])
+            ),
+        ));
+        let crossing_w = burn.flow.crossing_w(settings.heating_mw * 1.0e6);
+        rows.push(row(
+            "Cooling them",
+            format!(
+                "takes {:.1} times the neon ITER's do",
+                burn.discharge.neon_asked(crossing_w) / REACTOR_ITER_NEON
+            ),
+        ));
+    }
+    rows
+}
+
+/// Our second reactor as it is now beside the first as it was kept: what each row is of, the one and the other. Nothing of any other machine, or of a plasma that is lost.
+pub fn compared_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<[String; 3]> {
+    if settings.machine != ReactorMachine::Large {
+        return Vec::new();
+    }
+    let Some(now) = Figures::of(settings, burn) else {
+        return Vec::new();
+    };
+    let of = |label: &str, text: &dyn Fn(&Figures) -> String| {
+        [label.to_string(), text(&now), text(&REACTOR_FIRST)]
+    };
+    let size = |m: Tokamak| format!("{:.0} by {:.1} m", m.major_radius_m, m.minor_radius_m);
+    vec![
+        [
+            "Size".into(),
+            size(burn.discharge.machine),
+            size(REACTOR_OWN),
+        ],
+        of("Fusion", &|f| power_text(f.fusion_w)),
+        of("Gain", &|f| format!("{:.1}", f.gain)),
+        of("To the grid", &|f| {
+            let sign = if f.grid_w < 0.0 { "−" } else { "+" };
+            format!("{sign}{}", power_text(f.grid_w.abs()))
+        }),
+        of("Current driven", &|f| format!("{:.0}%", 100.0 * f.driven)),
+        of("On its plates", &|f| {
+            format!("{:.1} MW/m²", f.plates_w_m2 * 1.0e-6)
+        }),
+        of("Neon to cool them", &|f| format!("{:.1} × ITER's", f.neon)),
+        of("Its wall lasts", &|f| years_text(f.wall_years)),
+        of("Its plates last", &|f| years_text(f.plates_years)),
+    ]
+}
+
+/// The tritium it takes to begin, and how long until that is made again.
+fn first_load_text(wear: &Wear) -> String {
+    let kg = wear.begins_with_kg;
+    match wear.restocked_years {
+        Some(years) => format!("{kg:.1} kg of tritium, bred again in {}", years_text(years)),
+        None => format!("{kg:.1} kg of tritium, never bred again"),
+    }
+}
+
+/// `years`, in months if there are few.
+fn years_text(years: f64) -> String {
+    if years < 2.0 {
+        format!("{:.0} months", 12.0 * years)
+    } else if years < 1000.0 {
+        format!("{years:.0} years")
+    } else {
+        "ages".into()
+    }
 }
 
 /// What the plasma weighs, and what has become of the fuel: a row a figure.
@@ -507,7 +800,7 @@ fn mass_chart(ui: &mut egui::Ui, history: &History) {
 }
 
 /// Its power, its temperature, its gain and its current since it started, each by its own scale.
-fn run_charts(ui: &mut egui::Ui, history: &History, middle: f64) {
+fn run_charts(ui: &mut egui::Ui, history: &History) {
     let [fusion, put_in, ions, plain] = REACTOR_LINE_SRGB;
     let power: [Line; 2] = [
         ("from fusion", fusion, &|m| m.fusion_w),
@@ -515,8 +808,8 @@ fn run_charts(ui: &mut egui::Ui, history: &History, middle: f64) {
     ];
     chart(ui, history, "Power", &power, f64::INFINITY, &power_text);
     let warmth: [Line; 2] = [
-        ("ions", ions, &|m| middle * m.ions_kev),
-        ("electrons", plain, &|m| middle * m.electrons_kev),
+        ("ions", ions, &|m| m.ions_kev),
+        ("electrons", plain, &|m| m.electrons_kev),
     ];
     chart(
         ui,
@@ -686,7 +979,12 @@ fn readings(
             ui.visuals().text_color()
         };
         ui.colored_label(colour, disruption_text(disruption));
-        if ui.button("Start a new discharge").clicked() {
+        let again = if view.harm.is_empty() {
+            "Start a new discharge"
+        } else {
+            "Mend the machine and start again"
+        };
+        if ui.button(again).clicked() {
             pressed = Some(Pressed::Again);
         }
     }
@@ -706,15 +1004,18 @@ fn readings(
         }
     }
     let (settings, discharge) = (&view.settings, &view.burn.discharge);
-    grid(
-        ui,
-        "reactor_plasma",
-        plasma_rows(settings, discharge, &view.burn, &view.held),
-    );
+    let mut rows = plasma_rows(settings, discharge, &view.burn, &view.held);
+    rows.extend(machine_rows(&view.loads, &view.harm));
+    if view.burn.disruption.is_none() {
+        let near = nearness(&view.settings, &view.held, &view.burn, &view.loads);
+        let on = view.asked.protection && view.asked.disruptions;
+        rows.extend(protection_rows(on.then_some(&view.protection), &near));
+    }
+    grid(ui, "reactor_plasma", rows);
     egui::CollapsingHeader::new("Over time")
         .default_open(true)
         .show(ui, |ui| {
-            run_charts(ui, &view.history, discharge.temperature_at_kev(1.0, 0.0));
+            run_charts(ui, &view.history);
         });
     // What is critical is the banner's to say.
     let mut said = Vec::new();
@@ -750,6 +1051,39 @@ fn readings(
                 flow_rows(&life, &view.burn, view.pellet_depth_m),
             );
         });
+    let plant = plant_rows(settings, &view.burn);
+    if !plant.is_empty() {
+        egui::CollapsingHeader::new("If it were a power plant")
+            .default_open(true)
+            .show(ui, |ui| {
+                grid(ui, "reactor_plant", plant);
+                ui.weak(
+                    "It has no turbine and breeds no tritium: this is one round the same plasma.",
+                );
+            });
+    }
+    let compared = compared_rows(settings, &view.burn);
+    if !compared.is_empty() {
+        egui::CollapsingHeader::new("Against our first, of 7 m")
+            .default_open(true)
+            .show(ui, |ui| {
+                egui::Grid::new("reactor_compared")
+                    .num_columns(3)
+                    .show(ui, |ui| {
+                        for head in ["", "This, now", "The first"] {
+                            ui.weak(head);
+                        }
+                        ui.end_row();
+                        for row in compared {
+                            for text in row {
+                                ui.label(text);
+                            }
+                            ui.end_row();
+                        }
+                    });
+                ui.weak("The first is as it was on 2026-12-27, settled.");
+            });
+    }
     egui::CollapsingHeader::new("In the plasma").show(ui, |ui| {
         mass_chart(ui, &view.history);
         grid(ui, "reactor_mass", mass_rows(&view.burn));

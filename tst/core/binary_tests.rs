@@ -49,6 +49,10 @@ fn scene(separation: f64, centre: DVec3) -> Scene {
         light,
         total_mass_kg: TOTAL_MASS_KG,
         centre_units: centre,
+        start: OrbitShape {
+            semi_major: separation,
+            eccentricity: 0.0,
+        },
         orbit: BinaryOrbit::circular(nu, separation, PostNewtonian::ALL),
     };
     binary.place(&mut scene);
