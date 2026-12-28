@@ -740,3 +740,13 @@ pub const REACTOR_GAIN_TOP: f64 = 20.0;
 ///
 /// **If you change it.** Much larger, and `200 million °C` no longer fits in the margin of [`REACTOR_BIG_CHARTS_PX`].
 pub const REACTOR_SCALE_TEXT: f32 = 1.25;
+
+/// How much larger than drawn the front the gas meets must be for the panel to say so.
+///
+/// **Why this value.** Chosen: the area is counted to about `4%` on the coarsest shipped shape, so less than `5%` could be
+/// the counting alone.
+///
+/// **Used by.** [`crate::ui::gas_hud::thickened_text`].
+///
+/// **If you change it.** Lower, and shapes with no thin parts are warned of; higher, and some that are thickened are not.
+pub const GAS_FRONT_GROWN_SHOWN: f64 = 1.05;

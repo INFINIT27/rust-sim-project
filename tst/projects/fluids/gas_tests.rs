@@ -772,3 +772,90 @@ fn the_bridge_deck_s_drag_is_within_barc_s_spread() {
         "C_D {drag_coefficient}"
     );
 }
+
+/// Every shipped shape that is a model, at its own fit, with its run.
+fn modelled_runs() -> Vec<(GasShapeKind, GasRun)> {
+    GasShapeKind::ALL
+        .into_iter()
+        .filter(|&kind| kind != GasShapeKind::Model)
+        .map(|kind| (kind, build_gas(&fitted(kind))))
+        .filter(|(_, run)| matches!(run.setup.shape, Some(Shape3d::Mesh(_))))
+        .collect()
+}
+
+#[test]
+fn the_solid_the_gas_meets_reaches_all_that_is_drawn() {
+    let runs = modelled_runs();
+    assert_eq!(runs.len(), 6);
+    for (kind, run) in runs {
+        let shape = run.setup.shape.as_ref().unwrap();
+        let out = run.drawn.corners.iter().map(|&c| shape.distance(c));
+        let out = out.fold(f64::NEG_INFINITY, f64::max);
+        // Half the spacing the distance is kept at: a sharp corner is cut by that.
+        assert!(out < 0.5 * MODEL_SPACING, "{kind:?}: {out} nodes outside");
+    }
+}
+
+/// The solid may be fatter than the drawing, never by more than is said: these are the shapes whose
+/// front is over a tenth larger for the gas than drawn, and the README gives by how much.
+#[test]
+fn the_shapes_the_grid_fattens_are_those_the_readme_names() {
+    let readme = include_str!("../../../src/projects/fluids/README.md");
+    let mut fattened = Vec::new();
+    for (kind, run) in modelled_runs() {
+        assert!(run.front_grown > 0.99, "{kind:?}: {}", run.front_grown);
+        if run.front_grown < 1.1 {
+            continue;
+        }
+        fattened.push(kind);
+        let row = format!("| {} | `", kind.label());
+        let quoted = readme.lines().find_map(|l| l.trim().strip_prefix(&row));
+        let quoted: f64 = quoted
+            .and_then(|rest| rest.split('%').next()?.parse().ok())
+            .unwrap_or_else(|| panic!("no row for {kind:?}, {}", run.front_grown));
+        let is = (run.front_grown - 1.0) * 100.0;
+        assert!((quoted - is).abs() < 1.0, "{kind:?}: {quoted}% is {is}");
+    }
+    use GasShapeKind::{Airliner, RaceCar, Rocket, Turbine};
+    assert_eq!(fattened, [Rocket, Airliner, RaceCar, Turbine]);
+}
+
+/// The shipped cylinder's drag and shedding, as the panel works them out, on nodes half as far apart. A
+/// slab of it three nodes thick: at `Re 137` its wake is the same all along it.
+#[cfg(feature = "gpu-tests")]
+#[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "a long GPU run; runs with the heavy-tests feature"
+)]
+fn nodes_half_as_far_apart_show_the_same_drag_and_shedding() {
+    use crate::compute::{device::GpuDevice, lattice_boltzmann::GpuGas};
+    use crate::fluid::{gas_twin::GasTwin, lattice_boltzmann_3d::GasLayout};
+    let shown = |nodes: f64| {
+        let mut s = GasSettings {
+            cells_across: nodes,
+            ..GasSettings::default()
+        };
+        s.box_sizes[2] = 3.0 / nodes;
+        s.check().unwrap();
+        let run = build_gas(&s);
+        let mut twin = GasTwin::new(&GasLayout::new(&run.setup));
+        twin.fill(|x, y, z| (1.0, run.initial_velocity(x, y, z)));
+        let gpu = GpuDevice::request().expect("no GPU found: this test needs one");
+        let mut gas = GpuGas::new(gpu, &twin, 250);
+        // As many passes of the wind on both.
+        let forces: Vec<_> = (0..15 * nodes as usize)
+            .flat_map(|_| gas.advance(250))
+            .collect();
+        let settled = &forces[forces.len() / 2..];
+        let side: Vec<f64> = settled.iter().map(|f| f64::from(f[1])).collect();
+        let drag = settled.iter().map(|f| f64::from(f[0])).sum::<f64>() / settled.len() as f64;
+        let per_step = shedding_frequency(&side, 0.01).expect("it does not shed");
+        (run.coefficient(drag), run.strouhal(per_step))
+    };
+    let across = GasSettings::default().cells_across;
+    let ((drag, shed), (finer_drag, finer_shed)) = (shown(across), shown(2.0 * across));
+    eprintln!("C_D {drag:.4}, {finer_drag:.4}; St {shed:.4}, {finer_shed:.4}");
+    assert!((drag / finer_drag - 1.0).abs() < 0.03);
+    assert!((shed / finer_shed - 1.0).abs() < 0.03);
+}

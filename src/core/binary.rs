@@ -40,7 +40,7 @@ use crate::physics_utils::relativity::kerr::{horizon_radius, KerrBlackHole};
 use crate::time::simulation::TimeStep;
 
 /// Each step of the orbit, as a fraction of its period.
-pub const BINARY_STEP_FRACTION: f64 = 1.0e-3;
+pub const BINARY_STEP_FRACTION: f64 = 1.0e-3; // ALGORITHM CONSTANT: the integrator's step
 
 /// The two holes of a binary in a scene, and their orbit.
 #[derive(Clone, Debug, PartialEq)]

@@ -9,7 +9,7 @@
 //! | `RGA_AA` | `msaa4`, `msaa2`, `smaa`, `fxaa`, `off` | `msaa4` | [`settings::AntiAliasing`] |
 //! | `RGA_FLOOR_ECLIPSE` | `on`, `off` | `on` | eclipse shadows on the floor slab |
 //! | `RGA_VSYNC` | `on`, `off` | `on` | present mode; forced off while benchmarking |
-//! | `RGA_BENCH` | `on`, `off` | `off` | run [`bench`], print one `BENCH` line, exit |
+//! | `RGA_BENCH` | `on`, `off` | `off` | run `bench`, print one `BENCH` line, exit |
 //! | `RGA_BENCH_WARMUP`, `RGA_BENCH_SECONDS` | seconds | `3`, `10` | benchmark timing |
 //!
 //! The defaults are the shipped configuration and live in [`constants`], each with the

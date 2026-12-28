@@ -4,7 +4,7 @@
 //! The program has two apps (see `main.rs`). The interstellar one is built once for one
 //! experiment, and switching from it starts the program again (`config::relaunch`). The in-place
 //! app holds the picker and the fluid experiments, and switches between them by a Bevy state,
-//! [`Showing`]: setting [`NextState<Showing>`] tears down what the last one built and builds the
+//! [`Showing`]: setting `NextState<Showing>` tears down what the last one built and builds the
 //! next, in the same window and on the same GPU. Experiments move into it one project at a time;
 //! the fluids came first.
 //!

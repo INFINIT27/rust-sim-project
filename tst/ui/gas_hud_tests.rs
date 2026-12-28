@@ -20,3 +20,11 @@ fn the_layer_reads_as_its_height_above_the_floor_and_its_row() {
     assert_eq!(layer_text(&grid, 0.0), "0.05 cm up, row 1 of 11");
     assert_eq!(layer_text(&grid, 1.0), "1.05 cm up, row 11 of 11");
 }
+
+#[test]
+fn a_shape_the_grid_thickens_is_said_to_be_and_by_how_much() {
+    assert_eq!(thickened_text(1.0), None);
+    assert_eq!(thickened_text(1.04), None);
+    let text = thickened_text(1.19).unwrap();
+    assert!(text.contains("19% larger than drawn"), "{text}");
+}

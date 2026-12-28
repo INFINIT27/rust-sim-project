@@ -231,7 +231,7 @@ fn the_old_crate_wide_softening_would_have_made_these_orbits_impossible() {
 
 #[test]
 fn the_solar_systems_drawn_jupiter_would_have_swallowed_every_moon() {
-    // The reason `Prop::contact_radius_units` exists. `experiment_3` draws Jupiter at 157x life
+    // The reason `Prop::contact_radius_units` exists. `experiment_3` drew Jupiter at 157x life
     // size so it is visible from Mars's orbit; that drawn body is 26x the radius of Io's entire
     // orbit, so with one radius all four moons would start inside the planet and be ejected on
     // the first step.
@@ -257,7 +257,6 @@ fn the_solar_systems_drawn_jupiter_would_have_swallowed_every_moon() {
         (ceiling - 6.03).abs() < 0.05,
         "the ceiling is {ceiling}x, and the docs say 6.03"
     );
-    assert!(JOVIAN_DISPLAY_EXAGGERATION < ceiling);
 }
 
 // -----------------------------------------------------------------------
@@ -569,24 +568,6 @@ fn the_experiment_is_deterministic() {
         ExperimentId::Jovian.build(1).scene,
         ExperimentId::Jovian.build(2).scene
     );
-}
-
-#[test]
-fn a_nonsense_radius_yields_a_drawable_body_rather_than_a_nan() {
-    #[cfg(not(debug_assertions))]
-    for bad in [0.0, -1.0, f64::NAN] {
-        let drawn = jovian_drawn_radius_units(bad);
-        assert!(drawn.is_finite() && drawn > 0.0, "{bad} gave {drawn}");
-    }
-
-    assert!(jovian_drawn_radius_units(1.8216e6) > 0.0);
-}
-
-#[cfg(debug_assertions)]
-#[test]
-#[should_panic(expected = "radius must be finite and positive")]
-fn a_zero_radius_panics_in_debug() {
-    let _ = jovian_drawn_radius_units(0.0);
 }
 
 // -----------------------------------------------------------------------

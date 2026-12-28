@@ -10,15 +10,15 @@
 //! Moons are where the crate's two conflations of a visual quantity with a physical one both
 //! became fatal at once, and each had to be separated before this scene could exist at all.
 //!
-//! **The drawn radius was also the contact radius.** Jupiter is drawn at `10.973` units in
-//! `experiment_3` — a `157×` exaggeration, without which it is invisible from Mars's orbit.
+//! **The drawn radius was also the contact radius.** Jupiter was then drawn at `10.973` units in
+//! `experiment_3` — a `157×` exaggeration, without which it was invisible from Mars's orbit.
 //! Io orbits at `0.4217` units. So the *drawn* Jupiter is `26×` the radius of its innermost
 //! moon's entire orbit, and all four Galilean moons would begin **inside** the planet's hull
 //! and be ejected by the contact solver on the first step. The largest exaggeration that keeps
 //! Jupiter inside Io's orbit is `6.03×`. There is no single number that both shows Jupiter and
 //! lets it hold a moon, so
-//! [`Prop::contact_radius_units`](crate::core::scene::Prop::contact_radius_units) now carries
-//! the physical size and the `Body` keeps the visual one.
+//! [`Prop::contact_radius_units`](crate::core::scene::Prop::contact_radius_units) can carry
+//! a physical size apart from the visual one. Nothing here needs it any more: see below.
 //!
 //! **Softening was a crate-wide length.** `GRAVITY_SOFTENING_UNITS` is `1.0` unit and Plummer
 //! softening leaves `r²/(r² + ε²)` of Newton's force, so at Io's orbital radius it left
@@ -85,8 +85,8 @@ use crate::core::scene::{Aabb, Body, DVec3, Pose, Prop, Scene};
 use crate::projects::interstellar::catalog::{BodyNames, Experiment, ExperimentId, ExperimentSpec};
 use crate::projects::interstellar::constants::{
     DEFAULT_RANDOM_SEED, JOVIAN_BOUNDS_MARGIN_UNITS, JOVIAN_CAMERA_POSITION_UNITS,
-    JOVIAN_DISPLAY_EXAGGERATION, JOVIAN_FRAMED_RADIUS_UNITS, JOVIAN_MOONS, JOVIAN_SOFTENING_UNITS,
-    JOVIAN_TIME_SCALE, JOVIAN_TRAIL_LENGTH_UNITS, SOLAR_SYSTEM_PLANETS,
+    JOVIAN_FRAMED_RADIUS_UNITS, JOVIAN_MOONS, JOVIAN_SOFTENING_UNITS, JOVIAN_TIME_SCALE,
+    JOVIAN_TRAIL_LENGTH_UNITS, SOLAR_SYSTEM_PLANETS,
 };
 use crate::projects::interstellar::solar_system::{circular_orbit_period_seconds, Planet};
 
@@ -107,39 +107,7 @@ pub fn jovian_primary() -> Planet {
         .unwrap_or(SOLAR_SYSTEM_PLANETS[4])
 }
 
-/// The radius a body of true radius `radius_m` is **drawn** at in this experiment, in units.
-///
-/// `radius_m / METRES_PER_UNIT × `[`JOVIAN_DISPLAY_EXAGGERATION`] — uniform, so every ratio in
-/// the picture is real. This is the only scaled quantity in the experiment; contact and
-/// gravitation both use the true radius.
-///
-/// # Examples
-///
-/// ```
-/// use physics_sandbox::jovian_drawn_radius_units;
-///
-/// // Jupiter's true radius is 6.9911e7 m, so at 4x it is drawn at 0.2796 units.
-/// assert!((jovian_drawn_radius_units(6.9911e7) - 0.2796).abs() < 1.0e-4);
-///
-/// // And the ratio to Io survives, because the exaggeration is uniform.
-/// let ratio = jovian_drawn_radius_units(6.9911e7) / jovian_drawn_radius_units(1.8216e6);
-/// assert!((ratio - 6.9911e7 / 1.8216e6).abs() < 1.0e-3);
-/// ```
-pub fn jovian_drawn_radius_units(radius_m: f64) -> f32 {
-    debug_assert!(
-        radius_m.is_finite() && radius_m > 0.0,
-        "jovian_drawn_radius_units: radius must be finite and positive, got {}",
-        radius_m
-    );
-
-    if !radius_m.is_finite() || radius_m <= 0.0 {
-        return JOVIAN_DISPLAY_EXAGGERATION;
-    }
-
-    (radius_m / METRES_PER_UNIT) as f32 * JOVIAN_DISPLAY_EXAGGERATION
-}
-
-/// The true radius of a body, in world units — what it physically collides at.
+/// The true radius of a body, in world units — what it is drawn and collides at.
 #[inline]
 fn true_radius_units(radius_m: f64) -> f32 {
     (radius_m / METRES_PER_UNIT) as f32
@@ -178,11 +146,9 @@ pub fn jovian_orbit_period_seconds(radius_m: f64) -> f64 {
 ///
 /// Five props and **no floor**: Jupiter at the origin, and one moon per row of
 /// [`JOVIAN_MOONS`] at its real orbital radius with the exactly tangential velocity that makes
-/// the orbit circular. Every prop carries a
-/// [`contact_radius_units`](crate::core::scene::Prop::contact_radius_units) equal to its
-/// **true** radius while its `Body` is drawn at [`JOVIAN_DISPLAY_EXAGGERATION`], and the scene
-/// sets its own [`softening_units`](crate::core::scene::Scene::softening_units) — the two
-/// things that make a moon system possible at all.
+/// the orbit circular. Every prop is drawn and collides at its true radius, and the scene sets its
+/// own [`softening_units`](crate::core::scene::Scene::softening_units), without which a moon system
+/// is not possible at all.
 ///
 /// Jupiter is given the velocity that cancels the moons' momentum, putting the simulation in
 /// the barycentric frame, exactly as `experiment_3` does for the Sun. The recoil is tiny

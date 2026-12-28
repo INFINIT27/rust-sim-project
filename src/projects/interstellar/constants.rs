@@ -489,17 +489,11 @@ pub const THREE_BODY_MAX_SPEED_FACTOR: f32 = 1.3;
 /// drawn-size scale**.
 ///
 /// **Why this value.** The IUGG/IAU figure `6.371e6 m` (the volumetric mean radius).
-/// Every body in `experiment_3` is drawn at `real_radius / this × `
-/// `SOLAR_SYSTEM_EARTH_DRAWN_RADIUS_UNITS` (removed by A16), so this is what makes Earth exactly one
-/// unit across the radius and every other body's size *relative to Earth* exactly real.
 ///
-/// **Used by.** [`crate::projects::interstellar::solar_system::radius_units`], which every
-/// body in the solar-system scene is sized through.
+/// **Used by.** Examples and tests that quote a size or a distance in Earth radii; the Earth itself takes its
+/// radius from its row of [`SOLAR_SYSTEM_PLANETS`].
 ///
-/// **If you change it.** Every drawn radius in `experiment_3` rescales together, so the
-/// proportions survive and only the absolute size changes — which is
-/// `SOLAR_SYSTEM_EARTH_DRAWN_RADIUS_UNITS` (removed by A16)'s job, so change that instead. This is a
-/// measurement, not a tunable.
+/// **If you change it.** Nothing drawn moves. It is a measurement, not a tunable.
 pub const EARTH_RADIUS_M: f64 = 6.371e6;
 
 /// Mass of the Sun, in kilograms.
@@ -521,9 +515,6 @@ pub const SOLAR_SYSTEM_SUN_MASS_KG: f32 = 1.989e30;
 /// Equatorial radius of the Sun, in metres.
 ///
 /// **Why this value.** The IAU nominal solar radius, `6.957e8 m` — `109.2` Earth radii.
-/// Recorded even though the Sun is **not** drawn at this scale, because it is what
-/// `SOLAR_SYSTEM_SUN_DRAWN_RADIUS_UNITS` (removed by A16) departs from and the number that shows why the
-/// departure is necessary.
 ///
 /// **Used by.** `catalog_tests`, to pin the ratio the docs quote. Deliberately *not* used
 /// to size the drawn Sun.
@@ -555,8 +546,8 @@ pub const SOLAR_SYSTEM_SUN_COLOR: Color = Color {
 /// **Why this value.** The whole system is built in one horizontal plane at this height.
 /// It has to clear the floor's collision slab — which spans `y ∈ [−1, 0]` — by more than
 /// the largest body's radius, or the Sun would start embedded in the ground and be pushed
-/// out of it. `SOLAR_SYSTEM_SUN_DRAWN_RADIUS_UNITS` (removed by A16) is `20`, so `30` leaves `10` units
-/// of clearance.
+/// out of it. Chosen when the Sun was drawn at `20` units; at its true `0.7` it leaves far more
+/// clearance than it needs.
 ///
 /// It is also small compared to the orbits (`58`–`4495` units), so looking down at the
 /// system from above, the grid on the floor still reads as the plane the planets are
@@ -689,8 +680,7 @@ pub const SOLAR_SYSTEM_TRAIL_LENGTH_UNITS: f32 = 400.0;
 /// **If you change it.** Adding a row is enough to add a body — the builder is a loop
 /// over this table, and `catalog_tests` checks the whole table rather than named planets.
 /// A body added *inside* Mercury's orbit needs checking against
-/// `SOLAR_SYSTEM_SUN_DRAWN_RADIUS_UNITS` (removed by A16) (`20` units), which is where the drawn Sun
-/// stops.
+/// the Sun's own radius (`0.7` units).
 pub const SOLAR_SYSTEM_PLANETS: [Planet; 8] = [
     Planet {
         name: "Mercury",
@@ -960,10 +950,8 @@ pub const STELLAR_OBJECTS: [StellarObject; 5] = [
 ///
 /// **If you change it.** Adding a row is enough to add a moon — the builder is a loop, and the
 /// scene's bounds are derived from the outermost orbit. A moon *inside* Io's orbit needs
-/// checking against Jupiter's drawn radius (`0.2796` units at
-/// [`JOVIAN_DISPLAY_EXAGGERATION`]): closer than that and it would visually vanish into the
-/// planet, though it would still orbit correctly, because contact and gravitation use the true
-/// radius. Amalthea, at `181,400 km` = `0.1814` units, is exactly that case.
+/// checking against Jupiter's radius (`0.0699` units), which is
+/// also the one it is drawn at.
 pub const JOVIAN_MOONS: [Planet; 4] = [
     Planet {
         name: "Io",
@@ -1018,30 +1006,6 @@ pub const JOVIAN_MOONS: [Planet; 4] = [
         },
     },
 ];
-
-/// How many times life size the Jovian system's bodies are **drawn**. Dimensionless.
-///
-/// **Why this value.** It is the only exaggeration in `experiment_4`, it is applied uniformly —
-/// so every size ratio in the picture is real — and it is bounded on both sides by things worth
-/// stating:
-///
-/// - **Below about `2×`** the moons fall under `4` px at the opening framing and stop being
-///   objects you can see; at true scale (`1×`) they are `1.7` px.
-/// - **Above `6.03×`** Jupiter's drawn surface would swallow Io's orbit, since Io orbits at
-///   `6.03` Jupiter radii. At `4×` the drawn Jupiter is `0.2796` units and Io's orbit is
-///   `0.4217`, leaving `0.135` units of clear space — so **nothing visually contains anything**,
-///   which is the property that makes the scene readable.
-///
-/// `4×` sits in the middle of that window with the moons at `6`–`9` px. Note this is a *purely*
-/// visual number: since [`Prop::contact_radius_units`](crate::core::scene::Prop::contact_radius_units)
-/// carries the true radius, changing it cannot alter the physics by so much as a rounding error.
-///
-/// **Used by.** [`crate::projects::interstellar::jovian::jovian_drawn_radius_units`].
-///
-/// **If you change it.** Nothing physical moves. Past `6.03` the picture becomes a lie about
-/// which bodies are inside which, and `jovian_tests::nothing_visually_contains_anything` fails —
-/// which is exactly the guard that makes this safe to tune.
-pub const JOVIAN_DISPLAY_EXAGGERATION: f32 = 4.0;
 
 /// Plummer softening length for the Jovian system, in world units.
 ///

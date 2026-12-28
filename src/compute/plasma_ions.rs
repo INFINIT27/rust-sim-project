@@ -33,9 +33,9 @@ use crate::physics_utils::plasma::tables::FieldTable;
 pub const PLASMA_SHADER: &str = include_str!("plasma_ions.wgsl");
 
 /// The uniform's size: `Params` in the shader.
-const PARAMS_BYTES: u64 = 112;
+const PARAMS_BYTES: u64 = 112; // ALGORITHM CONSTANT: the shader's layout
 /// An ion's size: `Ion` in the shader.
-const ION_BYTES: u64 = 48;
+const ION_BYTES: u64 = 48; // ALGORITHM CONSTANT: the shader's layout
 /// `THERMAL`, `OPPOSITE` and `CONFINED` in the shader.
 const THERMAL: u32 = 1; // ALGORITHM CONSTANT: a bit
 const OPPOSITE: u32 = 2; // ALGORITHM CONSTANT: a bit

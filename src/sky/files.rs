@@ -4,7 +4,7 @@
 //! **A star file** (`stars.bin`, `stars_elsewhere.bin`): a 32-byte header (`b"RGASTARS"`,
 //! [`SKY_FILE_VERSION`], the cells along a face's edge, the number of stars, the flux scale, two
 //! reserved words), then `6 · cells² + 1` offsets (the stars of cell `c` are
-//! `offsets[c] .. offsets[c + 1]`, cells numbered by [`cube::cell_of`]), then the stars in cell
+//! `offsets[c] .. offsets[c + 1]`, cells numbered by [`cell_of`]), then the stars in cell
 //! order, 16 bytes each ([`GpuStar`]).
 //!
 //! **A cube file** (`milkyway_8k.cube` and so on, `starglow.cube`): a 32-byte header (`b"RGASKYCB"`,

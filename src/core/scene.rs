@@ -751,7 +751,7 @@ pub struct Prop {
     /// A `Body::Sphere`'s radius is what the renderer draws *and* what
     /// [`collision_mesh`](crate::collision::tessellate::collision_mesh) builds a hull from,
     /// and those two jobs pull in opposite directions the moment a scene spans more than one
-    /// scale. Jupiter is the case that forced this: it is drawn at `10.973` units so it can
+    /// scale. Jupiter is the case that forced this: it was drawn at `10.973` units so it could
     /// be seen from Mars's orbit, and its true radius is `0.0699` units — but Io orbits at
     /// `0.4217`, so the *drawn* Jupiter is `26×` its innermost moon's whole orbit. With one
     /// radius, the Galilean moons start inside the planet and the contact solver ejects all

@@ -86,8 +86,7 @@ configure?"** A restitution coefficient could be tuned and belongs in a constant
 file; the zero-length step could not — it is what zero *means* for that type. Such
 constants still need their doc comment, but "why this value" is usually one line.
 
-The audit at the bottom of this file excludes them by matching `: Self =` (an identity
-like `TimeStep::ZERO`) and `: [Self;` (a catalog like `ExperimentId::ALL`).
+The audit at the bottom of this file leaves them out by their type.
 
 ## Algorithm and format constants
 
@@ -172,7 +171,7 @@ that will eventually be wrong.
 
 ## Checklist before finishing a change
 
-- [ ] No free `const` in any implementation file — the audit below returns nothing.
+- [ ] No free `const` in any implementation file — the audit below passes.
       The two exemptions are associated constants that are part of a type's API
       (`TimeStep::ZERO`, `ExperimentId::ALL`) and marked algorithm or format constants,
       which must be private, adjacent, documented as not tunable, and carry the
@@ -191,21 +190,9 @@ that will eventually be wrong.
 
 ## Audit
 
-Every constant declaration should be inside a constants module:
+`tst/conventions_tests.rs` runs it with the other tests (`cargo test --test conventions`): every constant of
+a plain type that is not in a `constants.rs` must carry the `ALGORITHM CONSTANT: <what of>` marker on its line, in
+the comment over it, or on the first line of its list. Left out are the constants of a type of our own, which are part of its
+API (`TimeStep::ZERO`, `ExperimentId::ALL`), and texts.
 
-```bash
-grep -rn "const " src --include="*.rs" \
-  | grep -v "const fn" \
-  | grep -v "/constants.rs:" \
-  | grep -v "/physics_constants.rs:" \
-  | grep -v ": Self =" \
-  | grep -v ": \[Self;" \
-  | grep -v "ALGORITHM CONSTANT"
-```
-
-The last three exclusions are the two documented exceptions: associated constants that
-are part of a type's API (`TimeStep::ZERO`, `ExperimentId::ALL`) and marked algorithm or
-format constants. Everything else printed is a constant that has escaped.
-
-Empty output means compliant. Any line printed is a constant that has escaped into
-an implementation file.
+Anything it names is a constant that has escaped into an implementation file.

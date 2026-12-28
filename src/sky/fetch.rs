@@ -1,7 +1,7 @@
 //! What `fetch-sky` does: download the sources, measure how bright a star is in the map's units,
 //! and write the files `assets/sky/` holds.
 //!
-//! 1. **Download** ([`SOURCES`]) with the system's `curl`, each file to `name.part` and renamed
+//! 1. **Download** (`SOURCES`) with the system's `curl`, each file to `name.part` and renamed
 //!    once whole, so a file that is there is complete and is not fetched again. Into
 //!    `assets/sky/download/`, kept for the next run.
 //! 2. **Read the catalogues** and merge them ([`crate::sky::catalogue`]); shuffle a copy for the

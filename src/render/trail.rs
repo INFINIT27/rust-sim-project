@@ -85,7 +85,7 @@ use crate::render::constants::{
 /// The gizmo config group trails are drawn in.
 ///
 /// A group of their own rather than Bevy's default one, so
-/// [`TRAIL_LINE_WIDTH_PX`](crate::render::constants::TRAIL_LINE_WIDTH_PX) is a **trail** setting:
+/// [`TRAIL_LINE_WIDTH_PX`] is a **trail** setting:
 /// anything else this app later draws with gizmos gets its own width instead of inheriting the one
 /// chosen to make trails legible.
 #[derive(Default, Reflect, GizmoConfigGroup)]
@@ -613,7 +613,7 @@ pub fn apply_experiment_trail_length(
 ///
 /// Draws nothing when [`TrailConfig::visible`] is `false`.
 ///
-/// Lines are [`TRAIL_LINE_WIDTH_PX`](crate::render::constants::TRAIL_LINE_WIDTH_PX) wide, set on
+/// Lines are [`TRAIL_LINE_WIDTH_PX`] wide, set on
 /// the [`TrailGizmos`] group by [`TrailPlugin`]. That width is in **screen pixels**, so a trail
 /// stays equally legible whether its body is ten units away or two hundred — right for an
 /// annotation, wrong for an object, which is part of why bodies are meshes and trails are not.

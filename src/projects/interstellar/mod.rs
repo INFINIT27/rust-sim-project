@@ -35,10 +35,8 @@
 //!   randomly drawn magnitude, then released. Chaotic by construction, and a different
 //!   outcome per seed.
 //! - **`experiment_3` — the solar system.** The Sun and the eight planets at their real
-//!   masses, real orbital distances, and real sizes *relative to each other*, on circular
-//!   coplanar orbits from their real J2000 positions. Deterministic, and the one
-//!   experiment whose bodies are drawn at a scale that is knowingly exaggerated — see
-//!   [`solar_system`] for exactly which numbers are real and which are not.
+//!   masses, real orbital distances and real sizes, on circular coplanar orbits from their real
+//!   J2000 positions. Deterministic. See [`solar_system`] for what is real and what is not.
 //! - **`experiment_4` — the Jovian system**, **`experiment_5` — the scale check**: see
 //!   [`jovian`] and [`scale_check`].
 //! - **`experiment_6` — the black hole.** Sgr A*, spinning, with an accretion disc dragged round it

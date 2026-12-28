@@ -15,14 +15,14 @@ rule these tests enforce.
 
 | File | Job |
 | --- | --- |
-| `physics_constants_tests.rs` | 4 tests pinning `GRAVITATIONAL_CONSTANT`. |
-| `physics_formulas_tests.rs` | 5 proptest properties + 13 unit tests for `gravitational_constant_calculator`. |
-| `newtons_laws_tests.rs` | 10 proptest properties + 10 unit tests for Newton's three laws. |
-| `conservation_laws_tests.rs` | 13 proptest properties + 19 unit tests for momentum, energy, and the collision solvers. |
-| `soft_contact_tests.rs` | 2 proptest properties + 5 unit tests: the stiffness, contact time and one-sided force against their closed forms; and, by integrating a two-body contact finely, that an undamped contact returns everything, a critically damped one `exp(−2)`, that Schwager & Pöschel's relation matches the integration in every damping regime, and that the damping set from any restitution gives it back. |
-| `thermal_tests.rs` | 7 unit tests: cool rock has a Grüneisen parameter of `2` and hot rock `0.5`, heat never pulls, the kernel integrates to one and is continuous at its seams, its slope is its derivative, a planet's particles have its mean density, and a sphere's moment of inertia. |
-| `impacts_tests.rs` | 2 proptest properties + 7 unit tests: the escape speed pays the binding energy exactly, the disruption threshold is the bare law for equal masses and higher for unequal ones, the remnant law passes through its defining points and only shrinks as the impact grows, every law is symmetric in the two bodies, and the Earth struck from rest by a Mars-mass body loses `0.4` to `0.7%`. |
-| `kinematics_tests.rs` | 16 proptest properties + 22 unit tests for the constant-acceleration relations and `MotionState`. |
+| `physics_constants_tests.rs` | Tests pinning `GRAVITATIONAL_CONSTANT`. |
+| `physics_formulas_tests.rs` | Tests for `gravitational_constant_calculator`. |
+| `newtons_laws_tests.rs` | Tests for Newton's three laws. |
+| `conservation_laws_tests.rs` | Tests for momentum, energy, and the collision solvers. |
+| `soft_contact_tests.rs` | The stiffness, contact time and one-sided force against their closed forms; and, by integrating a two-body contact finely, that an undamped contact returns everything, a critically damped one `exp(−2)`, that Schwager & Pöschel's relation matches the integration in every damping regime, and that the damping set from any restitution gives it back. |
+| `thermal_tests.rs` | Cool rock has a Grüneisen parameter of `2` and hot rock `0.5`, heat never pulls, the kernel integrates to one and is continuous at its seams, its slope is its derivative, a planet's particles have its mean density, and a sphere's moment of inertia. |
+| `impacts_tests.rs` | The escape speed pays the binding energy exactly, the disruption threshold is the bare law for equal masses and higher for unequal ones, the remnant law passes through its defining points and only shrinks as the impact grows, every law is symmetric in the two bodies, and the Earth struck from rest by a Mars-mass body loses `0.4` to `0.7%`. |
+| `kinematics_tests.rs` | Tests for the constant-acceleration relations and `MotionState`. |
 | `proptest-regressions/` | Committed proptest failure seeds. Tool-owned; no `README.md` required. |
 
 ## What is covered

@@ -34,15 +34,15 @@ use crate::fluid::lattice_boltzmann_3d::DIRECTIONS;
 pub const GAS_SHADER: &str = include_str!("lattice_boltzmann.wgsl");
 
 /// The uniform's size: `Params` in the shader.
-const PARAMS_BYTES: u64 = 48;
+const PARAMS_BYTES: u64 = 48; // ALGORITHM CONSTANT: the shader's layout
 /// A `vec4<f32>`.
-const VEC4_BYTES: u64 = 16;
+const VEC4_BYTES: u64 = 16; // ALGORITHM CONSTANT: WGSL's vec4<f32>
 /// A link: `Link` in the shader.
-const LINK_BYTES: u64 = 24;
+const LINK_BYTES: u64 = 24; // ALGORITHM CONSTANT: the shader's layout
 /// The top bit of a node's word: the node is solid.
-const SOLID_BIT: u32 = 0x8000_0000;
+const SOLID_BIT: u32 = 0x8000_0000; // ALGORITHM CONSTANT: the top bit of a u32
 /// The most workgroups a dispatch may have along one dimension (WebGPU's guaranteed minimum).
-const DISPATCH_WIDTH: u32 = 65_535;
+const DISPATCH_WIDTH: u32 = 65_535; // ALGORITHM CONSTANT: WebGPU's default limit
 
 /// The bytes of `values`, little-endian.
 fn bytes_of<T: Copy, const W: usize>(values: &[T], to: impl Fn(T) -> [u8; W]) -> Vec<u8> {

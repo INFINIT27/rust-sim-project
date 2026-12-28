@@ -98,23 +98,23 @@ because it is the requested API; `gravitational_force` would be more accurate.
 
 ## Where the tests are
 
-- `tst/physics_utils/physics_constants_tests.rs` — 6 tests: the CODATA literal,
+- `tst/physics_utils/physics_constants_tests.rs` — The CODATA literal,
   finiteness and normality, order of magnitude, a dimensional check that the
   value is in SI rather than CGS units, standard gravity's defined value, and the
   `178 g` the powered rocket's docs quote.
-- `tst/physics_utils/physics_formulas_tests.rs` — 5 proptest properties
+- `tst/physics_utils/physics_formulas_tests.rs` — properties
   (finiteness, exact symmetry, linearity in each mass, inverse-square,
-  monotonicity in separation) plus 13 unit tests including Earth–Sun attraction
+  monotonicity in separation) and unit tests including Earth–Sun attraction
   and Earth surface gravity as real-world anchors.
-- `tst/physics_utils/newtons_laws_tests.rs` — 10 properties and 10 unit tests,
+- `tst/physics_utils/newtons_laws_tests.rs` — the three laws,
   including the `F = m·a` ⇄ `a = F/m` round-trip and the action–reaction
   involution.
-- `tst/physics_utils/conservation_laws_tests.rs` — 13 properties and 19 unit
-  tests. The collision solvers are the centre of it: the elastic one must
+- `tst/physics_utils/conservation_laws_tests.rs` — the
+  conservation laws. The collision solvers are the centre of it: the elastic one must
   conserve momentum *and* kinetic energy, the inelastic one must conserve
   momentum and *strictly reduce* energy. That contrast is what keeps the energy
   law falsifiable rather than vacuous.
-- `tst/physics_utils/kinematics_tests.rs` — 16 properties and 22 unit tests. The
+- `tst/physics_utils/kinematics_tests.rs` — The
   seven relations are not independent, so most properties are cross-checks: each
   averaging relation inverts its forward counterpart, the timeless relation agrees
   with the time-based ones, `position_after` with `a = 0` equals

@@ -13,8 +13,8 @@ private fields (`elapsed_s`, `single_step_pending`).
 
 | File | Subject | Shape of the tests |
 | --- | --- | --- |
-| `simulation_tests.rs` | `simulation.rs` | `TimeStep` as a *guarantee* (nothing invalid can be built, splitting preserves it) and `SimulationClock` as a *policy* (clamp, scale, accumulate, pause, single-step). 4 properties, 20 unit tests. |
-| `observer_tests.rs` | `observer.rs` | Wall time, and the raw-versus-capped step split. 7 unit tests. |
+| `simulation_tests.rs` | `simulation.rs` | `TimeStep` as a *guarantee* (nothing invalid can be built, splitting preserves it) and `SimulationClock` as a *policy* (clamp, scale, accumulate, pause, single-step). |
+| `observer_tests.rs` | `observer.rs` | Wall time, and the raw-versus-capped step split. |
 | `proptest-regressions/` | — | Counterexample seeds proptest has already paid for. Committed. |
 
 ## Conventions specific to this directory

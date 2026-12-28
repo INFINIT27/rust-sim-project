@@ -326,7 +326,7 @@ pub fn gas_coordinates(binary: &RayBinary, position: Vec3) -> Vec2 {
 }
 
 /// The largest value of `x³(1 − √x)`, at `x = 36/49`: the thin disc's peak flux, over `3GMṀ/8πr_in³`.
-pub const PEAK_FLUX: f32 = 0.056_652_8;
+pub const PEAK_FLUX: f32 = 0.056_652_8; // ALGORITHM CONSTANT: the profile's own maximum
 
 /// `(temperature in kelvin, flux over the disc's peak)` of the gas at radius `r` from the centre of
 /// mass. In the disc, the thin disc's ([`crate::render::binary_disc`]): with `x = r_in/r`,

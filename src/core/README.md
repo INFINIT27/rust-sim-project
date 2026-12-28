@@ -298,7 +298,7 @@ crate-level `src/constants.rs`.
 
 ## Where the tests are
 
-`tst/core/scene_tests.rs` — 46 unit tests plus 5 proptest properties, all
+`tst/core/scene_tests.rs` and the files beside it, all
 runnable with no window and no GPU.
 
 ## Adding a file here

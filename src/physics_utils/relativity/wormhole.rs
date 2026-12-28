@@ -505,7 +505,7 @@ fn towards_edge(
 }
 
 /// How many headings [`shortest_between`] tries each way round.
-const SCAN_HEADINGS: usize = 96;
+const SCAN_HEADINGS: usize = 96; // ALGORITHM CONSTANT: a search's first pass
 
 /// The shortest straightest path from `ℓ = l_from` to `ℓ = l_to` that goes `angle` round the
 /// centre (`0 ≤ angle ≤ π`) or `2π − angle` the other way, no longer than `max_length`.

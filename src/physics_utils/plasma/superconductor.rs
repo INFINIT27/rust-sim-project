@@ -14,15 +14,15 @@
 //! **What is not here:** the heat neutrons leave in the coils, and the changing field of a pulse: both eat into the margin.
 
 /// `C`, in ampere-teslas.
-const SCALE_A_T: f64 = 16_500.0;
+const SCALE_A_T: f64 = 16_500.0; // ALGORITHM CONSTANT: the published fit's
 /// `B_c20`, the most field with no strain at absolute zero.
-const MOST_T: f64 = 32.97;
+const MOST_T: f64 = 32.97; // ALGORITHM CONSTANT: the published fit's
 /// `T_c0`, the highest temperature with no strain and no field.
-const HOTTEST_K: f64 = 16.06;
+const HOTTEST_K: f64 = 16.06; // ALGORITHM CONSTANT: the published fit's
 /// `p` and `q`.
-const POWERS: (f64, f64) = (0.63, 2.1);
+const POWERS: (f64, f64) = (0.63, 2.1); // ALGORITHM CONSTANT: the published fit's
 /// `C_a1`, `C_a2` and `ε_0,a`.
-const STRAINS: (f64, f64, f64) = (44.0, 4.0, 0.00256);
+const STRAINS: (f64, f64, f64) = (44.0, 4.0, 0.00256); // ALGORITHM CONSTANT: the published fit's
 
 /// `s(ε)`: what a strain leaves of it. `1` at none; `strain` is under nought where it is squeezed.
 fn left_by(strain: f64) -> f64 {

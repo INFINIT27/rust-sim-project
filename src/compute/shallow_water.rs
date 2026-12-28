@@ -46,20 +46,20 @@ use crate::fluid::twin::{combine, Advanced, Cell4, Params, Stats, Tracer};
 pub const SHALLOW_WATER_SHADER: &str = include_str!("shallow_water.wgsl");
 
 /// The uniform's size: `Params` in the shader.
-const PARAMS_BYTES: u64 = 128;
+const PARAMS_BYTES: u64 = 128; // ALGORITHM CONSTANT: the shader's layout
 /// The control block's size: `Control` in the shader.
-const CONTROL_BYTES: u64 = 32;
+const CONTROL_BYTES: u64 = 32; // ALGORITHM CONSTANT: the shader's layout
 /// The part of the control block an advance starts afresh: the rest is the falling sheet's clock,
 /// which runs on from one advance to the next.
-const CONTROL_FRESH_BYTES: usize = 20;
+const CONTROL_FRESH_BYTES: usize = 20; // ALGORITHM CONSTANT: the shader's layout
 /// A tracer's size: `Tracer` in the shader.
-const TRACER_BYTES: u64 = 32;
+const TRACER_BYTES: u64 = 32; // ALGORITHM CONSTANT: the shader's layout
 /// A parcel's size: `Parcel` in the shader.
-const PARCEL_BYTES: u64 = 32;
+const PARCEL_BYTES: u64 = 32; // ALGORITHM CONSTANT: the shader's layout
 /// What has landed in a cell: three `i32`s.
-const LANDED_BYTES: u64 = 12;
+const LANDED_BYTES: u64 = 12; // ALGORITHM CONSTANT: the shader's layout
 /// A workgroup's share of the figures: a `vec4<f32>`.
-const STATS_BYTES: u64 = 16;
+const STATS_BYTES: u64 = 16; // ALGORITHM CONSTANT: the shader's layout
 
 /// The shader's `Params`, as bytes.
 fn params_bytes(params: &Params, jet: &JetParams, groups: u32, tracers: u32) -> Vec<u8> {

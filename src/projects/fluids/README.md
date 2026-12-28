@@ -98,7 +98,7 @@ water's device, `StreamDevice`); without one their panels say so.
 | `REACTOR_PLASMA` | SPARC's shares, peaking and radiation | Used for ITER too, whose own were not found in the open. |
 | `REACTOR_ITER_FLUX_WB`, `REACTOR_SPARC_FLUX_WB` | `252 Wb`, `20` of them to begin; `42`, `3.3` | Sips et al. (2014); Creely et al. (2020), what begins it **chosen**. |
 | `REACTOR_ITER_RAMPS_MA_S`, `REACTOR_SPARC_RAMPS_MA_S` | `80 s` up, `200 s` down; `1 MA/s` | Sips et al. (2014); **chosen**. |
-| `REACTOR_ITER_INSTALLED_MW`, `REACTOR_SPARC_INSTALLED_MW` | `73`, `25 MW` | Creely et al. (2020), Table 1. |
+| The heating installed (`Machine::installed_mw`, the sum of its drivers') | ITER `73`, SPARC `25 MW` | Creely et al. (2020), Table 1. |
 | `REACTOR_PULSE_STARTS`, `REACTOR_PULSE_ENDS`, `REACTOR_PULSE_HEATS`, `REACTOR_RAMP_HEATING` | `4/15`, `1/8` and `1/2` of the current; `0.2` of the heating | Sips et al. (2014), for ITER. |
 | `REACTOR_PULSE_WATCHED_S`, `REACTOR_LIT_DENSITY`, `REACTOR_LIT_MARGIN` | `15 s`; `0.9`; `1.3` | **Chosen**. |
 | `REACTOR_IMPURITIES` | `3%` of the electrons, of charge `8` | What SPARC's published fuel and helium leave. |
@@ -267,6 +267,19 @@ why it has its value, what uses it, and what changing it does.
   deck BARC's `5:1`. Everything else of them is generic, and says so. The deck at `Re 10 000`,
   `16` nodes deep and a depth of span, has BARC's wind-tunnel drag (`C_D 1.022` against `1.0`
   to `1.029`) but sheds faster (`St 0.171` against `0.105` to `0.132`): why is open.
+- **The water's fastest cell and its highest Froude number depend on the cell.** Each is one cell's, at a brink or a boulder: on
+  cells half as wide the creek's are about a fifth higher and still rising, though its depths, its volume and what flows out
+  are the same within some `2%`. The panel says they are one cell's.
+- **Thin parts are fatter for the gas than drawn**, as one thinner than `1.2` nodes could fall between nodes
+  (`gas_mesh::THINNEST_HALF_NODES`). The front the gas meets, over the front drawn, at each shape's own fit; the
+  others are within a tenth. The drag likely reads high for it, by how much was not found; the panel says so.
+
+  | Shape | Front larger by |
+  | --- | --- |
+  | Rocket (Saturn V) | `20%` |
+  | Airliner (NASA CRM wing) | `13%` |
+  | Open-wheel racing car | `18%` |
+  | Wind turbine (NREL 5 MW) | `21%` |
 - **Past Mach `0.3`, a caution, not a refusal.** The lattice's own Mach number is fixed by
   `lattice_speed`, so a fast wind runs as well as a slow one; it is the air's compression that
   is left out, and the menu and the panel say so.

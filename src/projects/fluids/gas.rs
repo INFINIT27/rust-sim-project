@@ -948,6 +948,9 @@ pub struct GasRun {
     /// The area its forces are measured against, in nodes²: its frontal area, a wing's planform (the
     /// airliner's too), the rocket's body's cross-section or the turbine's rotor's disc.
     pub reference_area_nodes: f64,
+    /// The front the gas meets over the front drawn: over `1` where thin parts are thickened for the
+    /// grid to see ([`THINNEST_HALF_NODES`]); `1` for a shape that is a formula.
+    pub front_grown: f64,
     /// The axis its lift is along ([`GasShapeKind::lift_axis`]).
     pub lift_axis: usize,
     /// `U L / ν`.
@@ -1066,6 +1069,7 @@ pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
     };
     let mut lids = side;
     let mut modelled = None;
+    let mut front_grown = 1.0;
     let mut jets = Vec::new();
     let (shape, area, centre) = match settings.shape {
         GasShapeKind::Cylinder => (
@@ -1152,6 +1156,10 @@ pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
                 MODEL_SPACING,
                 THINNEST_HALF_NODES,
             );
+            let front = placed.frontal_area();
+            if front > 0.0 {
+                front_grown = field.frontal_area() / front;
+            }
             let area = match kind {
                 GasShapeKind::Car => AHMED_WIDTH * AHMED_HEIGHT * n * n,
                 // Its first stages' cross-section.
@@ -1160,7 +1168,7 @@ pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
                 GasShapeKind::Airliner => CRM_REFERENCE_AREA_IN2 * (n / CRM_SPAN_IN).powi(2),
                 // Its rotor's disc.
                 GasShapeKind::Turbine => std::f64::consts::PI / 4.0 * n * n,
-                _ => placed.frontal_area(),
+                _ => front,
             };
             modelled = Some(placed);
             (Shape3d::Mesh(Arc::new(field)), area, centre)
@@ -1195,6 +1203,7 @@ pub fn try_build_gas(settings: &GasSettings) -> Result<GasRun, String> {
         size_nodes: n,
         reference_area_nodes: area,
         lift_axis: settings.shape.lift_axis(),
+        front_grown,
         reynolds,
         mach: settings.wind_m_s / air.sound_speed_m_s,
         centre,

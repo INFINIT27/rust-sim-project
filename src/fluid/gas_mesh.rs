@@ -90,6 +90,8 @@ pub const MESH_FIELD_NODES: usize = 8_000_000; // ALGORITHM CONSTANT: 32 MB of f
 /// **If you change it.** Smaller lets thin parts break up into holes; larger fattens them past their
 /// true thickness wherever they are thin, changing their drag.
 pub const THINNEST_HALF_NODES: f64 = 0.6; // ALGORITHM CONSTANT: a part the lattice can see
+/// How many lines along the wind a grid spacing the solid's frontal area is measured with.
+const FRONT_LINES: usize = 4; // ALGORITHM CONSTANT: an edge to a quarter of a spacing
 /// How many samples a model's frontal area is measured with, along its longer side.
 const FRONTAL_SAMPLES: f64 = 800.0; // ALGORITHM CONSTANT: area to well under 1 %
 
@@ -648,6 +650,44 @@ impl MeshField {
         let x01 = lerp(value(0, 0, 1), value(1, 0, 1), f[0]);
         let x11 = lerp(value(0, 1, 1), value(1, 1, 1), f[0]);
         lerp(lerp(x00, x10, f[1]), lerp(x01, x11, f[1]), f[2])
+    }
+
+    /// The area of the solid's shadow along `x`, in nodes²: the front the gas meets, with what its
+    /// thin parts grew. The model's own is [`Model::frontal_area`].
+    ///
+    /// Along `x` the distance is a straight line between nodes, so it is least at one: a line along
+    /// the wind meets the solid if it does at any.
+    pub fn frontal_area(&self) -> f64 {
+        let [nx, ny, nz] = self.dims;
+        let at = |i: usize, j: usize, k: usize| self.values[(k * ny + j) * nx + i];
+        let mut met = 0usize;
+        for k in 0..nz - 1 {
+            for j in 0..ny - 1 {
+                let corners = |i| {
+                    [
+                        at(i, j, k),
+                        at(i, j + 1, k),
+                        at(i, j, k + 1),
+                        at(i, j + 1, k + 1),
+                    ]
+                };
+                let near: Vec<[f32; 4]> = (0..nx)
+                    .map(corners)
+                    .filter(|c| c.iter().any(|&v| v <= 0.0))
+                    .collect();
+                for line in 0..FRONT_LINES * FRONT_LINES {
+                    let part = |n: usize| (n as f32 + 0.5) / FRONT_LINES as f32;
+                    let (s, t) = (part(line % FRONT_LINES), part(line / FRONT_LINES));
+                    let inside = |c: &[f32; 4]| {
+                        (1.0 - t) * ((1.0 - s) * c[0] + s * c[1])
+                            + t * ((1.0 - s) * c[2] + s * c[3])
+                            <= 0.0
+                    };
+                    met += usize::from(near.iter().any(inside));
+                }
+            }
+        }
+        met as f64 * (self.spacing / FRONT_LINES as f64).powi(2)
     }
 
     /// A box the solid lies inside, `(lowest, highest)`, in nodes.

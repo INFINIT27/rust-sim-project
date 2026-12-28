@@ -242,7 +242,7 @@ pub fn star_visible_fraction_all(
 /// of `1`. Rejecting only below this margin keeps the shortcut strictly inside the region the angle
 /// test also calls a miss, so every overlapping case still reaches the original arithmetic. The cost
 /// is a thin ring around each shadow that takes the slow path for nothing.
-const MISS_COSINE_MARGIN: f32 = 1.0e-6;
+const MISS_COSINE_MARGIN: f32 = 1.0e-6; // ALGORITHM CONSTANT: f32's rounding
 
 /// The star as seen from one point: everything that does not depend on the occluder. The shader's
 /// `StarView` is the same thing, built once per fragment rather than once per occluder.

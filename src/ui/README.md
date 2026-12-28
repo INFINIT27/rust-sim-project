@@ -171,11 +171,11 @@ lifetime and are not row indices.
 
 ## Where the tests are
 
-- `tst/ui/overlay_tests.rs` — 14 tests: `fps_from_dt`, a `DebugUiPlugin: Plugin`
+- `tst/ui/overlay_tests.rs` — `fps_from_dt`, a `DebugUiPlugin: Plugin`
   compile check, and the SI readout (unit conversion, per-prop rows, pairwise
   distances, loud truncation, and that the readout actually tracks the simulation
   rather than printing the starting state forever).
-- `tst/ui/crosshair_tests.rs` — 18 tests: 6 proptest properties over
+- `tst/ui/crosshair_tests.rs` — properties over
   `crosshair_segments` (stroke length, symmetry, axis alignment, nothing inside
   the gap, finiteness, rigid translation) plus hand-written layout, config, and
   colour cases.
