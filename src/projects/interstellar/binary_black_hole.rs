@@ -2,7 +2,7 @@
 //!
 //! A fictional supermassive pair: the heavier hole has Sgr A*'s mass ([`BINARY_HEAVY_MASS_KG`]),
 //! the lighter [`BINARY_MASS_RATIO`] of it, and neither spins. They start
-//! [`BINARY_START_SEPARATION_M`] total masses apart on a quasi-circular orbit in the horizontal
+//! [`BINARY_START_SEPARATION_M`] total masses apart on a quasi-circular orbit, or an eccentric one ([`BinarySettings`]), in the horizontal
 //! plane, counter-clockwise seen from above, and close as they radiate gravitational waves: the
 //! post-Newtonian orbit of [`crate::physics_utils::relativity::binary`], driven in the scene by
 //! [`crate::core::binary`]. At the end of the inspiral they become one spinning hole, and the scene
@@ -21,14 +21,14 @@ use crate::core::binary::{horizon_units, BinaryHoles};
 use crate::core::integrator::GravityModel;
 use crate::core::scene::{Aabb, Body, DVec3, Pose, Prop, Quat, Scene, Vec3};
 use crate::physics_utils::relativity::binary::{
-    mass_fractions, symmetric_mass_ratio, BinaryOrbit, PostNewtonian,
+    mass_fractions, symmetric_mass_ratio, BinaryOrbit, OrbitShape, PostNewtonian,
 };
 use crate::projects::interstellar::catalog::{BodyNames, Experiment, ExperimentId, ExperimentSpec};
 use crate::projects::interstellar::constants::{
-    BINARY_CAMERA_OFFSET_UNITS, BINARY_FRAMED_RADIUS_UNITS, BINARY_HEAVY_MASS_KG,
-    BINARY_MASS_RATIO, BINARY_START_SEPARATION_M, BINARY_TIME_SCALE, BINARY_TRAIL_LENGTH_UNITS,
-    BLACK_HOLE_BOUNDS_EXTENT_UNITS, BLACK_HOLE_SOFTENING_UNITS, DEFAULT_RANDOM_SEED,
-    SGR_A_STAR_COLOR,
+    BINARY_CAMERA_OFFSET_UNITS, BINARY_ECCENTRICITY_RANGE, BINARY_FRAMED_RADIUS_UNITS,
+    BINARY_HEAVY_MASS_KG, BINARY_MASS_RATIO, BINARY_START_SEPARATION_M, BINARY_TIME_SCALE,
+    BINARY_TRAIL_LENGTH_UNITS, BLACK_HOLE_BOUNDS_EXTENT_UNITS, BLACK_HOLE_SOFTENING_UNITS,
+    DEFAULT_RANDOM_SEED, SGR_A_STAR_COLOR,
 };
 
 /// The name the heavier hole is shown under; it keeps it as the remnant.
@@ -36,6 +36,28 @@ pub const HEAVY_HOLE_NAME: &str = "Hole A";
 
 /// The name the lighter hole is shown under.
 pub const LIGHT_HOLE_NAME: &str = "Hole B";
+
+/// How the pair starts, as set in `config/binary.toml` and the menu. As shipped, on a circle.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BinarySettings {
+    /// How far from round its orbit is: see [`BinaryOrbit::eccentric`]. Within [`BINARY_ECCENTRICITY_RANGE`].
+    pub eccentricity: f64,
+}
+
+impl BinarySettings {
+    /// Whether its orbit is one that is offered: `Err` names what is not.
+    pub fn check(&self) -> Result<(), String> {
+        let (low, high) = BINARY_ECCENTRICITY_RANGE;
+        if (low..=high).contains(&self.eccentricity) {
+            Ok(())
+        } else {
+            Err(format!(
+                "`eccentricity` must be from {low} to {high}, got {}",
+                self.eccentricity
+            ))
+        }
+    }
+}
 
 /// `experiment_10`: see the module docs.
 pub fn binary_black_hole() -> Experiment {
@@ -72,6 +94,10 @@ pub fn binary_black_hole() -> Experiment {
         light,
         total_mass_kg,
         centre_units: DVec3::ZERO,
+        start: OrbitShape {
+            semi_major: BINARY_START_SEPARATION_M,
+            eccentricity: 0.0,
+        },
         orbit: BinaryOrbit::circular(nu, BINARY_START_SEPARATION_M, PostNewtonian::ALL),
     };
     binary.place(&mut scene);

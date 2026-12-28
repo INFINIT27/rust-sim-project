@@ -1,0 +1,4 @@
+# The two black holes of experiment_10. Every key is optional; see config/README.md.
+
+# How far from round their orbit starts, 0 (a circle) to 0.4. Changing it starts the pair again.
+eccentricity = 0.0

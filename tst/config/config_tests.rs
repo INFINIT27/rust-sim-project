@@ -4,8 +4,8 @@
 use super::*;
 use crate::compute::particles::{GravitySolver, NeighbourSearch};
 use crate::config::files::{
-    CameraFile, CollisionFile, CreekFile, PerformanceFile, SpacecraftFile, StreamFile, TrailsFile,
-    UiFile, WormholeFile,
+    BinaryFile, CameraFile, CollisionFile, CreekFile, PerformanceFile, SpacecraftFile, StreamFile,
+    TrailsFile, UiFile, WormholeFile,
 };
 use crate::performance::{AntiAliasing, SkyDetail, SkyMode};
 use crate::projects::fluids::creek::Step;
@@ -42,6 +42,7 @@ fn the_shipped_files_are_the_built_in_configuration() {
     assert_eq!(config.arrival, ArrivalPopupConfig::default());
     assert_eq!(config.trails, TrailConfig::default());
     assert_eq!(config.wormhole, WormholeSettings::default());
+    assert_eq!(config.binary, BinarySettings::default());
     assert_eq!(config.stream, StreamSettings::default());
     assert_eq!(config.creek, CreekSettings::default());
     assert_eq!(config.gas, GasSettings::default());
@@ -542,6 +543,13 @@ fn every_page_saves_a_file_that_loads_back_as_what_was_saved() {
         let error = parse(bad, WormholeFile::into_runtime).unwrap_err();
         assert!(error.contains(&bad[..8]), "{error}");
     }
+    let binary = BinarySettings { eccentricity: 0.25 };
+    let reloaded = save_and_reload(BINARY_FILE, &BinaryFile::from_runtime(&binary));
+    assert_eq!(reloaded.binary, binary);
+    for bad in ["eccentricity = 0.9", "eccentricity = nan"] {
+        let error = parse(bad, BinaryFile::into_runtime).unwrap_err();
+        assert!(error.contains("`eccentricity`"), "{error}");
+    }
     let error = parse("form = \"morris\"", WormholeFile::into_runtime).unwrap_err();
     assert!(error.contains("`form`"), "{error}");
 
@@ -868,7 +876,9 @@ fn a_gas_file_naming_a_shape_but_no_box_gets_the_box_that_fits_it() {
 
 #[test]
 fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
-    use crate::projects::fluids::reactor::{EdgeChoice, ReactorMachine, SectionQuantity};
+    use crate::projects::fluids::reactor::{
+        BurstChoice, EdgeChoice, ReactorMachine, Scenario, SectionQuantity,
+    };
     let read = |text: &str| {
         toml::from_str::<ReactorFile>(text)
             .map_err(|e| e.to_string())
@@ -900,11 +910,21 @@ fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
         (5.0, run.pellets_per_s)
     );
     assert_eq!(own.section, SectionQuantity::Fusion);
+    // A scenario sets how it is run too, but for what is given.
+    let long = read("scenario = \"long\"\nmachine = \"iter\"\ncurrent_ma = 11.0").unwrap();
+    let run = ReactorMachine::Iter.run_in(Scenario::Long);
+    assert_eq!((long.scenario, long.current_ma), (Scenario::Long, 11.0));
+    assert_eq!(
+        (long.confinement, long.heating_mw, long.drives_current),
+        (run.confinement, run.heating_mw, true)
+    );
     // What cannot be run is named.
     for (text, key) in [
         ("machine = \"jet\"", "machine"),
+        ("scenario = \"for ever\"", "scenario"),
         ("section = \"colour\"", "section"),
         ("edge = \"middle\"", "edge"),
+        ("bursts = \"huge\"", "bursts"),
         ("density_e20 = 0.0", "density_e20"),
         ("start_kev = 90.0", "start_kev"),
         ("pumping = -1.0", "pumping"),
@@ -921,9 +941,15 @@ fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
     saved.show_cutaway = false;
     saved.cut_open = false;
     saved.disruptions = false;
+    saved.protection = false;
     saved.edge = EdgeChoice::Low;
+    saved.bursts = BurstChoice::Natural;
+    saved.sawteeth = false;
     saved.pulse = false;
     saved.pumping = 0.5;
+    saved.scenario = Scenario::Longest;
+    saved.drives_current = true;
+    saved.cooling = 1.5;
     let reloaded = save_and_reload(REACTOR_FILE, &ReactorFile::from_runtime(&saved));
     assert_eq!(reloaded.reactor, saved);
 }

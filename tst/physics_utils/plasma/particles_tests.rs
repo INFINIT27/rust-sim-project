@@ -22,6 +22,7 @@ fn iter(wanted_m3: f64) -> Lifecycle {
             ion_fraction: f64::NAN,
             exchange_charge: f64::NAN,
             effective_charge: f64::NAN,
+            pushed_a_m2: 0.0,
             temperature_peaking: 2.5,
             density_peaking: 1.33,
             fuel_peaking: 1.23,
@@ -29,6 +30,7 @@ fn iter(wanted_m3: f64) -> Lifecycle {
             confinement_factor: 1.0,
             // Nor is this.
             mode: Mode::Low,
+            core: Default::default(),
         },
         impurities: Impurities {
             electron_share: 0.03,
@@ -55,6 +57,8 @@ fn iter(wanted_m3: f64) -> Lifecycle {
             own_nm_w: 0.0,
         },
         edge: Edge::Kept(Mode::High),
+        sawteeth: None,
+        bursts: None,
     }
 }
 
@@ -428,4 +432,55 @@ fn the_heat_stays_where_fusion_is_known_and_says_when_it_would_not() {
     let cool = life.plasma_at(life.fuel_for(7.0e19), 5.0);
     let (_, _, beyond) = life.advance(&cool, 0.0, 0.1, 0.01);
     assert!(!beyond);
+}
+
+#[test]
+fn a_plasma_with_bursts_loses_no_nucleus_and_as_much_heat_as_one_without() {
+    let smooth = iter(7.0e19);
+    let mut bursting = iter(7.0e19);
+    bursting.bursts = Some(Bursts {
+        most_j: f64::INFINITY,
+    });
+    let start = smooth.plasma_at(smooth.fuel_for(7.0e19), 9.0);
+    let (even, _) = run(&smooth, start, 5.0e7, 0.02, 500);
+    let (mut plasma, mut tally, mut bursts, mut burst_j) = (start, Tally::default(), 0, 0.0);
+    for _ in 0..500 {
+        let (next, more) = run(&bursting, plasma, 5.0e7, 0.02, 1);
+        plasma = next;
+        tally = tally.plus(&more);
+        if let Some((next, burst)) = bursting.burst(&plasma) {
+            let taken = plasma.thermal_j() - next.thermal_j();
+            assert!(near(taken, burst.heat_j, 1.0e-6));
+            assert!(
+                burst.count == 1
+                    && next.due_j < 0.1 * burst.heat_j
+                    && next.contents.fuel() < plasma.contents.fuel()
+            );
+            (plasma, bursts, burst_j) = (next, bursts + 1, burst_j + burst.heat_j);
+        }
+    }
+    assert!((3..30).contains(&bursts), "{bursts}");
+    let lost = plasma.contents.plus(&plasma.gas).plus(&tally.pumped);
+    let put_in = start.contents.tritium + tally.shot.tritium - tally.spilt.tritium;
+    assert!(near(lost.tritium + tally.fused, put_in, 1.0e-9));
+    // Bursts carry three tenths of the leak, and what is held on the whole stays.
+    let leaked_j = 10.0 * smooth.look(&even).2.leaked_w;
+    assert!(
+        (0.2..0.4).contains(&(burst_j / leaked_j)),
+        "{}",
+        burst_j / leaked_j
+    );
+    assert!(near(
+        plasma.thermal_j() - 0.5 * plasma.due_j,
+        even.thermal_j(),
+        0.15
+    ));
+    // None in L-mode.
+    let low = Plasma {
+        mode: Mode::Low,
+        due_j: 1.0e9,
+        ..plasma
+    };
+    assert!(bursting.burst(&low).is_none());
+    assert_eq!(bursting.crashed(&low, 3.0).core, Core::default());
 }

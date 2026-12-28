@@ -1740,6 +1740,18 @@ pub const BINARY_MASS_RATIO: f64 = 0.8;
 /// **If you change it.** The time to the merger grows as its fourth power.
 pub const BINARY_START_SEPARATION_M: f64 = 14.0;
 
+/// The least and the most eccentric orbit `experiment_10`'s holes may start on.
+///
+/// **Why this value.** At `0.4` they come within `8.4` total masses of each other, and still go round four times before they merge; much
+/// nearer the post-Newtonian terms are no longer small. `0.24` to `0.29` is what was found of a real pair, GW200129, as its waves
+/// passed `10 Hz`: L. Pompili et al. (2026), arXiv:2612.24350, abstract (read 2026-12-27), by another measure of eccentricity than this.
+///
+/// **Used by.** [`BinarySettings`](crate::projects::interstellar::binary_black_hole::BinarySettings), and its slider in the menu.
+///
+/// **If you change it.** Past what [`BinaryOrbit::eccentric`](crate::physics_utils::relativity::binary::BinaryOrbit::eccentric) can
+/// make, the pair is left on the orbit it was on.
+pub const BINARY_ECCENTRICITY_RANGE: (f64, f64) = (0.0, 0.4);
+
 /// Simulated seconds per real second for `experiment_10`.
 ///
 /// **Why this value.** One total mass of time is `38 s`; the first orbit takes `2.8` hours and the

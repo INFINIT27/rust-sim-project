@@ -3,6 +3,7 @@
 //! The particle constants are CODATA 2018's, as [`crate::physics_utils::physics_constants`]'s are, read
 //! 2026-12-26 at <https://physics.nist.gov/cuu/Constants/ArchiveASCII/allascii_2018.txt>.
 
+use super::conversion::{Cycle, Route};
 use super::machine::Tokamak;
 use super::orbit::Species;
 
@@ -384,14 +385,15 @@ pub const EQUILIBRIUM_BISECTIONS: usize = 50;
 /// **If you change it.** Coarser saves a try or two.
 pub const PRESSURE_TOLERANCE: f64 = 1.0e-9;
 
-/// Shells the plasma is cut into for its power.
+/// Places at which each smooth stretch of the plasma is looked at for its power: Gauss and Legendre's.
 ///
-/// **Why this value.** Fusion and radiation within `0.1%` of ten times as many (a test holds it).
+/// **Why this value.** Every average is then within `0.02%` of twenty thousand even shells (a test holds it to `0.1%`), at a twenty-fifth of the work of the two hundred there
+/// were. Twelve come within `0.001%`.
 ///
-/// **Used by.** [`super::power::Discharge`]'s averages.
+/// **Used by.** [`super::power::Discharge`]'s averages. There are two stretches while a crash has flattened the core, one otherwise.
 ///
 /// **If you change it.** The time a power balance takes goes with it.
-pub const PROFILE_STEPS: usize = 200;
+pub const PROFILE_NODES: usize = 8;
 
 /// Nodes of a field table along `R`.
 ///
@@ -482,3 +484,188 @@ pub const MOST_LOOP_V: f64 = 5.0;
 ///
 /// **If you change it.** At `1` a plasma at the threshold goes in and out.
 pub const H_MODE_KEPT: f64 = 0.5;
+
+/// How much of the way from flat to twice as peaked as usual the core's temperature goes between two crashes.
+///
+/// **Why this value.** So that SPARC's fusion power varies by `9%` over a sawtooth, at the `7.3 keV` published for it: P. Rodriguez-Fernandez et al. (2020), J. Plasma
+/// Phys. 86, 865860503, §3, Fig. 7, have about `10%` (a test holds it to that). It varies less in a hotter plasma, and at `11 keV` hardly. Half of it either side of the usual profile, which so stays
+/// the average. ITER's is taken to be as deep.
+///
+/// **Used by.** [`super::instabilities::Sawteeth::core`].
+///
+/// **If you change it.** At `2` a crash leaves the core quite flat.
+pub const CRASH_DEPTH: f64 = 1.0;
+
+/// The most of the volume a crash is taken to mix.
+///
+/// **Why this value.** Chosen: the edge is not the core's to mix. Neither machine as it is run comes to it.
+///
+/// **Used by.** [`super::instabilities::Sawteeth::core`].
+///
+/// **If you change it.** Only a plasma with too much current for its field crashes otherwise.
+pub const MOST_MIXED: f64 = 0.8;
+
+/// The share of the heat leaking across an H-mode plasma's edge that goes in bursts.
+///
+/// **Why this value.** Chosen, in the middle of the `20` to `40%` A. W. Leonard et al. (1997), "The impact of ELMs on the ITER divertor",
+/// GA-A22860, abstract, found in five tokamaks (<https://digital.library.unt.edu/ark:/67531/metadc690022/>). A. Kirk (2015),
+/// arXiv:1503.08981, §4, has `0.3` to `0.4` of the heating. Both read 2026-12-27.
+///
+/// **Used by.** [`super::instabilities`], [`super::particles::Lifecycle`].
+///
+/// **If you change it.** More, and they come as much oftener. How well the plasma holds its heat on the whole stays.
+pub const BURST_POWER: f64 = 0.3;
+
+/// How hot the plasma is taken to be at the top of its edge's step in H-mode, in keV.
+///
+/// **Why this value.** Chosen, between the `3.9` of SPARC's and the `5` of ITER's that Perillo et al. (2026), arXiv:2608.21179, §3.2,
+/// put into their fit.
+///
+/// **Used by.** [`super::instabilities::natural_share`].
+///
+/// **If you change it.** Nothing to speak of: it goes in as its `0.03`rd power.
+pub const EDGE_STEP_KEV: f64 = 4.5;
+
+/// The heat a blanket adds for each neutron it catches, in keV.
+///
+/// **Why this value.** `⁶Li + n → ⁴He + T` gives `4.78 MeV`: V. Goel, S. Aslam and S. Dua (2023), "Optimization of Tritium Breeding
+/// Ratio in a DT and DD Submersion Tokamak Fusion Reactor", arXiv:2310.00220, eq. (5), read 2026-12-27.
+///
+/// **Used by.** [`super::plant::Plant::yields`].
+///
+/// **If you change it.** A plant's heat goes with it: this is a quarter as much again as fusion's own.
+pub const BREEDING_KEV: f64 = 4_780.0;
+
+/// How long until half of some tritium has decayed, in seconds.
+///
+/// **Why this value.** `12.3` years: M. E. Sawan and M. A. Abdou (2005), "Physics and Technology Conditions for Attaining Tritium
+/// Self-Sufficiency for the D-T Fuel Cycle", UWFDM-1273, §3.1 (<https://fti.neep.wisc.edu/fti.neep.wisc.edu/pdf/fdm1273.pdf>), read
+/// 2026-12-27.
+///
+/// **Used by.** [`super::plant::Yield::most_stock_kg`].
+///
+/// **If you change it.** The largest stock a plant could build up goes as it.
+pub const TRITIUM_HALF_LIFE_S: f64 = 12.3 * 365.25 * 86_400.0;
+
+/// The share of what untrapped electrons would let lower hybrid waves drive that is left, with some of them trapped.
+///
+/// **Why this value.** B. N. Sorbom et al. (2015), arXiv:1409.3540, §3.4 (read 2026-12-27): `0.4` in ARC by a calculation that follows the waves, where the
+/// plain estimate gives some `0.5`, "because of trapped particle effects" at `0.6` of the way out.
+///
+/// **Used by.** [`Discharge::waves_drive_a_w_m2`](super::power::Discharge::waves_drive_a_w_m2).
+///
+/// **If you change it.** The current waves drive goes with it. Waves that stop further out meet more trapped electrons, and drive less.
+pub const WAVES_UNTRAPPED: f64 = 0.4 / 0.5;
+
+/// Atoms knocked out of place in a steel first wall (dpa) for each megawatt-year of neutrons through a square metre of it.
+///
+/// **Why this value.** D. Stork et al. (2014), "Developing Structural, High-heat flux and Plasma Facing Materials for a near-term DEMO Fusion Power Plant:
+/// the EU Assessment", arXiv:1408.3546, §2 (read 2026-12-27): `2 MW yr/m²` is "equivalent to" some `20 dpa`.
+///
+/// **Used by.** [`super::endurance`].
+///
+/// **If you change it.** The wall's years go as one over it.
+pub const STEEL_DPA_MW_YEAR: f64 = 10.0;
+
+/// How much more neutrons there are where they are most than on average.
+///
+/// **Why this value.** Stork et al., as [`STEEL_DPA_MW_YEAR`], §4.1: `±20%` round the plasma's cross-section.
+///
+/// **Used by.** [`super::endurance`].
+///
+/// **If you change it.** As [`STEEL_DPA_MW_YEAR`].
+pub const NEUTRONS_PEAK: f64 = 1.2;
+
+/// How much damage (dpa) a first wall of today's steel is to stand, and one of the steel hoped for.
+///
+/// **Why this value.** Stork et al., as [`STEEL_DPA_MW_YEAR`], §2: DEMO's first blanket and its second.
+///
+/// **Used by.** [`super::endurance`].
+///
+/// **If you change it.** The wall's years go as it.
+pub const STEEL_BEARS_DPA: [f64; 2] = [20.0, 50.0];
+
+/// The tungsten a second's strike wears off a divertor's plates in a year of burning, in metres, kept cool and clean, and not.
+///
+/// **Why this value.** `1 mm`: the limit Stork et al., as [`STEEL_DPA_MW_YEAR`], figure 7, design to, which takes a plasma of `5 eV` or less before the plates.
+/// `10 mm`: T. N. Todd (2013), "Pulsed DEMO design assessment studies", arXiv:1308.6727, §III, if it is hot and carries much else than fuel. Both read 2026-12-27.
+///
+/// **Used by.** [`super::endurance`].
+///
+/// **If you change it.** The plates' years go as one over it. How hot the plasma is before the plates is not reckoned here, so which of the two holds is not known.
+pub const PLATES_LOSE_M_YEAR: [f64; 2] = [1.0e-3, 10.0e-3];
+
+/// How thick the tungsten on the plates can be, in metres.
+///
+/// **Why this value.** The least of Stork et al.'s `3.5` to `4.8 mm`, §6.2.2, as [`STEEL_DPA_MW_YEAR`]: thicker, its face gets too hot.
+///
+/// **Used by.** [`super::endurance`].
+///
+/// **If you change it.** The plates' years go as it.
+pub const PLATES_THICK_M: f64 = 3.5e-3;
+
+/// The tritium a plant needs before it can begin, in kilograms for each watt of fusion.
+///
+/// **Why this value.** `1 kg` for `100 MW`: M. Abdou et al. (2021), Nucl. Fusion 61, 013001, abstract (<https://www.osti.gov/biblio/1787501>, read 2026-12-27; the
+/// paper itself could not be). It goes as the power, and is some `3` times less if the fuel is cleaned within hours and a fiftieth of it burns: `11 kg` for `3 GW`.
+///
+/// **Used by.** [`super::endurance`].
+///
+/// **If you change it.** As much more tritium must be found, and it takes as much longer to make it again.
+pub const TRITIUM_TO_BEGIN_KG_W: f64 = 1.0e-8;
+
+/// The density at the plasma's very edge, over its average along a line.
+///
+/// **Why this value.** M. Muraca et al. (2026), "Core-edge integrated modeling of ARC", arXiv:2606.09359, §4 (read 2026-12-27), take `0.4` of that just inside. That it is `0.4` of the
+/// average along a line too is **chosen**.
+///
+/// **Used by.** [`Discharge::neon_asked`](super::power::Discharge::neon_asked).
+///
+/// **If you change it.** Nothing in how two machines compare.
+pub const EDGE_DENSITY: f64 = 0.4;
+
+/// Heat taken out by water, as in the EU's DEMO.
+///
+/// **Why this value.** L. Barucca et al. (2022), "Maturation of Critical Technologies for the DEMO Balance of Plant Systems" (<https://iris.uniroma1.it/>, read 2026-12-27): water at `295` to
+/// `328 °C` makes steam of `299 °C` (Table 3); its pumps take `33.2 MW` for `2260.4 MW` of heat (Tables 1 and 2). The room is EU-DEMO's: T. Auclair et al. (2026), arXiv:2606.07201, Table 2.
+///
+/// **Used by.** [`super::conversion`], `fluids::reactor_design`.
+///
+/// **If you change it.** Hotter water needs more pressure: it is `15.5 MPa` as it is.
+pub const ROUTE_WATER: Route = Route {
+    cycle: Cycle::WaterSteam,
+    turbine_c: 299.0,
+    pumps: 33.2 / 2260.4,
+    blanket_m: 1.82,
+};
+
+/// Heat taken out by helium, as in the EU's other DEMO.
+///
+/// **Why this value.** Helium leaves the blanket at `500 °C`, and steam gets within `20` of that: Kovari et al. (2016), arXiv:1601.06147, §7.1 and Table 4. Its pumps take `110.7 MW` for `2366.2 MW`
+/// of heat: Barucca et al., as [`ROUTE_WATER`], Tables 1 and 6. The room as there.
+///
+/// **Used by.** As [`ROUTE_WATER`].
+///
+/// **If you change it.** Hotter helium needs a better steel than today's.
+pub const ROUTE_HELIUM: Route = Route {
+    cycle: Cycle::HeliumSteam,
+    turbine_c: 480.0,
+    pumps: 110.7 / 2366.2,
+    blanket_m: 1.82,
+};
+
+/// Heat taken out by molten salt, which is the blanket too, as in ARC.
+///
+/// **Why this value.** ARC's salt leaves at `900 K`: B. N. Sorbom et al. (2015), arXiv:1409.3540, abstract, and carbon dioxide gets within `20 K` of that (Kovari et al., as [`ROUTE_HELIUM`]). That gives
+/// `0.44`; ARC, with a simple helium turbine, reckons `0.40`. What its pumps take was not found: water's is **taken**. ARC's room, `0.89 m`, is in Auclair et al., as [`ROUTE_WATER`]; behind so little
+/// its coils last `9` years of full power, at ten times our neutrons.
+///
+/// **Used by.** As [`ROUTE_WATER`].
+///
+/// **If you change it.** ARC's bolder versions have salt at `1100` and `1200 K`.
+pub const ROUTE_SALT: Route = Route {
+    cycle: Cycle::CarbonDioxide,
+    turbine_c: 607.0,
+    pumps: 33.2 / 2260.4,
+    blanket_m: 0.89,
+};

@@ -8,8 +8,24 @@
 //! dΦ/dt = V + L dI/dt        V = f R_p I        P_ohmic = V I
 //! ```
 //!
-//! `f` is the share of the current that has to be driven: the plasma's own pressure drives the rest (the bootstrap
-//! current). What radio waves and beams can drive is left out.
+//! `f` is the share of the current that has to be driven by the coil. The plasma's own pressure drives some (the bootstrap
+//! current), and beams and waves shot in along the ring can drive some more, which makes the flux last longer:
+//!
+//! ```text
+//! I = γ P/(n R)
+//! ```
+//!
+//! for a power `P` of efficiency `γ`, in `A/(W m²)`: B. N. Sorbom et al. (2015), "ARC: A compact, high-field, fusion nuclear science
+//! facility and demonstration power plant with demountable magnets", arXiv:1409.3540, eq. (12). `n` is taken as the average
+//! along a line. For beams `γ` is given, and that it rises with the temperature is left out, as is charging the coil up again with more current than is wanted. For lower
+//! hybrid waves it is reckoned, by the same paper's eqs. (11) and (21):
+//!
+//! ```text
+//! γ = 31/ln Λ · 4/(5 + Z_eff) / n∥²        n∥ ≥ ω_pe/ω_ce + √(1 + ω_pe²/ω_ce² − ω_pi²/ω²)
+//! ```
+//!
+//! in `10²⁰ A/(W m²)`, with `ln Λ = 17`. `n∥`, how much slower than light the waves go along the field, is the least they get in with; they push electrons that
+//! go as fast, and the slower those are the more they collide. So a strong field and a thin, clean plasma are what makes a current cheap.
 //!
 //! **Sources**, read 2026-12-27. The UKAEA's PROCESS, its documentation and, where named, its code
 //! (<https://github.com/ukaea/PROCESS>), which give for `R_p`, the bootstrap share and the edge's safety factor
@@ -32,6 +48,7 @@ use std::f64::consts::PI;
 
 use super::constants::{
     EDGE_TRIANGULARITY, EJIMA, INTERNAL_INDUCTANCE, MOST_LOOP_V, VACUUM_PERMEABILITY,
+    WAVES_UNTRAPPED,
 };
 use super::machine::Tokamak;
 use super::power::{Discharge, Heat};
@@ -43,6 +60,8 @@ pub struct Driving {
     pub loop_v: f64,
     /// The share of the current the plasma's own pressure drives.
     pub bootstrap: f64,
+    /// The share beams and waves from outside do.
+    pub driven: f64,
     /// The heat the driven current makes.
     pub ohmic_w: f64,
 }
@@ -94,11 +113,36 @@ impl Discharge {
     pub fn resistance_ohm(&self, electrons_kev: f64) -> f64 {
         let m = &self.machine;
         let trapped = (4.3 - 0.6 / m.inverse_aspect_ratio()).max(1.0);
-        let weighted = 0.1
-            * electrons_kev.max(1.0e-6)
-            * Self::overlap(self.density_peaking, self.temperature_peaking);
+        let weighted = 0.1 * electrons_kev.max(1.0e-6) * self.overlap_now(self.density_peaking);
         2.15e-9 * self.effective_charge * trapped * m.major_radius_m
             / (self.area_elongation() * m.minor_radius_m.powi(2) * weighted.powf(1.5))
+    }
+
+    /// `n∥`: how many times slower than light, along the field, lower hybrid waves of `wave_hz` must go to get to the middle.
+    pub fn waves_index(&self, wave_hz: f64) -> f64 {
+        let density_e20 = self.electron_density_at_m3(0.0) * 1.0e-20;
+        // Gigahertz, as eq. (10) has them.
+        let plasma = 89.9 * density_e20.sqrt();
+        let over = plasma / (28.0 * self.machine.field_t);
+        // The ions are deuterium and tritium by halves, two and a half protons each.
+        let ions = plasma / (2.5_f64 * 1836.15).sqrt() / (wave_hz * 1.0e-9);
+        over + (1.0 + over * over - ions * ions).max(0.0).sqrt()
+    }
+
+    /// `γ`: how well lower hybrid waves of `wave_hz` drive a current, in `A/(W m²)`.
+    pub fn waves_drive_a_w_m2(&self, wave_hz: f64) -> f64 {
+        let slower = self.waves_index(wave_hz);
+        waves_give(self.effective_charge, slower)
+    }
+
+    /// The electrons' temperature, in `keV`, at which such waves have given up their energy: `35/n∥²` (eq. (25)).
+    pub fn waves_stop_kev(&self, wave_hz: f64) -> f64 {
+        35.0 / self.waves_index(wave_hz).powi(2)
+    }
+
+    /// The current beams and waves drive, in amperes, if there is need of it.
+    pub fn driven_a(&self) -> f64 {
+        self.pushed_a_m2 / (self.line_density_m3().max(1.0) * self.machine.major_radius_m)
     }
 
     /// What keeps the current going, as hot as `heat`. No more than [`MOST_LOOP_V`].
@@ -106,14 +150,22 @@ impl Discharge {
         let heat = heat.into();
         let current_a = self.machine.current_a;
         let bootstrap = self.bootstrap(heat);
-        let loop_v = ((1.0 - bootstrap) * current_a * self.resistance_ohm(heat.electrons_kev))
-            .min(MOST_LOOP_V);
+        let driven = (self.driven_a() / current_a).min(1.0 - bootstrap);
+        let loop_v =
+            ((1.0 - bootstrap - driven) * current_a * self.resistance_ohm(heat.electrons_kev))
+                .min(MOST_LOOP_V);
         Driving {
             loop_v,
             bootstrap,
+            driven,
             ohmic_w: loop_v * current_a,
         }
     }
+}
+
+/// Eq. (11), in `A/(W m²)`: what waves `slower` than light give in a plasma of effective charge `charge`.
+fn waves_give(charge: f64, slower: f64) -> f64 {
+    1.0e20 * WAVES_UNTRAPPED * 31.0 / 17.0 * 4.0 / (5.0 + charge) / (slower * slower)
 }
 
 #[cfg(test)]

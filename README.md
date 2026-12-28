@@ -123,6 +123,7 @@ concerns live instead (**Not here**).
 | [`config/`](config/README.md) | The settings files themselves. Edit and relaunch, or save from the menu |
 | [`assets/`](assets/README.md) | The WGSL shaders the renderer loads, the gas shapes' and the reactor's Blender models, and the real sky's files `fetch-sky` makes |
 | [`tools/`](tools/README.md) | The Blender script that makes those models |
+| [`proofs/`](proofs/README.md) | Lean proofs of what the reactor's design rests on |
 | [`tst/`](tst/README.md) | How tests are laid out and wired in. `tst/<layer>/` holds the tests for `src/<layer>/` and has its own `README.md` |
 
 To print every directory's summary at once (the whole index, without opening any file in full):

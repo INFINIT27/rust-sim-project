@@ -57,9 +57,12 @@ use bevy::math::DVec2;
 use crate::core::binary::BinaryHoles;
 use crate::core::scene::Scene;
 use crate::physics_utils::physics_constants::GRAVITATIONAL_CONSTANT;
-use crate::physics_utils::relativity::binary::{circumbinary_stability_radius, mass_fractions};
+use crate::physics_utils::relativity::binary::{
+    circumbinary_stability_radius, mass_fractions, OrbitShape,
+};
 use crate::physics_utils::relativity::constants::SPEED_OF_LIGHT_M_S;
 use crate::physics_utils::relativity::kerr::{KerrBlackHole, STEFAN_BOLTZMANN};
+use crate::projects::interstellar::binary_black_hole::BinarySettings;
 use crate::projects::interstellar::random::Rng;
 use crate::render::constants::{
     BINARY_DISC_CLUMP_WIDTH_M, BINARY_DISC_INFLOW_ORBITS_PER_EFOLD, BINARY_DISC_MAX_SUBSTEPS,
@@ -79,8 +82,8 @@ pub struct PlaneHoles {
     pub centres: [DVec2; 2],
     /// Each hole's mass, as a fraction of the total.
     pub masses: [f64; 2],
-    /// How far apart they are.
-    pub separation: f64,
+    /// The size and shape of their orbit.
+    pub shape: OrbitShape,
 }
 
 impl PlaneHoles {
@@ -93,14 +96,14 @@ impl PlaneHoles {
         PlaneHoles {
             centres: [plane(heavy_at), plane(light_at)],
             masses: [heavy, light],
-            separation: binary.orbit.separation.length(),
+            shape: binary.orbit.shape(),
         }
     }
 
-    /// The disc's inner edge: [`circumbinary_stability_radius`] times the separation.
+    /// The disc's inner edge: [`circumbinary_stability_radius`] times half the orbit's length.
     pub fn inner_edge(&self) -> f64 {
         let mu = self.masses[1] / (self.masses[0] + self.masses[1]);
-        circumbinary_stability_radius(mu, 0.0) * self.separation
+        circumbinary_stability_radius(mu, self.shape.eccentricity) * self.shape.semi_major
     }
 
     /// The hole `x` is nearest to in units of each hole's own mass: its distance, and its mass.
@@ -498,6 +501,39 @@ pub fn splat_binary_gas(clumps: &[BinaryClump], holes: &PlaneHoles, outer: f64) 
     bytes
 }
 
+impl Resource for BinarySettings {}
+
+/// Bevy system that starts the pair again, and its disc, when the settings ask for another orbit than it began on. After the merger there is no pair:
+/// they wait for the experiment's next start.
+pub fn restart_binary_system(
+    settings: Res<BinarySettings>,
+    scene: Option<ResMut<Scene>>,
+    mut disc: ResMut<BinaryDisc>,
+) {
+    let Some(mut scene) = scene else {
+        return;
+    };
+    let eccentricity = settings.eccentricity;
+    let differs = scene
+        .binary
+        .as_ref()
+        .is_some_and(|binary| binary.start.eccentricity != eccentricity);
+    if !differs {
+        return;
+    }
+    if let Some(mut binary) = scene.binary.take() {
+        let start = OrbitShape {
+            eccentricity,
+            ..binary.start
+        };
+        if binary.restart(start) {
+            binary.place(&mut scene);
+            disc.clear();
+        }
+        scene.binary = Some(binary);
+    }
+}
+
 /// Bevy system that advances the circumbinary disc by this frame's simulated step round the scene's
 /// binary black hole, and clears it when there is none (after the merger).
 pub fn advance_binary_disc_system(
@@ -530,9 +566,13 @@ pub struct BinaryDiscPlugin;
 impl Plugin for BinaryDiscPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BinaryDisc>();
+        app.init_resource::<BinarySettings>();
         app.add_systems(
             Update,
-            advance_binary_disc_system.after(super::plugin::step_scene_system),
+            (
+                restart_binary_system.before(super::plugin::step_scene_system),
+                advance_binary_disc_system.after(super::plugin::step_scene_system),
+            ),
         );
     }
 }

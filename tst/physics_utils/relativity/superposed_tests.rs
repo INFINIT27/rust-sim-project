@@ -135,3 +135,59 @@ fn light_passing_between_the_holes_stays_light() {
     let (_, worst) = bend(&holes, 0.5, 400.0);
     assert!(worst < 1e-8, "{worst}");
 }
+
+/// Einstein's bend of light with impact parameter `b` round one hole of mass `1`, however strong: `2∫du/√(1/b² − u² + 2u³) − π` from
+/// `0` to the nearest it comes, by the substitution that takes the root out of the end.
+fn bend_by_quadrature(b: f64) -> f64 {
+    // The nearest it comes: the largest root of r³ − b² r + 2b² = 0.
+    let nearest = 2.0 * b / 3.0_f64.sqrt() * ((-(27.0_f64.sqrt()) / b).acos() / 3.0).cos();
+    let u0 = 1.0 / nearest;
+    // u = u0 (1 − s²): the integrand is then smooth.
+    let steps = 20_000;
+    let h = 1.0 / f64::from(steps);
+    let sum: f64 = (0..steps)
+        .map(|k| {
+            let s = (f64::from(k) + 0.5) * h;
+            let u = u0 * (1.0 - s * s);
+            // 1/b² − u² + 2u³ with its root at u0 divided out.
+            let rest = u0 + u - 2.0 * (u0 * u0 + u0 * u + u * u);
+            2.0 * u0.sqrt() / rest.sqrt() * h
+        })
+        .sum();
+    2.0 * sum - std::f64::consts::PI
+}
+
+#[test]
+fn light_that_all_but_falls_in_swings_round_as_far_as_it_should() {
+    let holes = [
+        Hole {
+            mass: 1.0,
+            centre: DVec3::ZERO,
+        },
+        Hole {
+            mass: 1.0e-12,
+            centre: DVec3::new(0.0, -1.0e12, 0.0),
+        },
+    ];
+    let reach = 1.0e5;
+    for b in [6.0, 5.5, 5.357, 5.2027] {
+        let mut x = DVec3::new(-reach, b, 0.0);
+        let mut p = null_momentum(&holes, x, DVec3::X).unwrap();
+        let (from, _) = ray_rates(&holes, x, p);
+        // How far its direction has turned, whole turns and all.
+        let mut turned = 0.0;
+        let mut heading = from;
+        while x.length() <= reach * 1.001 {
+            (x, p) = ray_step(&holes, x, p, 0.01 * x.length());
+            let (now, _) = ray_rates(&holes, x, p);
+            turned += heading.angle_between(now);
+            heading = now;
+        }
+        let expected = bend_by_quadrature(b);
+        println!("b {b}: {turned} for {expected}");
+        assert!(
+            (turned / expected - 1.0).abs() < 2e-3,
+            "{b}: {turned} {expected}"
+        );
+    }
+}

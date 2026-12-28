@@ -9,6 +9,11 @@
 //! "Status of research toward the ITER disruption mitigation system", Phys. Plasmas 22, 021802,
 //! doi:10.1063/1.4901251, §II: `1` to `2 ms` for ITER's heat.
 //!
+//! One can be made gentler ([`Disruption::mitigated`]): much deuterium and a little neon, shot in as it begins, have the plasma shine
+//! its heat away over the whole wall, and its current die more slowly than it would, but not so slowly that it pulls hard on the vessel.
+//! Less than `10%` of the heat is then to reach the walls otherwise (E. M. Hollmann et al. (2015), as above, as I. Ekmark et al. (2025),
+//! arXiv:2502.19891, §2.3, cite it; read 2026-12-27).
+//!
 //! What is not here: what sets it off, which is only taken to be a limit passed ([`Limit`]); the plasma drifting into
 //! the wall, the forces of that, and the beam of runaway electrons that can be left.
 
@@ -27,6 +32,14 @@ pub enum Limit {
     Kink,
     /// No field at all balances its pressure.
     Balance,
+    /// A coil stopped superconducting: its field is let down.
+    Quench,
+    /// A coil's steel gave way.
+    Steel,
+    /// What it touches melted: the metal gets into it, and radiates its heat away.
+    Melt,
+    /// The plant's cooling water is as warm as it may be: it can take no more heat.
+    Cooling,
 }
 
 impl Limit {
@@ -37,6 +50,24 @@ impl Limit {
             Self::Pressure => "the plasma's pressure is too much for the field",
             Self::Kink => "too much current for the field, the plasma is kinking",
             Self::Balance => "the plasma's current cannot hold its pressure",
+            Self::Quench => "the magnet coils stop superconducting",
+            Self::Steel => "structural stress, the magnet coils' steel gives way",
+            Self::Melt => "metal from the melting wall gets into the plasma",
+            Self::Cooling => "the cooling water can take no more heat",
+        }
+    }
+
+    /// What it is a limit to, for a reader.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Density => "how dense the plasma may be",
+            Self::Pressure => "the plasma's pressure",
+            Self::Kink => "the current its field can hold",
+            Self::Balance => "the pressure its current can hold",
+            Self::Quench => "how warm the coils may be",
+            Self::Steel => "the strength of the coils' steel",
+            Self::Melt => "where the walls melt",
+            Self::Cooling => "the heat the cooling water can take",
         }
     }
 
@@ -47,6 +78,10 @@ impl Limit {
             Self::Pressure => "its pressure was too much for the field",
             Self::Kink => "too much current for the field, it kinked",
             Self::Balance => "its current could not hold its pressure",
+            Self::Quench => "a magnet coil stopped superconducting, and its field was let down",
+            Self::Steel => "a magnet coil's steel gave way",
+            Self::Melt => "metal from the melting wall got into it and cooled it",
+            Self::Cooling => "the cooling water could take no more heat, and it was cut off",
         }
     }
 }
@@ -62,6 +97,8 @@ pub struct Disruption {
     pub thermal_s: f64,
     /// How long the current then takes.
     pub current_s: f64,
+    /// Whether it was made gentler.
+    pub is_mitigated: bool,
     /// The plasma as it began.
     pub from: Plasma,
 }
@@ -80,7 +117,17 @@ impl Disruption {
             since_s: 0.0,
             thermal_s: THERMAL_QUENCH_S_M * machine.minor_radius_m,
             current_s: CURRENT_QUENCH_S_M2 * section_m2,
+            is_mitigated: false,
             from,
+        }
+    }
+
+    /// The same, made gentler, so that its current takes `current_s` to go.
+    pub fn mitigated(self, current_s: f64) -> Self {
+        Self {
+            current_s,
+            is_mitigated: true,
+            ..self
         }
     }
 

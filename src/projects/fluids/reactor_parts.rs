@@ -11,20 +11,22 @@
 //! SPARC's divertor has no water: its heat is swept to and fro over `0.3` to `0.4 m` of tile that soaks it up for
 //! the `10 s` a shot lasts (A. Q. Kuang et al. (2020), "Divertor heat flux challenge and mitigation in SPARC",
 //! J. Plasma Phys. 86, 865860505, abstract; the lengths and the `50 %` radiated from a summary of its text).
+//! Run for longer than that ([`Scenario`]) they come near melting, so there they are taken to be cooled as ITER's are: **chosen**, and not how it is built.
 //! What of SPARC was not found is `None`, not a guess: the panel shows it grey.
 
 use crate::fluid::gas_mesh::Model;
 use crate::physics_utils::plasma::constants::ITER;
+use crate::physics_utils::plasma::disruption::Limit;
 use crate::physics_utils::plasma::fusion::Reaction;
 use crate::physics_utils::plasma::particles::Lifecycle;
 use crate::physics_utils::plasma::vessel::{
-    cooled_surface_c, magnetic_pressure_pa, soaking_surface_c,
+    cooled_surface_c, flashed_rise_c, magnetic_pressure_pa, soaking_surface_c,
 };
 use crate::projects::fluids::constants::*;
 use crate::projects::fluids::reactor::{
-    limits_passed, Burn, HeldPlasma, ReactorMachine, ReactorSettings,
+    limits_passed, Burn, HeldPlasma, ReactorMachine, ReactorSettings, Scenario,
 };
-use crate::projects::fluids::reactor_flow::vessel_scale;
+use crate::projects::fluids::reactor_flow::Vessel;
 
 /// A part of the machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -102,8 +104,35 @@ pub struct Loads {
     pub target_w_m2: f64,
     /// How hot the divertor's plates are where they do not.
     pub target_edge_c: f64,
+    /// How much warmer the toroidal coils could be before they stop superconducting, in kelvin; under nought, they have. `None`: not
+    /// known.
+    pub coil_margin_k: Option<f64>,
+    /// That at the field they were made for.
+    pub designed_margin_k: Option<f64>,
+    /// How full the cooling plant's basin is of heat: `1`, and it can take no more. `None`: not known.
+    pub basin: Option<f64>,
+    /// What the last burst did to the plates, if it was within [`REACTOR_BURST_TOLD_S`].
+    pub burst: Option<BurstHit>,
     /// Each of [`Part::NAMED`].
     pub states: [PartState; Part::NAMED.len()],
+}
+
+/// What a burst of the plasma's edge does to the divertor's plates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BurstHit {
+    /// The heat it took from the plasma.
+    pub heat_j: f64,
+    /// What falls on a square metre where most does.
+    pub j_m2: f64,
+    /// How hot that would make the plate's face, if nothing melted.
+    pub peak_c: f64,
+}
+
+/// What falls on a square metre of `machine`'s plates of a burst that takes `heat_j` from its plasma. ITER's figures ([`REACTOR_BURST_BEARS`])
+/// for a strip as much longer round, and as wide: that the strip is wider for a big one, as JET's was (Lang et al. (2013), §1),
+/// is left out, so that this is the most it may be.
+pub fn burst_j_m2(machine: ReactorMachine, heat_j: f64) -> f64 {
+    REACTOR_BURST_BEARS.1 * heat_j / machine.controlled_j()
 }
 
 impl Loads {
@@ -123,11 +152,95 @@ pub struct Critical {
     pub detail: String,
 }
 
+/// Harm done to the machine, which stays until it is mended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Harm {
+    /// The first wall melted.
+    Wall,
+    /// The divertor's plates did.
+    Plates,
+    /// A coil stopped superconducting: it has only to be cooled again.
+    Quenched,
+    /// A coil's steel gave way.
+    Coil,
+}
+
+impl Harm {
+    /// What happened, for a reader.
+    pub fn told(self) -> &'static str {
+        match self {
+            Self::Wall => "the inner wall has melted in places",
+            Self::Plates => "the divertor's plates have melted in places",
+            Self::Quenched => "a coil has to be cooled down again",
+            Self::Coil => "a coil has given way",
+        }
+    }
+
+    /// The part it is done to.
+    pub fn part(self) -> Part {
+        match self {
+            Self::Wall => Part::FirstWall,
+            Self::Plates => Part::Target,
+            Self::Quenched | Self::Coil => Part::ToroidalCoil,
+        }
+    }
+}
+
+/// How hard the coils are pushed, over how hard they are as designed: the push on a coil, and so the stress in it, goes as the square
+/// of its field.
+pub(super) fn pushed(settings: &ReactorSettings) -> f64 {
+    (settings.field_t / settings.machine.operation().field_t).powi(2)
+}
+
+/// Whether `part`'s face is past where tungsten melts.
+fn melts(loads: &Loads, part: Part) -> bool {
+    let hot = loads.state(part).temperature_c;
+    hot.is_some_and(|c| c > REACTOR_TUNGSTEN_MELTS_C)
+}
+
+/// What the machine fails by, if it does, that ends the plasma: its coils, or a wall that melts into it.
+pub fn machine_failed(settings: &ReactorSettings, loads: &Loads) -> Option<Limit> {
+    if pushed(settings) > REACTOR_COIL_MARGIN {
+        Some(Limit::Steel)
+    } else if loads.coil_margin_k.is_some_and(|k| k < 0.0) {
+        Some(Limit::Quench)
+    } else if melts(loads, Part::FirstWall) || melts(loads, Part::Target) {
+        Some(Limit::Melt)
+    } else if loads.basin.is_some_and(|full| full >= 1.0) {
+        Some(Limit::Cooling)
+    } else {
+        None
+    }
+}
+
+/// The harm `burn` does as `loads` has it: what melts, at once; a coil, once the plasma is lost to it.
+pub fn harms(burn: &Burn, loads: &Loads) -> Vec<Harm> {
+    let mut done = Vec::new();
+    if melts(loads, Part::FirstWall) {
+        done.push(Harm::Wall);
+    }
+    let burst = loads
+        .burst
+        .is_some_and(|hit| hit.peak_c > REACTOR_TUNGSTEN_MELTS_C);
+    if burst || melts(loads, Part::Target) {
+        done.push(Harm::Plates);
+    }
+    match burn
+        .disruption
+        .and_then(|d| Some((d.limit?, d.is_mitigated)))
+    {
+        Some((Limit::Quench, _)) => done.push(Harm::Quenched),
+        // Ended on purpose, the field is let down before the steel gives.
+        Some((Limit::Steel, false)) => done.push(Harm::Coil),
+        _ => {}
+    }
+    done
+}
+
 /// All that is critical now, the worst first: a plasma that is lost, what has melted, coils pushed past what their
 /// steel bears, the limits the plasma is past, and more heat on the divertor than it is made for.
 ///
-/// Only a limit of the plasma ends the run; the machine here is not harmed. That a coil would stop
-/// superconducting, perhaps before its steel yields, is not worked out.
+/// What of it ends the plasma is [`limits_passed`]'s and [`machine_failed`]'s to say, and what harm it does [`harms`]'.
 pub fn criticals(
     settings: &ReactorSettings,
     held: &HeldPlasma,
@@ -136,8 +249,9 @@ pub fn criticals(
 ) -> Vec<Critical> {
     let mut all = Vec::new();
     let mut add = |cause: String, detail: String| all.push(Critical { cause, detail });
-    // One let go at the end of its pulse is not.
-    if let Some((lost, limit)) = burn.disruption.as_ref().and_then(|d| Some((d, d.limit?))) {
+    // One let go at the end of its pulse, or ended on purpose, is not.
+    let lost = burn.disruption.as_ref().filter(|d| !d.is_mitigated);
+    if let Some((lost, limit)) = lost.and_then(|d| Some((d, d.limit?))) {
         add(
             format!("the plasma disrupted: {}", limit.told()),
             format!(
@@ -161,12 +275,40 @@ pub fn criticals(
             );
         }
     }
-    // The push on a coil, and so the stress in it, goes as the square of its field.
+    if let Some(hit) = loads
+        .burst
+        .filter(|hit| hit.peak_c > REACTOR_TUNGSTEN_MELTS_C)
+    {
+        add(
+            "bursts of the plasma's edge melt the divertor's plates".into(),
+            format!(
+                "Each drops {:.1} MJ in half a millisecond, up to {:.1} MJ/m² where ITER's bear {:.1}.",
+                hit.heat_j * 1.0e-6,
+                hit.j_m2 * 1.0e-6,
+                REACTOR_BURST_BEARS.1 * 1.0e-6
+            ),
+        );
+    }
+    if loads.basin.is_some_and(|full| full >= 1.0) {
+        add(
+            Limit::Cooling.threatens().into(),
+            "The basin that takes what the cooling towers cannot carry away at once is full of heat.".into(),
+        );
+    }
     let designed_t = settings.machine.operation().field_t;
-    let pushed = (settings.field_t / designed_t).powi(2);
+    if let Some(over_k) = loads.coil_margin_k.map(|k| -k).filter(|&k| k > 0.0) {
+        add(
+            Limit::Quench.threatens().into(),
+            format!(
+                "{over_k:.1} K too warm for {:.1} T: they were made for {designed_t:.1} T.",
+                settings.field_t
+            ),
+        );
+    }
+    let pushed = pushed(settings);
     if pushed > REACTOR_COIL_MARGIN {
         let detail = match settings.machine {
-            ReactorMachine::Iter => format!(
+            ReactorMachine::Iter | ReactorMachine::Own | ReactorMachine::Large => format!(
                 "About {:.0} MPa in their steel at {:.1} T: it yields at some {:.0} MPa.",
                 pushed * REACTOR_ITER_COIL_PA * 1.0e-6,
                 settings.field_t,
@@ -177,10 +319,7 @@ pub fn criticals(
                  {REACTOR_COIL_MARGIN} times, and SPARC's own margin is not known."
             ),
         };
-        add(
-            "structural stress, the magnet coils' steel gives way".into(),
-            detail,
-        );
+        add(Limit::Steel.threatens().into(), detail);
     }
     // Of a plasma that is lost there is nothing left to pass a limit.
     if burn.disruption.is_none() {
@@ -209,7 +348,6 @@ pub fn loads(
     burn: &Burn,
 ) -> Loads {
     let machine = &burn.discharge.machine;
-    let scale = vessel_scale(machine);
     let flow = &burn.flow;
     // The wall stands just off the plasma's edge: as large as that.
     let edge = &held.surfaces[held.surfaces.len() - 1];
@@ -239,7 +377,8 @@ pub fn loads(
 
     // The coils: by the field at the plasma's side of the inner leg, and by ITER's own most in the others,
     // which follow the plasma's current as they shape and drive it.
-    let inner_t = settings.field_t * machine.major_radius_m / (scale * REACTOR_COIL_FACE_M);
+    let (face_m, _) = Vessel::of(machine).place((REACTOR_COIL_FACE_M, 0.0));
+    let inner_t = settings.field_t * machine.major_radius_m / face_m;
     let of_current = settings.current_ma * 1.0e6 / ITER.current_a;
     let coil = |kelvin: f64, field_t: Option<f64>| PartState {
         temperature_c: Some(kelvin - 273.15),
@@ -258,8 +397,14 @@ pub fn loads(
         temperature_c: Some(temperature_c),
         pressure_pa: None,
     };
-    let (states, target_edge_c) = if sparc {
-        let tile = |heat| soaking_surface_c(heat, REACTOR_TILES_START_C, burn.time_s);
+    let (mut states, target_edge_c) = if sparc {
+        let tile = |heat| {
+            if settings.scenario == Scenario::Power {
+                soaking_surface_c(heat, REACTOR_TILES_START_C, burn.time_s)
+            } else {
+                cooled_surface_c(heat, REACTOR_DIVERTOR_WATER.0)
+            }
+        };
         let states = [
             face(tile(wall_w_m2)),
             unknown,
@@ -303,7 +448,34 @@ pub fn loads(
         ];
         (states, over(wall_w_m2, divertor))
     };
+    // The heat of a plasma that is lost, spread evenly over the wall: chosen, as what of it goes down to the plates instead
+    // is not settled.
+    if let Some(lost) = &burn.disruption {
+        let rise_c = flashed_rise_c(lost.heat_w() / area, lost.thermal_s, lost.since_s);
+        states[0].temperature_c = states[0].temperature_c.map(|c| c + rise_c);
+    }
+    let coil_margin_k = (!sparc).then(|| {
+        REACTOR_ITER_CABLE.margin_k(settings.field_t / settings.machine.operation().field_t)
+    });
+    let told = burn.disruption.is_none() && burn.since_burst_s < REACTOR_BURST_TOLD_S;
+    let burst = told.then(|| {
+        let j_m2 = burst_j_m2(settings.machine, burn.last_burst.heat_j);
+        // The plate as it is between two.
+        let before_c = states[2].temperature_c.unwrap_or_default();
+        let lasts_s = REACTOR_BURST_LASTS_S;
+        BurstHit {
+            heat_j: burn.last_burst.heat_j,
+            j_m2,
+            peak_c: soaking_surface_c(j_m2 / lasts_s, before_c, lasts_s),
+        }
+    });
     Loads {
+        coil_margin_k,
+        designed_margin_k: (!sparc).then(|| REACTOR_ITER_CABLE.margin_k(1.0)),
+        basin: settings
+            .cooling_plant()
+            .map(|plant| burn.warmed_j / plant.holds_j),
+        burst,
         wall_w_m2,
         neutrons_w_m2: neutrons_w / area,
         target_w_m2,

@@ -32,6 +32,14 @@
 //!
 //! The holes do not spin before they merge, so no spin terms are needed.
 //!
+//! # An eccentric orbit
+//!
+//! [`BinaryOrbit::eccentric`] starts one at its farthest, `a(1 + e)`, at the speed that brings it to `a(1 − e)` at its nearest: found by trying,
+//! on the conservative orbit. Kepler's speed there would not do: at `14 M` relativity's stronger pull takes the holes far nearer than
+//! was asked, or into each other. So `a` and `e` are those of the nearest and farthest separations in these coordinates, not of a
+//! Kepler ellipse, nor of the waves the pair sends out. As the pair radiates, both shrink; the orbit keeps the two separations as it last
+//! passed them ([`BinaryOrbit::shape`]).
+//!
 //! # The end of the inspiral
 //!
 //! The post-Newtonian series fails as the holes close. The inspiral is ended where the orbital
@@ -152,6 +160,17 @@ pub struct BinaryOrbit {
     pub separation: DVec3,
     /// `v = dx/dt`.
     pub velocity: DVec3,
+    /// The nearest and the farthest the two were as they last passed them.
+    pub apsides: (f64, f64),
+}
+
+/// The size and shape of an orbit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrbitShape {
+    /// Half the nearest and farthest separations together.
+    pub semi_major: f64,
+    /// How far they are from it, as a share of it: `0` for a circle.
+    pub eccentricity: f64,
 }
 
 impl BinaryOrbit {
@@ -186,6 +205,78 @@ impl BinaryOrbit {
             separation: DVec3::X * r,
             // Counter-clockwise from +y: x → −z.
             velocity: DVec3::new(inward, 0.0, -v2.sqrt()),
+            apsides: (r, r),
+        }
+    }
+
+    /// An orbit of `shape`, as [`circular`](Self::circular) but starting at its farthest. `None` if no speed there makes one: the holes would
+    /// fall together before they turned. See the module docs.
+    pub fn eccentric(nu: f64, shape: OrbitShape, terms: PostNewtonian) -> Option<Self> {
+        let OrbitShape {
+            semi_major,
+            eccentricity,
+        } = shape;
+        if eccentricity == 0.0 {
+            return Some(Self::circular(nu, semi_major, terms));
+        }
+        let (nearest, farthest) = (
+            semi_major * (1.0 - eccentricity),
+            semi_major * (1.0 + eccentricity),
+        );
+        let conservative = PostNewtonian {
+            radiation: false,
+            ..terms
+        };
+        let round = Self::circular(nu, farthest, conservative);
+        let at = |speed: f64| Self {
+            velocity: DVec3::NEG_Z * speed,
+            apsides: (nearest, farthest),
+            ..round
+        };
+        // The slower it is there, the nearer it comes: no faster than round, and halved in on.
+        let (mut slow, mut fast) = (0.0, round.velocity.length());
+        for _ in 0..50 {
+            let speed = 0.5 * (slow + fast);
+            match at(speed).next_nearest(conservative) {
+                Some(r) if r > nearest => fast = speed,
+                _ => slow = speed,
+            }
+        }
+        let start = at(0.5 * (slow + fast));
+        let reached = start.next_nearest(conservative)?;
+        ((reached / nearest - 1.0).abs() < 1.0e-3).then_some(start)
+    }
+
+    /// How near the two next come, from an orbit that is closing in or at its farthest. `None` if they fall together first.
+    fn next_nearest(mut self, terms: PostNewtonian) -> Option<f64> {
+        const STEPS_A_PERIOD: f64 = 1.0e-3;
+        loop {
+            let r = self.separation.length();
+            if r < 2.0 || !r.is_finite() {
+                return None;
+            }
+            let next = self.step(STEPS_A_PERIOD * std::f64::consts::TAU * r.powf(1.5), terms);
+            if self.closing() < 0.0 && next.closing() >= 0.0 {
+                return Some(next.apsides.0);
+            }
+            self = next;
+        }
+    }
+
+    /// `ṙ`: how fast they draw apart.
+    fn closing(&self) -> f64 {
+        self.separation.dot(self.velocity) / self.separation.length()
+    }
+
+    /// Its size and shape, as it last passed its nearest and its farthest. Once it is nearer than that nearest, as at the end of an
+    /// inspiral or on a circle that shrinks, its size is what has that for its nearest.
+    pub fn shape(&self) -> OrbitShape {
+        let (nearest, farthest) = self.apsides;
+        let eccentricity = (farthest - nearest) / (farthest + nearest);
+        let now = self.separation.length();
+        OrbitShape {
+            semi_major: now.min(nearest) / (1.0 - eccentricity),
+            eccentricity,
         }
     }
 
@@ -208,11 +299,25 @@ impl BinaryOrbit {
         let k2 = rate(x + 0.5 * h * k1.0, v + 0.5 * h * k1.1);
         let k3 = rate(x + 0.5 * h * k2.0, v + 0.5 * h * k2.1);
         let k4 = rate(x + h * k3.0, v + h * k3.1);
-        Self {
+        let mut next = Self {
             nu,
             separation: x + h / 6.0 * (k1.0 + 2.0 * k2.0 + 2.0 * k3.0 + k4.0),
             velocity: v + h / 6.0 * (k1.1 + 2.0 * k2.1 + 2.0 * k3.1 + k4.1),
+            apsides: self.apsides,
+        };
+        // Nothing to pass on an orbit that is a circle but for roundings.
+        if self.apsides.0 < self.apsides.1 {
+            let r = next.separation.length();
+            match (self.closing(), next.closing()) {
+                (before, after) if before < 0.0 && after >= 0.0 => {
+                    // How far they will go is not known yet: as much less as this is.
+                    next.apsides = (r, self.apsides.1 * r / self.apsides.0);
+                }
+                (before, after) if before > 0.0 && after <= 0.0 => next.apsides.1 = r,
+                _ => {}
+            }
         }
+        next
     }
 
     /// The orbit a time `duration` later, in steps of at most `fraction` of an orbital period

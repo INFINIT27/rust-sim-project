@@ -49,12 +49,15 @@
 use super::collisions::{critical_energy_kev, electron_collision_s, share_to_ions, slowing_s};
 use super::constants::{
     ALPHA, BREMSSTRAHLUNG_W_M3_KEV, DEUTERON, ELECTRON_REST_KEV, H_MODE_KEPT, JOULES_PER_KEV,
-    PROFILE_STEPS,
+    PROFILE_NODES,
 };
 use super::current::Driving;
 use super::fusion::Reaction;
+use super::instabilities::Core;
 use super::machine::Tokamak;
 use crate::physics_utils::relativity::constants::SPEED_OF_LIGHT_M_S;
+use std::f64::consts::PI;
+use std::sync::OnceLock;
 
 /// How hot a plasma is. A bare number of keV is a plasma at one temperature, with nothing slowing down in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -132,6 +135,11 @@ pub struct Discharge {
     pub confinement_factor: f64,
     /// Which of its two states it is in.
     pub mode: Mode,
+    /// How its core stands between two crashes.
+    pub core: Core,
+    /// What beams and waves from outside push the current with: the sum of their powers, each times its efficiency, in `A/m²`
+    /// ([`Discharge::driven_a`]). `0`: nothing does.
+    pub pushed_a_m2: f64,
 }
 
 /// Where the power goes at one moment.
@@ -181,23 +189,87 @@ fn profile(peaking: f64, x: f64) -> f64 {
     peaking * (1.0 - x).powf(peaking - 1.0)
 }
 
-/// The mean over the volume of `f(x)`, by the midpoint rule.
-fn volume_mean(f: impl Fn(f64) -> f64) -> f64 {
-    let step = 1.0 / PROFILE_STEPS as f64;
-    (0..PROFILE_STEPS)
-        .map(|i| f((i as f64 + 0.5) * step) * step)
-        .sum()
+/// Gauss and Legendre's places between `0` and `1`, and what each counts for: the roots of Legendre's polynomial, by Newton's
+/// method. With `n` of them a polynomial up to degree `2n − 1` is summed exactly.
+fn nodes() -> &'static [(f64, f64); PROFILE_NODES] {
+    static NODES: OnceLock<[(f64, f64); PROFILE_NODES]> = OnceLock::new();
+    NODES.get_or_init(|| {
+        let n = PROFILE_NODES as f64;
+        std::array::from_fn(|i| {
+            let mut z = (PI * (i as f64 + 0.75) / (n + 0.5)).cos();
+            let mut slope = 1.0;
+            for _ in 0..20 {
+                let (mut before, mut here) = (1.0, z);
+                for k in 2..=PROFILE_NODES {
+                    let k = k as f64;
+                    (before, here) = (here, ((2.0 * k - 1.0) * z * here - (k - 1.0) * before) / k);
+                }
+                slope = n * (z * here - before) / (z * z - 1.0);
+                z -= here / slope;
+            }
+            (0.5 * (1.0 - z), 1.0 / ((1.0 - z * z) * slope * slope))
+        })
+    })
+}
+
+/// Places `x` through the volume and the share of it each stands for. The core out to `mixed` is a stretch of its own, as the
+/// temperature jumps there. Towards the edge they crowd as `1 − x = (1 − mixed) s³`, for the profiles are powers of `1 − x`, whose slope there
+/// is without end.
+fn shells(mixed: f64) -> impl Iterator<Item = (f64, f64)> {
+    let core = (mixed > 0.0).then(|| nodes().iter().map(move |(s, w)| (mixed * s, mixed * w)));
+    let rest = 1.0 - mixed;
+    let outside = nodes()
+        .iter()
+        .map(move |(s, w)| (1.0 - rest * s.powi(3), 3.0 * rest * s * s * w));
+    core.into_iter().flatten().chain(outside)
 }
 
 impl Discharge {
+    /// The mean over the volume of `f(x)`.
+    fn volume_mean(&self, f: impl Fn(f64) -> f64) -> f64 {
+        shells(self.core.mixed).map(|(x, share)| f(x) * share).sum()
+    }
+
     /// The mean of `n T` over the means' product: hot where dense.
     pub(super) fn overlap(peaking: f64, temperature_peaking: f64) -> f64 {
         peaking * temperature_peaking / (peaking + temperature_peaking - 1.0)
     }
 
+    /// The same, of a density peaked by `peaking` and the temperature as the core has it. Mixing the core moves heat out to where it is
+    /// a little less dense, so that as much of it makes for a hair more degrees.
+    pub(super) fn overlap_now(&self, peaking: f64) -> f64 {
+        let Core { mixed, flattened } = self.core;
+        let within = |peaking: f64| 1.0 - (1.0 - mixed).powf(peaking);
+        let usual = Self::overlap(peaking, self.temperature_peaking);
+        let peaked = usual * within(peaking + self.temperature_peaking - 1.0);
+        let flat = if mixed > 0.0 {
+            within(peaking) * within(self.temperature_peaking) / mixed
+        } else {
+            0.0
+        };
+        usual + flattened * (flat - peaked)
+    }
+
+    /// How much steeper than usual the core can be when a crash mixes `mixed` of the volume ([`Core::flattened`], but over nought): where
+    /// that ends it takes the heat from, and there is only so much there. A tenth of that is left, **chosen**.
+    pub fn steepest(&self, mixed: f64) -> f64 {
+        if mixed <= 0.0 {
+            return 0.0;
+        }
+        let there = profile(self.temperature_peaking, mixed);
+        let mean = (1.0 - (1.0 - mixed).powf(self.temperature_peaking)) / mixed;
+        0.9 * there / (mean - there)
+    }
+
     /// The temperature where `inside` of the volume is further in, for an average of `temperature_kev`.
     pub fn temperature_at_kev(&self, temperature_kev: f64, inside: f64) -> f64 {
-        temperature_kev * profile(self.temperature_peaking, inside)
+        let usual = profile(self.temperature_peaking, inside);
+        let Core { mixed, flattened } = self.core;
+        if inside >= mixed {
+            return temperature_kev * usual;
+        }
+        let mean = (1.0 - (1.0 - mixed).powf(self.temperature_peaking)) / mixed;
+        temperature_kev * (usual + flattened * (mean - usual))
     }
 
     /// Deuterium and tritium ions per cubic metre where `inside` of the volume is further in.
@@ -224,8 +296,8 @@ impl Discharge {
 
     /// Joules the electrons hold per keV of their average temperature, and the ions per keV of theirs.
     pub fn heat_capacities_j_kev(&self) -> [f64; 2] {
-        let electrons = Self::overlap(self.density_peaking, self.temperature_peaking);
-        let ions = Self::overlap(self.fuel_peaking, self.temperature_peaking);
+        let electrons = self.overlap_now(self.density_peaking);
+        let ions = self.overlap_now(self.fuel_peaking);
         let each = 1.5 * self.electron_density_m3 * self.volume_m3 * JOULES_PER_KEV;
         [each * electrons, each * self.ion_fraction * ions]
     }
@@ -247,12 +319,11 @@ impl Discharge {
     /// How quickly the plasma's parts share their heat.
     pub fn sharing(&self, heat: impl Into<Heat>) -> Sharing {
         let heat = heat.into();
-        let step = 1.0 / PROFILE_STEPS as f64;
         let reaction = Reaction::DeuteriumTritium;
         let born_kev = reaction.product_energies_kev().0;
         // Never quite cold, or collisions would take no time at all.
         let electrons_at = |x: f64| {
-            let kev = profile(self.temperature_peaking, x) * heat.electrons_kev;
+            let kev = self.temperature_at_kev(heat.electrons_kev, x);
             (self.electron_density_at_m3(x), kev.max(1.0e-6))
         };
         let slows = |x: f64| {
@@ -262,10 +333,10 @@ impl Discharge {
             (lasts, to_ions)
         };
         let (mut fused, mut fast_s, mut to_ions, mut exchange) = (0.0, 0.0, 0.0, 0.0);
-        for i in 0..PROFILE_STEPS {
-            let x = (i as f64 + 0.5) * step;
-            let kev = profile(self.temperature_peaking, x) * heat.ions_kev;
-            let here = profile(self.fuel_peaking, x).powi(2)
+        for (x, step) in shells(self.core.mixed) {
+            let kev = self.temperature_at_kev(heat.ions_kev, x);
+            let here = step
+                * profile(self.fuel_peaking, x).powi(2)
                 * reaction.reactivity_m3_s(kev).unwrap_or(0.0);
             if here > 0.0 {
                 let (lasts, share) = slows(x);
@@ -275,8 +346,8 @@ impl Discharge {
             }
             let (density, kev) = electrons_at(x);
             let ions = self.electron_density_m3 * profile(self.fuel_peaking, x);
-            exchange += step * ions / electron_collision_s(density, kev)
-                * profile(self.temperature_peaking, x);
+            exchange +=
+                step * ions / electron_collision_s(density, kev) * self.temperature_at_kev(1.0, x);
         }
         let (fast_s, to_ions) = if fused > 0.0 {
             (fast_s / fused, to_ions / fused)
@@ -297,11 +368,12 @@ impl Discharge {
 
     /// The electrons' density averaged along a line through the middle.
     pub fn line_density_m3(&self) -> f64 {
-        let step = 1.0 / PROFILE_STEPS as f64;
-        let mean: f64 = (0..PROFILE_STEPS)
-            .map(|i| {
-                let rho = (i as f64 + 0.5) * step;
-                profile(self.density_peaking, rho * rho) * step
+        // Out along `ρ = 1 − s³`, crowding to the edge as the shells do.
+        let mean: f64 = nodes()
+            .iter()
+            .map(|(s, w)| {
+                let rho = 1.0 - s.powi(3);
+                profile(self.density_peaking, rho * rho) * 3.0 * s * s * w
             })
             .sum();
         self.electron_density_m3 * mean
@@ -316,10 +388,10 @@ impl Discharge {
         let reaction = Reaction::DeuteriumTritium;
         let fuel = self.fuel_fraction * self.electron_density_m3;
         let pairs = self.tritium_share * (1.0 - self.tritium_share);
-        reaction.reactivity_m3_s(profile(self.temperature_peaking, 0.0) * temperature_kev)?;
-        let mean = volume_mean(|x| {
+        reaction.reactivity_m3_s(self.temperature_at_kev(temperature_kev, 0.0))?;
+        let mean = self.volume_mean(|x| {
             let density = fuel * profile(self.fuel_peaking, x);
-            let kev = profile(self.temperature_peaking, x) * temperature_kev;
+            let kev = self.temperature_at_kev(temperature_kev, x);
             pairs * density * density * reaction.reactivity_m3_s(kev).unwrap_or(0.0)
         });
         Some(mean * reaction.energy_j() * self.volume_m3)
@@ -328,9 +400,9 @@ impl Discharge {
     /// The power radiated with the electrons at `temperature_kev`.
     pub fn radiated_w(&self, temperature_kev: f64) -> f64 {
         let z = self.effective_charge;
-        let mean = volume_mean(|x| {
+        let mean = self.volume_mean(|x| {
             let density = self.electron_density_m3 * profile(self.density_peaking, x);
-            let kev = profile(self.temperature_peaking, x) * temperature_kev;
+            let kev = self.temperature_at_kev(temperature_kev, x);
             let t = kev / ELECTRON_REST_KEV;
             let gamma = z * (1.0 + 1.78 * t.powf(1.34))
                 + 2.12 * t * (1.0 + 1.1 * t + t * t - 1.25 * t.powf(2.5));

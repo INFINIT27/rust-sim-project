@@ -168,7 +168,10 @@ fn a_pulses_rows_say_where_it_is_and_what_is_left() {
     pulse.burned_s = 12.0;
     let burning = rows(&pulse, &burn);
     assert_eq!(burning[0], "burning: for 12 s so far");
-    assert!(burning[1].ends_with(" s more"));
+    assert!(burning[1].ends_with(" more"), "{burning:?}");
+    assert!(burning[2].starts_with("its basin 0 % full"), "{burning:?}");
+    assert_eq!(lasts_text(7200.0), ", some 120 minutes more");
+    assert!(lasts_text(1.0e9).contains("for ever"));
     // Let go at its end, it is not said to have disrupted.
     burn.let_go();
     let said = disruption_text(burn.disruption.as_ref().unwrap());
@@ -201,4 +204,91 @@ fn the_rows_say_which_way_the_temperature_goes() {
     let too_hot = Burn::new(&s.lifecycle(840.0), 1.0, 20.0).unwrap();
     assert!(row(&too_hot, "Temperature").ends_with("cooling"));
     assert!(row(&cold, "Machine").starts_with("ITER: 5.3 T, 15.0 MA"));
+}
+
+#[test]
+fn only_our_second_is_shown_against_our_first() {
+    let (settings, _, burn) = iter(9.0);
+    assert!(compared_rows(&settings, &burn).is_empty());
+    let large = ReactorSettings::default().with_machine(ReactorMachine::Large);
+    let life = large.lifecycle(1620.0);
+    let mut burn = Burn::new(&life, 1.0, 8.0).unwrap();
+    burn.advance(&life, large.heating_mw * 1.0e6, 60.0);
+    let rows = compared_rows(&large, &burn);
+    assert_eq!(rows.len(), 9);
+    assert_eq!(rows[0], ["Size", "10 by 2.4 m", "7 by 2.3 m"]);
+    let grid = rows.iter().find(|r| r[0] == "To the grid").unwrap();
+    assert!(grid[1].starts_with('+') && grid[2] == "−48 MW", "{grid:?}");
+}
+
+#[test]
+fn the_plants_rows_say_what_is_known_of_it() {
+    let (settings, _, burn) = iter(9.0);
+    let rows = plant_rows(&settings, &burn);
+    let of = |rows: &[SettingsRow], label| {
+        rows.iter()
+            .find(|r| r.label == label)
+            .map(|r| r.value.clone())
+            .unwrap()
+    };
+    assert_eq!(
+        of(&rows, "Takes"),
+        "144 MW for its heating, 88 MW for cooling, cold and the rest"
+    );
+    assert_eq!(
+        of(&rows, "Its plates"),
+        "worn through after 4 years of this, 4 months if the plasma there is hot"
+    );
+    assert!(of(&rows, "First load").contains("bred again in"));
+    let sparc = ReactorSettings {
+        machine: ReactorMachine::Sparc,
+        ..settings
+    };
+    assert!(plant_rows(&sparc, &burn)
+        .iter()
+        .all(|r| r.label != "Its plates"));
+    assert!(of(&plant_rows(&sparc, &burn), "Takes").ends_with("the rest is not known"));
+}
+
+#[test]
+fn the_protections_rows_say_what_it_does_and_what_is_nearest() {
+    let near = [(Limit::Density, 0.81), (Limit::Kink, 0.63)];
+    let rows = |guard: Option<&Protection>| {
+        let rows = protection_rows(guard, &near);
+        rows.into_iter().map(|r| r.value).collect::<Vec<_>>()
+    };
+    assert_eq!(rows(None)[0], "off");
+    let mut guard = Protection::default();
+    assert_eq!(
+        rows(Some(&guard)),
+        ["watching", "how dense the plasma may be, 81 % of the way"]
+    );
+    guard.holds_fuel = true;
+    assert!(rows(Some(&guard))[0].starts_with("keeps fuel back"));
+    guard.holds_heat = Some(Limit::Melt);
+    assert!(rows(Some(&guard))[0].starts_with("keeps the heating off"));
+    guard.shut_down = Some(Limit::Kink);
+    assert!(rows(Some(&guard))[0].starts_with("shut the reactor down"));
+}
+
+#[test]
+fn a_pulse_says_why_it_ended() {
+    let (settings, _, burn) = iter(8.0);
+    let mut pulse = Pulse::new(&settings);
+    pulse.end(Ending::FluxUsed);
+    let rows = pulse_rows(&pulse, &settings, &burn);
+    assert_eq!(rows[1].label, "Why it ended");
+    assert!(rows[1].value.contains("flux is used up"));
+    // One that was held, and whose flux was not counted, says nothing of it.
+    let held = pulse_rows(&Pulse::of_held(&settings, 9.0), &settings, &burn);
+    assert!(held.iter().all(|r| r.label != "Coils' flux"));
+}
+
+#[test]
+fn a_plasma_ended_on_purpose_is_not_said_to_have_disrupted() {
+    let (_, _, mut burn) = iter(10.0);
+    burn.mitigate(Limit::Pressure, 0.1);
+    let said = disruption_text(&burn.disruption.unwrap());
+    assert!(said.starts_with("Ended by the protection"), "{said}");
+    assert!(said.contains("100 ms"), "{said}");
 }

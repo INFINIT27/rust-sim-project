@@ -15,6 +15,7 @@ for what is under test and the invariants these tests exist to pin.
 | --- | --- |
 | `scene_tests.rs` | 65 unit tests + 9 proptest properties over `Scene`, `Prop`, `Body`, `Pose`, `Color`, `Aabb`, `Scene::remove`, and the `step(dt)` seam. |
 | `integrator_tests.rs` | 13 unit tests + 7 proptest properties over mutual gravitation and the integration step. |
+| `binary_tests.rs` | Two black holes in a scene: moved by their orbit, pulling on what is round them, and becoming one. |
 | `transfer_tests.rs` | Plans reach the target's centre at `15.4 km/s` v∞; Earth→Moon and Io→Europa are flown through the live integrator and land; moon folding conserves mass and momentum; the segment-entry test; and one opt-in (`--release -- --ignored`) Earth→Mars voyage. |
 | `proptest-regressions/` | Committed proptest failure seeds. Tool-owned; no `README.md` required. |
 

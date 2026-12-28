@@ -14,8 +14,8 @@ use std::time::Instant;
 use crate::physics_utils::plasma::constants::BOLTZMANN_J_K;
 use crate::physics_utils::plasma::constants::JOULES_PER_KEV;
 use crate::projects::fluids::reactor::{Burn, HeldPlasma, ReactorMachine, ReactorSettings};
-use crate::projects::fluids::reactor_flow::vessel_scale;
-use crate::projects::fluids::reactor_parts::{loads, struck, Loads, Part, PartState, VesselCut};
+use crate::projects::fluids::reactor_flow::Vessel;
+use crate::projects::fluids::reactor_parts::{struck, Harm, Loads, Part, PartState, VesselCut};
 use crate::render::reactor::{heat_colour, ReactorView};
 use crate::ui::constants::{
     MENU_SECTION_GAP_PX, REACTOR_CUT_BAR_PX, REACTOR_CUT_BLANK_SRGB, REACTOR_CUT_HIGH_PX,
@@ -87,14 +87,16 @@ fn part_colours(state: PartState) -> [egui::Color32; 2] {
 /// The most on the plasma's two scales: `°C` and pascals.
 fn plasma_most(machine: ReactorMachine) -> (f64, f64) {
     match machine {
-        ReactorMachine::Iter => REACTOR_CUT_PLASMA_MOST[0],
+        ReactorMachine::Iter | ReactorMachine::Own | ReactorMachine::Large => {
+            REACTOR_CUT_PLASMA_MOST[0]
+        }
         ReactorMachine::Sparc => REACTOR_CUT_PLASMA_MOST[1],
     }
 }
 
 /// For each square of `cut`, the share of `held`'s plasma further in than it, or `NAN` outside.
 pub fn plasma_squares(cut: &VesselCut, held: &HeldPlasma) -> Vec<f32> {
-    let scale = vessel_scale(held.equilibrium.machine());
+    let vessel = Vessel::of(held.equilibrium.machine());
     let edge = &held.surfaces[held.surfaces.len() - 1];
     let reach = |pick: fn(&(f64, f64)) -> f64| {
         edge.iter()
@@ -107,8 +109,7 @@ pub fn plasma_squares(cut: &VesselCut, held: &HeldPlasma) -> Vec<f32> {
     let mut squares = vec![f32::NAN; cut.parts.len()];
     for row in 0..cut.high {
         for column in 0..cut.wide {
-            let (r, z) = VesselCut::place_m(column, row);
-            let (r, z) = (scale * r, scale * z);
+            let (r, z) = vessel.place(VesselCut::place_m(column, row));
             let near = r >= r_reach.0 && r <= r_reach.1 && z >= z_reach.0 && z <= z_reach.1;
             if near && held.equilibrium.contains(r, z) {
                 let inside = held.inside_at(held.equilibrium.normalised_flux(r, z));
@@ -130,7 +131,7 @@ pub fn cut_image(
     let discharge = &burn.discharge;
     let kev = burn.kev;
     let (hottest, hardest) = plasma_most(machine);
-    let scale = vessel_scale(&discharge.machine);
+    let vessel = Vessel::of(&discharge.machine);
     let blank = grey(REACTOR_CUT_BLANK_SRGB);
     let ends: Vec<(f64, f64)> = held
         .legs
@@ -160,10 +161,10 @@ pub fn cut_image(
                 };
                 let mut heat = of(part)[0];
                 if let (Part::Target, Some(peak)) = (part, loads.state(part).temperature_c) {
-                    let (r, z) = VesselCut::place_m(column, row);
+                    let (r, z) = vessel.place(VesselCut::place_m(column, row));
                     let falls = ends
                         .iter()
-                        .map(|end| struck((scale * r - end.0).hypot(scale * z - end.1), scale))
+                        .map(|end| struck((r - end.0).hypot(z - end.1), vessel.across))
                         .fold(0.0, f64::max);
                     let here = loads.target_edge_c + falls * (peak - loads.target_edge_c);
                     heat = part_colours(PartState {
@@ -186,8 +187,8 @@ pub fn cut_image(
     image
 }
 
-/// The table under the picture: a part, its temperature, its pressure.
-pub fn cut_rows(burn: &Burn, loads: &Loads) -> Vec<[String; 3]> {
+/// The table under the picture: a part, whether it is harmed, its temperature, its pressure.
+pub fn cut_rows(burn: &Burn, loads: &Loads, harm: &[Harm]) -> Vec<[String; 3]> {
     let discharge = &burn.discharge;
     let kev = burn.kev;
     let middle = discharge.temperature_at_kev(kev, 0.0) * JOULES_PER_KEV / BOLTZMANN_J_K;
@@ -203,8 +204,9 @@ pub fn cut_rows(burn: &Burn, loads: &Loads) -> Vec<[String; 3]> {
     }];
     rows.extend(Part::NAMED.into_iter().map(|part| {
         let state = loads.state(part);
+        let harmed = harm.iter().any(|h| h.part() == part);
         [
-            part.label().to_string(),
+            format!("{}{}", part.label(), if harmed { " (harmed)" } else { "" }),
             celsius_text(state.temperature_c),
             pressure_text(state.pressure_pa),
         ]
@@ -261,8 +263,7 @@ pub fn reactor_cutaway_system(
     let Some(cut) = view.cut.as_ref().filter(|_| settings.show_cutaway) else {
         return;
     };
-    let life = view.settings.lifecycle(view.burn.discharge.volume_m3);
-    let loads = loads(&view.settings, &view.held, &life, &view.burn);
+    let loads = &view.loads;
     let context = contexts.ctx_mut();
     let picture = &mut *picture;
     let due = picture
@@ -281,7 +282,7 @@ pub fn reactor_cutaway_system(
             (view.settings.machine, &view.burn, &view.held),
             cut,
             &picture.inside,
-            &loads,
+            loads,
         );
         match &mut picture.texture {
             Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
@@ -345,7 +346,7 @@ pub fn reactor_cutaway_system(
                 .num_columns(3)
                 .striped(true)
                 .show(ui, |ui| {
-                    for row in cut_rows(&view.burn, &loads) {
+                    for row in cut_rows(&view.burn, loads, &view.harm) {
                         for cell in row {
                             ui.label(cell);
                         }
@@ -362,6 +363,12 @@ pub fn reactor_cutaway_system(
                 ReactorMachine::Iter => {
                     "A coil's pressure is its own field's. The plates' heat is set to what they are \
                      designed for at 500 MW."
+                }
+                ReactorMachine::Own => {
+                    "Drawn in ITER's vessel, a little larger, and cooled as it is. A coil's pressure is its own field's."
+                }
+                ReactorMachine::Large => {
+                    "Drawn in ITER's vessel, larger round and little larger across, and cooled as it is. A coil's pressure is its own field's."
                 }
                 ReactorMachine::Sparc => {
                     "Drawn in ITER's vessel. Its plates have no water: they soak up the heat of a shot, \

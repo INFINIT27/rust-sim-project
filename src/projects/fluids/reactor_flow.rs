@@ -36,6 +36,45 @@ pub fn vessel_scale(machine: &Tokamak) -> f64 {
     machine.major_radius_m / ITER.major_radius_m
 }
 
+/// Where the vessel stands round a plasma that is not ITER's, for which it is modelled.
+///
+/// Its middle moves to the plasma's, and all that goes round the plasma is as much larger or smaller across as the plasma is. A plasma slim for its size so has a slim vessel, close to it, and not
+/// one with room to spare. One that is taller for its size than ITER's, as SPARC's is by a fiftieth, has ITER's proportions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vessel {
+    /// The plasma's major radius, in metres.
+    pub major_m: f64,
+    /// How much larger it is across than ITER's.
+    pub across: f64,
+}
+
+impl Vessel {
+    /// `machine`'s.
+    pub fn of(machine: &Tokamak) -> Self {
+        let tall = |m: &Tokamak| m.elongation * m.minor_radius_m;
+        Self {
+            major_m: machine.major_radius_m,
+            across: vessel_scale(machine).min(tall(machine) / tall(&ITER)),
+        }
+    }
+
+    /// Where `(R, Z)` of the model is.
+    pub fn place(&self, (r, z): (f64, f64)) -> (f64, f64) {
+        (
+            self.major_m + self.across * (r - ITER.major_radius_m),
+            self.across * z,
+        )
+    }
+
+    /// Where in the model `(R, Z)` is.
+    pub fn model(&self, (r, z): (f64, f64)) -> (f64, f64) {
+        (
+            ITER.major_radius_m + (r - self.major_m) / self.across,
+            z / self.across,
+        )
+    }
+}
+
 /// A way through space, and how far along it each point is: its length in metres, but that a metre gone as gas
 /// counts as [`REACTOR_GAS_SLOWER`], as it takes that much longer.
 #[derive(Clone, Debug, PartialEq)]
@@ -144,14 +183,17 @@ fn way_out(
     forward: bool,
 ) -> Option<(Vec<[f64; 3]>, usize)> {
     let machine = equilibrium.machine();
-    let scale = vessel_scale(machine);
+    let vessel = Vessel::of(machine);
     let line = equilibrium.open_line_m(
         start,
         around,
         forward,
         REACTOR_OPEN_LINE_STEP * machine.major_radius_m,
         REACTOR_OPEN_LINE_MOST,
-        |r, z| is_at_plate(r / scale, z / scale),
+        |r, z| {
+            let (r, z) = vessel.model((r, z));
+            is_at_plate(r, z)
+        },
     )?;
     let last = line.len() - 1;
     // One point in a few is as smooth to the eye, but the plate's.
@@ -166,12 +208,11 @@ fn way_out(
     // less and less of it, till it goes straight out at the duct's mouth.
     let here = line[last];
     let before = line[last.saturating_sub(1)];
-    let (r, z) = Equilibrium::cylindrical(here);
     let strike = here.z.atan2(here.x);
     let sense = (before.x * here.z - before.z * here.x).signum();
     let pump = pump_ahead(strike, sense);
-    let side = usize::from(r >= scale * REACTOR_DOME_M.0);
-    let here = (r / scale, z / scale);
+    let here = vessel.model(Equilibrium::cylindrical(here));
+    let side = usize::from(here.0 >= REACTOR_DOME_M.0);
     // Square off the plate, towards the dome.
     let ((r0, z0), (r1, z1)) = REACTOR_PLATES[side];
     let off = REACTOR_OFF_PLATE_M / (r1 - r0).hypot(z1 - z0);
@@ -206,13 +247,13 @@ fn way_out(
             at.1 = 0.25 * near[0].1 + 0.5 * near[1].1 + 0.25 * near[2].1;
         }
     }
-    for (k, &(r, z)) in flat.iter().enumerate().skip(1) {
+    for (k, &at) in flat.iter().enumerate().skip(1) {
         let t = k as f64 / REACTOR_TURN_POINTS as f64;
         let around = strike + t * (2.0 - t) * (pump - strike);
-        way.push(placed((scale * r, scale * z), around));
+        way.push(placed(vessel.place(at), around));
     }
     let duct = REACTOR_DUCT_M[1..].iter();
-    way.extend(duct.map(|&(r, z)| placed((scale * r, scale * z), pump)));
+    way.extend(duct.map(|&at| placed(vessel.place(at), pump)));
     Some((way, plate))
 }
 
@@ -237,7 +278,7 @@ pub fn exhaust_paths(equilibrium: &Equilibrium) -> Vec<Path> {
 /// plate and a pump.
 pub fn gas_paths(equilibrium: &Equilibrium) -> Vec<Path> {
     let machine = equilibrium.machine();
-    let scale = vessel_scale(machine);
+    let vessel = Vessel::of(machine);
     let (r, z) = equilibrium.x_point_m();
     // Over the top, as high above the middle as the X-point is under it.
     let start = (r, -z + REACTOR_GAS_STOPS * machine.minor_radius_m);
@@ -245,8 +286,7 @@ pub fn gas_paths(equilibrium: &Equilibrium) -> Vec<Path> {
         .iter()
         .flat_map(|degrees| [(degrees.to_radians(), true), (degrees.to_radians(), false)])
         .filter_map(|(around, forward)| {
-            let (r, z) = REACTOR_GAS_MOUTH_M;
-            let mut way = vec![placed((scale * r, scale * z), around)];
+            let mut way = vec![placed(vessel.place(REACTOR_GAS_MOUTH_M), around)];
             let (on, plate) = way_out(equilibrium, start, around, forward)?;
             way.extend(on);
             // Gas till the plasma's edge has it, and again from the plate.
@@ -258,8 +298,8 @@ pub fn gas_paths(equilibrium: &Equilibrium) -> Vec<Path> {
 /// The plasma's edge past the X-point: each leg as `(R, Z)` from there to its plate, the inner first.
 pub fn legs_m(equilibrium: &Equilibrium) -> [Vec<(f64, f64)>; 2] {
     let (x_r, x_z) = equilibrium.x_point_m();
-    let scale = vessel_scale(equilibrium.machine());
-    let step = 0.02 * scale;
+    let vessel = Vessel::of(equilibrium.machine());
+    let step = 0.02 * vessel.across;
     [-1.0, 1.0].map(|side| {
         let mut leg = vec![(x_r, x_z)];
         let mut z = x_z;
@@ -277,7 +317,8 @@ pub fn legs_m(equilibrium: &Equilibrium) -> [Vec<(f64, f64)>; 2] {
             }
             let r = x_r + side * near;
             leg.push((r, z));
-            if is_at_plate(r / scale, z / scale) {
+            let (r, z) = vessel.model((r, z));
+            if is_at_plate(r, z) {
                 break;
             }
         }
@@ -294,8 +335,7 @@ pub fn pellet_track(
     atoms: f64,
 ) -> (Path, Vec<f64>) {
     let equilibrium = &held.equilibrium;
-    let scale = vessel_scale(&discharge.machine);
-    let (r, z) = REACTOR_TUBE_MOUTH_M;
+    let vessel = Vessel::of(&discharge.machine);
     let there = |r: f64, z: f64| {
         let inside = equilibrium
             .contains(r, z)
@@ -307,10 +347,10 @@ pub fn pellet_track(
     };
     let points = pellet::track(
         atoms,
-        (scale * r, scale * z),
+        vessel.place(REACTOR_TUBE_MOUTH_M),
         REACTOR_TUBE_HEADING,
         REACTOR_PELLET_M_S,
-        REACTOR_PELLET_STEP_M * scale,
+        REACTOR_PELLET_STEP_M * vessel.across,
         2.0 * discharge.machine.minor_radius_m,
         there,
     );

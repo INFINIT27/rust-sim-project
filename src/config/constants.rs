@@ -93,6 +93,15 @@ pub const SAVED_FILE_HEADER: &str = "# Saved from the in-app menu, which does no
 /// **If you change it.** Rename the shipped file, or the built-in wormhole is used.
 pub const WORMHOLE_FILE: &str = "wormhole.toml";
 
+/// The binary black hole's file: how far from round its orbit starts.
+///
+/// **Why this value.** Named for what it sets, as the other files are.
+///
+/// **Used by.** [`crate::config::Config::load`], and the menu's Save on the binary's page.
+///
+/// **If you change it.** Rename the shipped file, or the pair starts on a circle.
+pub const BINARY_FILE: &str = "binary.toml";
+
 /// The stream file: `experiment_11`'s channel, its rocks and sill, and its flow.
 ///
 /// **Why this value.** Named for what it sets, as the other files are.

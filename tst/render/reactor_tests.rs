@@ -46,21 +46,31 @@ fn a_surface_swept_round_is_closed_with_its_normals_outward() {
     assert!(edges.values().all(|&n| n == 0));
 }
 
+/// ITER's vessel, which is the model's.
+const AS_MODELLED: Vessel = Vessel {
+    major_m: ITER.major_radius_m,
+    across: 1.0,
+};
+
 #[test]
 fn the_models_up_is_the_worlds_and_its_opening_stays_about_x() {
     let model = Model {
         corners: vec![[2.0, 0.0, 0.0], [0.0, 1.0, 3.0]],
         ..Model::default()
     };
-    let corners = machine_corners(&model, 0.5);
-    assert_eq!(corners[0], Vec3::new(1.0, 0.0, 0.0));
-    assert_eq!(corners[1], Vec3::new(0.0, 1.5, -0.5));
+    let half = Vessel {
+        major_m: 0.5 * ITER.major_radius_m,
+        across: 0.5,
+    };
+    let corners = machine_corners(&model, &half);
+    assert!(corners[0].distance(Vec3::new(1.0, 0.0, 0.0)) < 1e-6);
+    assert!(corners[1].distance(Vec3::new(0.0, 1.5, -0.5)) < 1e-6);
 }
 
 #[test]
 fn the_machine_as_modelled_goes_round_the_plasma_and_not_into_it() {
     let model = read_model(&models_dir().join("reactor.obj").to_string_lossy()).unwrap();
-    let corners = machine_corners(&model, 1.0);
+    let corners = machine_corners(&model, &AS_MODELLED);
     // Nothing in the opening but what stands at the middle, and nothing in the plasma.
     let plasma = Equilibrium::new(ITER, 0.0).unwrap();
     let inner = (ITER.major_radius_m - ITER.minor_radius_m) as f32;
@@ -79,9 +89,35 @@ fn the_machine_as_modelled_goes_round_the_plasma_and_not_into_it() {
 }
 
 #[test]
+fn round_a_slimmer_plasma_it_closes_in_without_touching_it() {
+    use crate::physics_utils::plasma::machine::Tokamak;
+    use crate::projects::fluids::constants::{REACTOR_LARGE, REACTOR_OWN};
+    let model = read_model(&models_dir().join("reactor.obj").to_string_lossy()).unwrap();
+    // The first design's is ITER's, only larger.
+    let own = Vessel::of(&REACTOR_OWN);
+    assert!((own.across - 7.0 / 6.2).abs() < 1e-9);
+    // How near the wall comes to the plasma's outer side, at its middle, over the plasma's half width.
+    let room = |machine: &Tokamak| {
+        let plasma = Equilibrium::new(*machine, 0.0).unwrap();
+        let edge = machine.major_radius_m + machine.minor_radius_m;
+        let mut nearest = f64::INFINITY;
+        for c in machine_corners(&model, &Vessel::of(machine)) {
+            let (r, z) = (f64::from(c.x.hypot(c.z)), f64::from(c.y));
+            assert!(!plasma.contains(r, z), "{c} is in the plasma");
+            if r > edge && z.abs() < 0.5 * machine.minor_radius_m {
+                nearest = nearest.min((r - edge) / machine.minor_radius_m);
+            }
+        }
+        nearest
+    };
+    let (iter, large) = (room(&ITER), room(&REACTOR_LARGE));
+    assert!((large / iter - 1.0).abs() < 0.05, "{large} {iter}");
+}
+
+#[test]
 fn the_lid_fills_the_opening_and_nothing_else() {
     let model = read_model(&models_dir().join("reactor_lid.obj").to_string_lossy()).unwrap();
-    let corners = machine_corners(&model, 1.0);
+    let corners = machine_corners(&model, &AS_MODELLED);
     let plasma = Equilibrium::new(ITER, 0.0).unwrap();
     let mut widest: f32 = 0.0;
     for c in &corners {
@@ -97,7 +133,7 @@ fn the_lid_fills_the_opening_and_nothing_else() {
     assert!((edge..edge + 10.0).contains(&widest), "{widest}");
     // Every coil of the eighteen is in one model or the other.
     let rest = read_model(&models_dir().join("reactor.obj").to_string_lossy()).unwrap();
-    let rest = machine_corners(&rest, 1.0);
+    let rest = machine_corners(&rest, &AS_MODELLED);
     for k in 0..18 {
         let turn = (20.0 * k as f32 + 10.0).to_radians();
         // The outer rim of its case.
@@ -116,7 +152,7 @@ fn the_lid_fills_the_opening_and_nothing_else() {
 fn what_goes_in_and_out_is_drawn_through_the_modelled_ports() {
     use crate::projects::fluids::constants::*;
     let model = read_model(&models_dir().join("reactor.obj").to_string_lossy()).unwrap();
-    let corners = machine_corners(&model, 1.0);
+    let corners = machine_corners(&model, &AS_MODELLED);
     // Whether the model has something within `near` of `(R, Z)`, at `degrees` or anywhere round.
     let has = |(r, z): (f64, f64), degrees: Option<f64>, near: f32| {
         corners.iter().any(|c| {
@@ -169,7 +205,7 @@ fn the_exhaust_goes_from_the_plates_to_the_pumps_through_no_wall() {
     use crate::projects::fluids::constants::*;
     use crate::projects::fluids::reactor_flow::{exhaust_paths, gas_paths};
     let model = read_model(&models_dir().join("reactor.obj").to_string_lossy()).unwrap();
-    let corners = machine_corners(&model, 1.0);
+    let corners = machine_corners(&model, &AS_MODELLED);
     // What is low enough to be met, but for the pellets' thin tube, which gas flows round.
     let low: Vec<[Vec3; 3]> = model
         .triangles

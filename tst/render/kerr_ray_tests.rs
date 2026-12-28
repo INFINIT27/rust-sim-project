@@ -325,6 +325,42 @@ fn the_shadow_seen_from_the_pole_is_bardeens_circle() {
 }
 
 #[test]
+fn the_shadow_is_as_wide_as_kerr_allows() {
+    // 6√3 without spin; with it, from 7% under that to as much. Alharazin and Panteleeva (2026), arXiv:2612.36072, Sec. IV.2.
+    let usual = 6.0 * 3.0f32.sqrt();
+    for (spin, sideways) in [
+        (0.0f32, 1.0f32),
+        (SPIN as f32, 1.0),
+        (SPIN as f32, 0.5),
+        (SPIN as f32, 0.0),
+    ] {
+        let mut hole = RayHole::new(f64::from(spin), 0.0).unwrap();
+        hole.max_crossings = u32::MAX;
+        let up = (1.0 - sideways * sideways).sqrt();
+        let camera = 1000.0 * Vec3::new(sideways, 0.0, up);
+        let above = Vec3::new(-up, 0.0, sideways);
+        // The mean over directions of the distance across, whatever its middle.
+        let across: f32 = (0..8)
+            .map(|k| {
+                let (sin, cos) = (k as f32 * std::f32::consts::PI / 8.0).sin_cos();
+                let side = cos * Vec3::Y + sin * above;
+                shadow_edge(&hole, camera, side) + shadow_edge(&hole, camera, -side)
+            })
+            .sum::<f32>()
+            / 8.0;
+        let off = across / usual - 1.0;
+        println!("spin {spin}, {sideways}: {off}");
+        assert!(
+            (-0.075..0.005).contains(&off),
+            "spin {spin}, {sideways}: {off}"
+        );
+        if spin == 0.0 {
+            assert!(off.abs() < 0.005, "{off}");
+        }
+    }
+}
+
+#[test]
 fn face_on_the_redshift_is_the_orbits_time_dilation() {
     // Light reaching the axis has no angular momentum about it, so the Doppler term vanishes and
     // `g = 1/(lapse · u^t)`, with `u^t` the circular orbit's.

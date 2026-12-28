@@ -81,6 +81,8 @@ pub enum SettingsTab {
     Collisions,
     /// `wormhole.toml`: the shape of the wormhole.
     Wormhole,
+    /// The two black holes' orbit, `binary.toml`.
+    Binary,
     /// `spacecraft.toml`.
     Spacecraft,
     /// `stream.toml`: `experiment_11`.
@@ -95,7 +97,7 @@ pub enum SettingsTab {
 
 impl SettingsTab {
     /// Every tab, in the order the Settings page lists them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Controls,
         Self::Video,
         Self::Camera,
@@ -103,6 +105,7 @@ impl SettingsTab {
         Self::Trails,
         Self::Collisions,
         Self::Wormhole,
+        Self::Binary,
         Self::Spacecraft,
         Self::Stream,
         Self::Creek,

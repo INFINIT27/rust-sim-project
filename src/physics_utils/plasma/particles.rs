@@ -46,6 +46,11 @@
 //! turning, and slows it. What turning does to how well heat is held is left out: the fit for that is of
 //! plasmas that turned.
 //!
+//! # Crashes and bursts
+//!
+//! What is worked out here is smooth. The core's crashes ([`Lifecycle::crashed`]) and the edge's bursts
+//! ([`Lifecycle::burst`]) are events apart from it, as pellets are: [`super::instabilities`].
+//!
 //! # Coming back from the wall
 //!
 //! `τ_p` and `τ_α` are long because most of what reaches the divertor's plates comes back: they are times to
@@ -65,6 +70,7 @@ use super::constants::{
     LONGEST_HEAT_HOLD_S, MAX_REACTIVITY_KEV, NEUTRON, PELLET_ARRIVES, THINNEST_M3, TRITON,
 };
 use super::fusion::Reaction;
+use super::instabilities::{Burst, Bursts, Core, Sawteeth, SEEPS};
 use super::pellet::Pellet;
 use super::power::{Discharge, Heat, Mode, PowerFlow};
 
@@ -240,6 +246,10 @@ pub struct Plasma {
     pub spin_kg_m2_s: f64,
     /// Which of its two states it is in.
     pub mode: Mode,
+    /// How its core stands between two crashes.
+    pub core: Core,
+    /// The heat its edge has held back for the next burst: counted in its electrons' and ions'.
+    pub due_j: f64,
 }
 
 impl Plasma {
@@ -302,12 +312,16 @@ pub struct Lifecycle {
     pub torque: Torque,
     /// Which mode it is in.
     pub edge: Edge,
+    /// The crashes of its core. `None`: it has none.
+    pub sawteeth: Option<Sawteeth>,
+    /// The bursts of its edge while it is in H-mode. `None`: what they would take seeps out.
+    pub bursts: Option<Bursts>,
 }
 
 /// The state and the tally as numbers to integrate: deuterium, tritium, helium; the heat of electrons, ions and fast
 /// helium; the same three kinds in the divertor; reactions, gas let in, pumped away (three);
-/// angular momentum.
-type Numbers = [f64; 15];
+/// angular momentum; the heat held back for the next burst.
+type Numbers = [f64; 16];
 
 impl Lifecycle {
     /// The electrons `contents` come with, impurities' too.
@@ -349,10 +363,24 @@ impl Lifecycle {
         }
     }
 
+    /// The discharge `plasma` is: what it is made of, in its mode, with its core as it stands.
+    pub fn discharge_in(&self, plasma: &Plasma) -> Discharge {
+        Discharge {
+            mode: plasma.mode,
+            core: plasma.core,
+            ..self.discharge_of(&plasma.contents)
+        }
+    }
+
     /// The hottest average temperature whose power is known: its middle is at [`MAX_REACTIVITY_KEV`].
     pub fn hottest_kev(&self) -> f64 {
+        Self::hottest_in_kev(&self.discharge)
+    }
+
+    /// The same, of `discharge`, whose core may be the more peaked.
+    fn hottest_in_kev(discharge: &Discharge) -> f64 {
         // A hair under, so rounding does not put the middle over.
-        MAX_REACTIVITY_KEV / self.discharge.temperature_at_kev(1.0, 0.0) * (1.0 - 1.0e-12)
+        MAX_REACTIVITY_KEV / discharge.temperature_at_kev(1.0, 0.0) * (1.0 - 1.0e-12)
     }
 
     /// `contents` at an average of `kev`, electrons and ions alike, over an empty divertor, with no helium
@@ -370,13 +398,15 @@ impl Lifecycle {
                 Edge::Kept(mode) => mode,
                 Edge::Follows => Mode::Low,
             },
+            core: Core::default(),
+            due_j: 0.0,
         }
     }
 
     /// How hot `plasma` is, made as `discharge` says, no hotter than [`hottest_kev`](Self::hottest_kev).
     fn heat(&self, discharge: &Discharge, plasma: &Plasma) -> Heat {
         let [electrons, ions] = discharge.heat_capacities_j_kev();
-        let most = self.hottest_kev();
+        let most = Self::hottest_in_kev(discharge);
         Heat {
             electrons_kev: (plasma.electrons_j / electrons).clamp(0.0, most),
             ions_kev: (plasma.ions_j / ions).clamp(0.0, most),
@@ -387,10 +417,7 @@ impl Lifecycle {
     /// `plasma`'s discharge, how hot it is, no hotter than [`hottest_kev`](Self::hottest_kev), and where its power
     /// goes.
     pub fn look(&self, plasma: &Plasma) -> (Discharge, Heat, PowerFlow) {
-        let discharge = Discharge {
-            mode: plasma.mode,
-            ..self.discharge_of(&plasma.contents)
-        };
+        let discharge = self.discharge_in(plasma);
         let heat = self.heat(&discharge, plasma);
         let flow = discharge
             .flow(heat)
@@ -402,7 +429,7 @@ impl Lifecycle {
     /// nearer to one temperature. Exact but for the rates being those at its start, so it holds
     /// however quick they are: in a cold plasma, far quicker than a step.
     fn shared(&self, plasma: &Plasma, span_s: f64) -> Plasma {
-        let discharge = self.discharge_of(&plasma.contents);
+        let discharge = self.discharge_in(plasma);
         let sharing = discharge.sharing(self.heat(&discharge, plasma));
         let gone = |rate: f64| -(-rate * span_s).exp_m1();
         let given = plasma.fast_j * gone(1.0 / sharing.fast_s);
@@ -446,6 +473,64 @@ impl Lifecycle {
         Some((next, tally))
     }
 
+    /// `plasma`'s core `since_s` after its last crash. Its heat stays as it is.
+    pub fn crashed(&self, plasma: &Plasma, since_s: f64) -> Plasma {
+        let core = self.sawteeth.map_or(Core::default(), |s| {
+            let discharge = self.discharge_in(plasma);
+            let core = s.core(since_s, discharge.edge_safety_factor());
+            Core {
+                flattened: core.flattened.max(-discharge.steepest(core.mixed)),
+                ..core
+            }
+        });
+        Plasma { core, ..*plasma }
+    }
+
+    /// The burst `plasma`'s edge has, once enough heat is due for one, or the several it is due for: the plasma after, and them. They take what would
+    /// have leaked in the time that heat was held back: as much of the ions and of the turning as heat, so that on the whole
+    /// a plasma with bursts keeps all three as long as one without. That a real one takes them in that measure is **chosen**.
+    pub fn burst(&self, plasma: &Plasma) -> Option<(Plasma, Burst)> {
+        let bursts = self.bursts.filter(|_| plasma.mode == Mode::High)?;
+        let density_m3 = self.electrons(&plasma.contents) / self.discharge.volume_m3;
+        let one = bursts.heat_j(&self.discharge.machine, density_m3, plasma.thermal_j());
+        if density_m3 <= THINNEST_M3 || plasma.due_j <= 0.0 || plasma.due_j < one {
+            return None;
+        }
+        let (discharge, _, flow) = self.look(plasma);
+        let count = (plasma.due_j / one).floor().max(1.0);
+        let heat_j = (count * one).min(0.5 * flow.thermal_j);
+        let held_s = heat_j / flow.leaked_w;
+        let gone = self
+            .leaving(&plasma.contents, &discharge, &flow)
+            .times(held_s);
+        let left = 1.0 - heat_j / flow.thermal_j;
+        let next = Plasma {
+            contents: plasma.contents.plus(&gone.times(-1.0)),
+            gas: plasma.gas.plus(&gone),
+            electrons_j: plasma.electrons_j * left,
+            ions_j: plasma.ions_j * left,
+            spin_kg_m2_s: plasma.spin_kg_m2_s
+                * (1.0 - held_s / flow.confinement_s.min(LONGEST_HEAT_HOLD_S)).max(0.0)
+                + self.torque.own_nm_w * heat_j,
+            due_j: plasma.due_j - heat_j,
+            ..*plasma
+        };
+        let burst = Burst {
+            heat_j: heat_j / count,
+            count: count as u32,
+        };
+        Some((next, burst))
+    }
+
+    /// The share of what leaks that seeps out in `mode`, and does not wait for a burst.
+    fn seeps(&self, mode: Mode) -> f64 {
+        if self.bursts.is_some() && mode == Mode::High {
+            SEEPS
+        } else {
+            1.0
+        }
+    }
+
     /// Ions a second that leave `plasma` for good, of each kind: what comes back from the plates is as if it
     /// had never left.
     pub fn leaving_per_s(&self, plasma: &Plasma) -> Contents {
@@ -470,8 +555,8 @@ impl Lifecycle {
     }
 
     /// What `numbers` change by a second, but for the heat the plasma's parts give each other
-    /// ([`shared`](Self::shared)).
-    fn rates(&self, numbers: &Numbers, mode: Mode, heating_w: f64) -> Numbers {
+    /// ([`shared`](Self::shared)). Its mode and its core are `was`'s.
+    fn rates(&self, numbers: &Numbers, was: &Plasma, heating_w: f64) -> Numbers {
         let ions = |at: usize| Contents {
             deuterium: numbers[at].max(0.0),
             tritium: numbers[at + 1].max(0.0),
@@ -484,10 +569,15 @@ impl Lifecycle {
             ions_j: numbers[4].max(0.0),
             fast_j: numbers[5].max(0.0),
             spin_kg_m2_s: numbers[14],
-            mode,
+            due_j: numbers[15],
+            ..*was
         };
         let (discharge, _, flow) = self.look(&plasma);
-        let out = self.leaving(&plasma.contents, &discharge, &flow);
+        let seeps = self.seeps(plasma.mode);
+        let out = self
+            .leaving(&plasma.contents, &discharge, &flow)
+            .times(seeps);
+        let leaked_w = seeps * flow.leaked_w;
         let fused = flow.fusion_w / Reaction::DeuteriumTritium.energy_j();
         let let_in = self.supply.gas_per_s;
         let reaching = if discharge.electron_density_m3 > THINNEST_M3 {
@@ -504,11 +594,8 @@ impl Lifecycle {
             reaching - fused - out.deuterium,
             -fused - out.tritium,
             fused - out.helium,
-            flow.driving.ohmic_w + heating_w
-                - to_ions_w
-                - flow.radiated_w
-                - electrons * flow.leaked_w,
-            to_ions_w - (1.0 - electrons) * flow.leaked_w,
+            flow.driving.ohmic_w + heating_w - to_ions_w - flow.radiated_w - electrons * leaked_w,
+            to_ions_w - (1.0 - electrons) * leaked_w,
             flow.charged_w,
             out.deuterium + let_in - reaching - pumped.deuterium,
             out.tritium - pumped.tritium,
@@ -518,13 +605,14 @@ impl Lifecycle {
             pumped.deuterium,
             pumped.tritium,
             pumped.helium,
-            self.torque.beams_nm_w * heating_w + self.torque.own_nm_w * flow.leaked_w
-                - plasma.spin_kg_m2_s / flow.confinement_s.min(LONGEST_HEAT_HOLD_S),
+            self.torque.beams_nm_w * heating_w + self.torque.own_nm_w * leaked_w
+                - seeps * plasma.spin_kg_m2_s / flow.confinement_s.min(LONGEST_HEAT_HOLD_S),
+            flow.leaked_w - leaked_w,
         ]
     }
 
     /// `plasma` `step_s` later with `heating_w` from outside, by one fourth-order Runge–Kutta step between two halves
-    /// of the sharing of its heat, and what went in and out meanwhile, but for pellets ([`fire`](Self::fire)). Kept between `coldest_kev` and [`hottest_kev`](Self::hottest_kev);
+    /// of the sharing of its heat, and what went in and out meanwhile, but for pellets ([`fire`](Self::fire)) and bursts ([`burst`](Self::burst)). Kept between `coldest_kev` and [`hottest_kev`](Self::hottest_kev);
     /// the last says whether it would have gone past that. `step_s` should be well under `τ_E`.
     pub fn advance(
         &self,
@@ -535,8 +623,9 @@ impl Lifecycle {
     ) -> (Plasma, Tally, bool) {
         let plasma = self.shared(plasma, 0.5 * step_s);
         let (c, g) = (plasma.contents, plasma.gas);
-        let mut start = [0.0; 15];
+        let mut start = [0.0; 16];
         start[14] = plasma.spin_kg_m2_s;
+        start[15] = plasma.due_j;
         start[..3].copy_from_slice(&[c.deuterium, c.tritium, c.helium]);
         start[3..6].copy_from_slice(&[plasma.electrons_j, plasma.ions_j, plasma.fast_j]);
         start[6..9].copy_from_slice(&[g.deuterium, g.tritium, g.helium]);
@@ -544,10 +633,10 @@ impl Lifecycle {
             std::array::from_fn(|i| start[i] + span * rates[i])
         };
         let mode = plasma.mode;
-        let k1 = self.rates(&start, mode, heating_w);
-        let k2 = self.rates(&after(&k1, 0.5 * step_s), mode, heating_w);
-        let k3 = self.rates(&after(&k2, 0.5 * step_s), mode, heating_w);
-        let k4 = self.rates(&after(&k3, step_s), mode, heating_w);
+        let k1 = self.rates(&start, &plasma, heating_w);
+        let k2 = self.rates(&after(&k1, 0.5 * step_s), &plasma, heating_w);
+        let k3 = self.rates(&after(&k2, 0.5 * step_s), &plasma, heating_w);
+        let k4 = self.rates(&after(&k3, step_s), &plasma, heating_w);
         let end: Numbers = std::array::from_fn(|i| {
             start[i] + step_s / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i])
         });
@@ -563,11 +652,14 @@ impl Lifecycle {
             ions_j: end[4].max(0.0),
             fast_j: end[5].max(0.0),
             spin_kg_m2_s: end[14],
-            mode,
+            // What a mode with no bursts was still owed stays in it.
+            due_j: if self.seeps(mode) < 1.0 { end[15] } else { 0.0 },
+            ..plasma
         };
         next = self.shared(&next, 0.5 * step_s);
-        let [electrons, ions_hold] = self.discharge_of(&next.contents).heat_capacities_j_kev();
-        let most = self.hottest_kev();
+        let made = self.discharge_in(&next);
+        let [electrons, ions_hold] = made.heat_capacities_j_kev();
+        let most = Self::hottest_in_kev(&made);
         let beyond = next.electrons_j > most * electrons || next.ions_j > most * ions_hold;
         next.electrons_j = next
             .electrons_j

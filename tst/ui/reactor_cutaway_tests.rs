@@ -7,6 +7,7 @@ use crate::physics_utils::plasma::constants::ITER;
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::projects::fluids::gas::models_dir;
 use crate::projects::fluids::reactor::hold;
+use crate::projects::fluids::reactor_parts::loads;
 
 #[test]
 fn figures_read_in_the_unit_that_suits_them() {
@@ -74,7 +75,10 @@ fn the_picture_has_the_plasma_in_both_halves_and_the_machine_round_it() {
     let [cooler, _] = at(6.38, -4.27);
     assert!(hot.r() > cooler.r(), "{hot:?} {cooler:?}");
     // And the table has a row a part.
-    let rows = cut_rows(&burn, &loads);
+    let rows = cut_rows(&burn, &loads, &[Harm::Plates]);
     println!("cut rows {rows:?}");
     assert_eq!(rows.len(), 1 + Part::NAMED.len());
+    let harmed: Vec<_> = rows.iter().filter(|r| r[0].contains("harmed")).collect();
+    assert_eq!(harmed.len(), 1);
+    assert!(harmed[0][0].starts_with(Part::Target.label()));
 }

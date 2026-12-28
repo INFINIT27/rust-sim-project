@@ -81,13 +81,12 @@ fn gas_is_not_drawn_where_the_room_it_goes_round_in_is_cut_away() {
 
 #[test]
 fn what_leaves_goes_round_the_plasma_to_both_plates_and_ends_at_a_pump() {
-    for (held, scale) in [
-        (&iter().0, 1.0),
-        (
-            &made(ReactorMachine::Sparc, 7.0).0,
-            SPARC.major_radius_m / ITER.major_radius_m,
-        ),
+    for (held, machine) in [
+        (&iter().0, ITER),
+        (&made(ReactorMachine::Sparc, 7.0).0, SPARC),
+        (&made(ReactorMachine::Large, 12.0).0, REACTOR_LARGE),
     ] {
+        let vessel = Vessel::of(&machine);
         let e = &held.equilibrium;
         assert_eq!(held.exhaust.len(), REACTOR_EXHAUST_WAYS, "none is lost");
         assert_eq!(held.gas.len(), 2 * REACTOR_GAS_VALVES_DEG.len());
@@ -99,8 +98,8 @@ fn what_leaves_goes_round_the_plasma_to_both_plates_and_ends_at_a_pump() {
                 assert!(!e.contains(r, z), "({r}, {z}) is in the plasma");
             }
             let (r, z, around) = polar(*path.points().last().unwrap());
-            let (to_r, to_z) = REACTOR_DUCT_M[REACTOR_DUCT_M.len() - 1];
-            assert!((r - scale * to_r).abs() < 1e-9 && (z - scale * to_z).abs() < 1e-9);
+            let (to_r, to_z) = vessel.place(REACTOR_DUCT_M[REACTOR_DUCT_M.len() - 1]);
+            assert!((r - to_r).abs() < 1e-9 && (z - to_z).abs() < 1e-9);
             assert!(REACTOR_PUMPS_DEG.iter().any(|d| {
                 let off = (around - d.to_radians()).rem_euclid(TAU);
                 off.min(TAU - off) < 1e-9
@@ -108,8 +107,9 @@ fn what_leaves_goes_round_the_plasma_to_both_plates_and_ends_at_a_pump() {
             // Where it met a plate: the last point before the way under the divertor.
             let ways = path.points().len() - REACTOR_TURN_POINTS - (REACTOR_DUCT_M.len() - 1);
             let (r, z, _) = polar(path.points()[ways - 1]);
-            assert!(is_at_plate(r / scale, z / scale));
-            sides[usize::from(r > scale * REACTOR_DOME_M.0)] += 1;
+            let (r, z) = vessel.model((r, z));
+            assert!(is_at_plate(r, z));
+            sides[usize::from(r > REACTOR_DOME_M.0)] += 1;
         }
         assert!(sides[0] >= 12 && sides[1] >= 12, "{sides:?}");
     }
