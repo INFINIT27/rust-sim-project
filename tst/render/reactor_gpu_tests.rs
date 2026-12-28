@@ -47,6 +47,7 @@ fn settings() -> ReactorSettings {
         show_glow: true,
         show_machine: true,
         show_cutaway: true,
+        show_hall: true,
         disruptions: false,
         protection: false,
         cut_open: true,

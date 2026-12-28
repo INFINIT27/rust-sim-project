@@ -2204,3 +2204,74 @@ pub const REACTOR_LIGHTS: (usize, f32) = (6, 6.0e5);
 ///
 /// **If you change it.** The cut faces `+X`: from behind, only coils show.
 pub const REACTOR_CAMERA: ([f32; 3], [f32; 3]) = ([19.5, 7.0, 10.5], [1.5, -0.4, 0.0]);
+
+/// Where the camera is taken to see the coils and their braces from outside, and what it looks at, as [`REACTOR_CAMERA`].
+///
+/// **Why this value.** **Chosen**: on the side away from the turbine hall and clear of the opening, near enough to follow the arrows.
+///
+/// **Used by.** [`reactor_look_system`](crate::render::reactor::reactor_look_system).
+///
+/// **If you change it.** Nearer than `16`, and it is among the rings.
+pub const REACTOR_OUTSIDE_CAMERA: ([f32; 3], [f32; 3]) = ([-9.0, 5.5, 21.0], [-1.5, -0.6, 5.0]);
+
+/// Where the camera stands to see the turbine hall, and what it looks at, in metres in the hall as `tools/blender/turbine_hall.py` has it, `z` up.
+///
+/// **Why this value.** From beside its pylon, with the way of the heat from the machine on the left to the wires on the right. **Chosen.**
+///
+/// **Used by.** [`crate::render::reactor::reactor_look_system`].
+///
+/// **If you change it.** Only where one is taken: the camera flies from there.
+pub const REACTOR_HALL_CAMERA: ([f64; 3], [f64; 3]) = ([52.0, -38.0, 24.0], [2.0, -4.0, 3.0]);
+
+/// Room for as many streaks of each of the hall's streams.
+///
+/// **Why this value.** The hot salt's at `600 MW` are some seventy, the gas's a hundred: room for twice our largest.
+///
+/// **Used by.** [`crate::render::reactor_hall::DrawnHall`].
+///
+/// **If you change it.** All are written every frame. With less, each stands for more sooner.
+pub const REACTOR_HALL_ROOM: usize = 320;
+
+/// How many sides a pipe of the hall is drawn with.
+///
+/// **Why this value.** Round, from as near as the camera goes.
+///
+/// **Used by.** [`crate::render::reactor_hall::pipe_mesh`].
+///
+/// **If you change it.** Fewer show corners.
+pub const REACTOR_HALL_PIPE_SIDES: u32 = 20;
+
+/// How clear the hall's pipes are: how much of what is behind each hides.
+///
+/// **Why this value.** **Chosen**: what flows shows, and so does the pipe.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** At `1` nothing is seen to flow.
+pub const REACTOR_HALL_PIPE_HIDES: f32 = 0.28;
+
+/// How each of [`Stream::ALL`](crate::projects::fluids::reactor_hall::Stream::ALL) looks, as [`REACTOR_LOOKS`].
+///
+/// **Why this value.** **Chosen**: from orange, the hottest, to blue, the coolest; electricity yellow.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** The panel's words for them too.
+pub const REACTOR_HALL_LOOKS: [([f32; 4], [f32; 2]); 7] = [
+    ([1.00, 0.30, 0.03, 4.0], [0.11, 1.8]),
+    ([0.75, 0.10, 0.22, 3.0], [0.11, 1.8]),
+    ([1.00, 0.45, 0.10, 4.0], [0.09, 1.8]),
+    ([0.70, 0.30, 0.60, 3.0], [0.09, 1.8]),
+    ([0.15, 0.45, 1.00, 3.0], [0.09, 1.8]),
+    ([0.30, 0.80, 0.95, 2.0], [0.09, 1.8]),
+    ([1.00, 0.85, 0.20, 4.0], [0.06, 1.8]),
+];
+
+/// How much of the solenoid's flux is used before the forces are worked out again, in webers.
+///
+/// **Why this value.** **Chosen**: a fiftieth of ITER's; the solenoid's own forces change by about as much.
+///
+/// **Used by.** [`reactor_strain_system`](crate::render::reactor_strain::reactor_strain_system).
+///
+/// **If you change it.** It takes some ten milliseconds of another thread each time.
+pub const REACTOR_FLUX_FOLLOWS: f64 = 5.0;

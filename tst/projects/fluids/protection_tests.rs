@@ -212,7 +212,10 @@ fn what_cannot_be_saved_is_ended_gently_and_in_time() {
             run.burn.plasma,
         );
         let window = match machine {
-            ReactorMachine::Iter | ReactorMachine::Own | ReactorMachine::Large => 0.05..0.15,
+            ReactorMachine::Iter
+            | ReactorMachine::Own
+            | ReactorMachine::Large
+            | ReactorMachine::Largest => 0.05..0.15,
             ReactorMachine::Sparc => 3.2e-3..0.04,
         };
         assert!(window.contains(&end.current_s), "{}", end.current_s);
@@ -459,6 +462,7 @@ fn our_own_burn_on_without_using_any_flux_or_filling_anything() {
     burns_on(ReactorMachine::Own, 1.8e8..3.2e8, 0.8);
     // Denser by design, 0.85 of what it can be, and a little over that after each pellet: under where its fuel is held back.
     burns_on(ReactorMachine::Large, 4.0e8..6.0e8, REACTOR_HOLDS_AT);
+    burns_on(ReactorMachine::Largest, 6.5e8..9.0e8, REACTOR_HOLDS_AT);
 }
 
 /// `machine`, once up, goes on as it is, fusing between `fuses` watts and no denser than `dense` of the limit.

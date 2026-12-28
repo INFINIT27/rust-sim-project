@@ -1,0 +1,37 @@
+# Linear base colour (Kd), roughness (Pr) and metalness (Pm).
+newmtl floor
+Kd 0.2 0.2 0.205
+Pr 0.9
+Pm 0.0
+newmtl frame_steel
+Kd 0.1 0.16 0.24
+Pr 0.5
+Pm 0.5
+newmtl salt_steel
+Kd 0.44 0.4 0.35
+Pr 0.35
+Pm 0.85
+newmtl gas_steel
+Kd 0.47 0.5 0.54
+Pr 0.3
+Pm 0.85
+newmtl machine_paint
+Kd 0.05 0.2 0.3
+Pr 0.4
+Pm 0.2
+newmtl generator_paint
+Kd 0.42 0.3 0.06
+Pr 0.4
+Pm 0.2
+newmtl bolted
+Kd 0.22 0.24 0.27
+Pr 0.45
+Pm 0.8
+newmtl insulator
+Kd 0.4 0.2 0.12
+Pr 0.25
+Pm 0.0
+newmtl tower_wall
+Kd 0.42 0.43 0.43
+Pr 0.8
+Pm 0.0

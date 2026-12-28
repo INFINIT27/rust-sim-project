@@ -1,7 +1,9 @@
 //! Tests for [`crate::projects::fluids::reactor_design`], `#[path]`-included into it: that our own reactor is what the search for it came to.
 
 use super::*;
-use crate::physics_utils::plasma::constants::{ROUTE_HELIUM, ROUTE_SALT, ROUTE_WATER};
+use crate::physics_utils::plasma::constants::{
+    LONG_LEG, ROUTE_HELIUM, ROUTE_SALT, ROUTE_WATER, SHORT_LEG,
+};
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::projects::fluids::reactor::{hold, ReactorMachine};
 
@@ -20,6 +22,8 @@ const CHOSEN: Candidate = Candidate {
     girth: 1.0,
     coils: REACTOR_OWN_COILS,
     route: ROUTE_SALT,
+    leg: SHORT_LEG,
+    confinement: 1.0,
 };
 
 #[test]
@@ -43,6 +47,7 @@ const LARGE: Candidate = Candidate {
     edge_q: 5.0,
     crowded: 0.85,
     heating_mw: 100.0,
+    leg: LONG_LEG,
     ..CHOSEN
 };
 
@@ -50,13 +55,52 @@ const LARGE: Candidate = Candidate {
 fn the_second_could_burn_without_end_and_feed_the_grid() {
     let found = appraise(&LARGE, volume_m3()).unwrap();
     assert!(found.is_endless(), "{found:?}");
-    assert!((6.0e7..9.0e7).contains(&found.grid_w), "{found:?}");
+    assert!((3.0e7..5.0e7).contains(&found.grid_w), "{found:?}");
     let large = REACTOR_LARGE;
     assert!((found.machine.current_a / large.current_a - 1.0).abs() < 0.01);
     assert!((found.machine.minor_radius_m / large.minor_radius_m - 1.0).abs() < 1.0e-9);
     assert_eq!(found.machine.field_t, large.field_t);
     assert!((found.density_m3 / (1.0e20 * REACTOR_LARGE_RUN.0) - 1.0).abs() < 0.02);
     assert_eq!(LARGE.heating_mw, REACTOR_LARGE_RUN.1);
+}
+
+/// The third, as it was asked about.
+const LARGEST: Candidate = Candidate {
+    major_radius_m: 12.0,
+    girth: 0.65,
+    field_t: 8.0,
+    edge_q: 4.5,
+    heating_mw: 110.0,
+    ..LARGE
+};
+
+#[test]
+fn the_third_could_too_and_goes_on_driving_its_current_if_it_holds_its_heat_worse() {
+    let found = appraise(&LARGEST, volume_m3()).unwrap();
+    assert!(found.is_endless(), "{found:?}");
+    assert!((1.3e8..1.7e8).contains(&found.grid_w), "{found:?}");
+    let ours = REACTOR_LARGEST;
+    let current = found.machine.current_a / ours.current_a;
+    assert!((current - 1.0).abs() < 0.01, "{current}");
+    assert!((found.machine.minor_radius_m / ours.minor_radius_m - 1.0).abs() < 1.0e-9);
+    assert_eq!(found.machine.field_t, ours.field_t);
+    let density = found.density_m3 / (1.0e20 * REACTOR_LARGEST_RUN.0);
+    assert!((density - 1.0).abs() < 0.02, "{density}");
+    assert_eq!(LARGEST.heating_mw, REACTOR_LARGEST_RUN.1);
+    // A fifth worse: it still pays and still needs no flux, but with next to nothing to spare; with all its launchers on, it keeps every margin.
+    let worse = |heating_mw: f64| {
+        let asked = Candidate {
+            confinement: 0.8,
+            heating_mw,
+            ..LARGEST
+        };
+        appraise(&asked, volume_m3()).unwrap()
+    };
+    let [as_run, all_on] = [LARGEST.heating_mw, 125.0].map(worse);
+    println!("{as_run:?}\n{all_on:?}");
+    assert!(as_run.driven > 1.0 && as_run.grid_w > 0.0, "{as_run:?}");
+    assert!(!as_run.is_endless());
+    assert!(all_on.is_endless() && all_on.grid_w > 0.0, "{all_on:?}");
 }
 
 #[test]
@@ -315,7 +359,7 @@ fn a_larger_one_with_salt_would_burn_without_end_and_feed_the_grid() {
     };
     let found = appraise(&larger, volume_m3()).unwrap();
     assert!(found.is_endless(), "{found:?}");
-    assert!((40.0e6..80.0e6).contains(&found.grid_w), "{found:?}");
+    assert!((10.0e6..25.0e6).contains(&found.grid_w), "{found:?}");
     // With the blanket of the EU's DEMO it would not fit ITER's coils, nor give anything.
     let water = Candidate {
         coils: REACTOR_OWN_COILS.behind(ROUTE_WATER.blanket_m),
@@ -362,5 +406,143 @@ fn the_finer_search() {
             c.major_radius_m, c.girth, c.field_t, c.edge_q, c.crowded, c.heating_mw, a.fusion_w * 1.0e-6, a.plates, a.neon, a.leg.field_t, a.grid_w * 1.0e-6
         );
     }
-    assert_eq!(found[0].0, LARGE);
+    assert_eq!(
+        found[0].0,
+        Candidate {
+            leg: SHORT_LEG,
+            ..LARGE
+        }
+    );
+}
+
+/// What a long leg would allow, in larger and slimmer machines than were looked at for our second: `cargo test --release -- --ignored the_search_past_the_edge --nocapture`.
+#[test]
+#[ignore = "a survey, not a check"]
+fn the_search_past_the_edge() {
+    let volume_m3 = volume_m3();
+    let sizes = [9.0, 10.0, 11.0, 12.0, 14.0];
+    let mut asked = Vec::new();
+    for major_radius_m in sizes {
+        for girth in [0.5, 0.65, 0.75, 0.85] {
+            for field_t in [6.5, 7.0, 7.5, 8.0, 8.5] {
+                for edge_q in [4.0, 4.5, 5.0] {
+                    for crowded in [0.7, 0.75, 0.8, 0.85] {
+                        for heating_mw in [90.0, 100.0, 110.0, 120.0] {
+                            asked.push(Candidate {
+                                major_radius_m,
+                                girth,
+                                field_t,
+                                edge_q,
+                                crowded,
+                                heating_mw,
+                                leg: LONG_LEG,
+                                ..LARGE
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut found = appraised(&asked, volume_m3);
+    found.retain(|(_, a)| a.is_endless());
+    println!("{} of {}", found.len(), asked.len());
+    for size in sizes {
+        for most_neon in [2.0, f64::INFINITY] {
+            let best = found
+                .iter()
+                .filter(|(c, a)| c.major_radius_m == size && a.neon <= most_neon)
+                .max_by(|x, y| x.1.grid_w.total_cmp(&y.1.grid_w));
+            if let Some((c, a)) = best {
+                println!(
+                    "{size} m by {:.2}, {} T, q {}, {:.1} MA, {} of the density, {} MW in, {:.0} out, plates {:.2}, neon {:.1}, coils {:.1} T, grid {:.0} MW",
+                    a.machine.minor_radius_m, c.field_t, c.edge_q, a.machine.current_a * 1.0e-6, c.crowded, c.heating_mw, a.fusion_w * 1.0e-6, a.plates, a.neon, a.leg.field_t, a.grid_w * 1.0e-6
+                );
+                // And if it holds its heat worse.
+                for confinement in [0.9, 0.8] {
+                    if let Some(a) = appraise(&Candidate { confinement, ..*c }, volume_m3) {
+                        println!(
+                            "    at {confinement}: grid {:.0} MW, driven {:.2}, endless {}",
+                            a.grid_w * 1.0e-6,
+                            a.driven,
+                            a.is_endless()
+                        );
+                    }
+                }
+            }
+        }
+    }
+    println!("ours: {:?}", appraise(&LARGE, volume_m3));
+}
+
+/// Our third, of `12 m`: the one that gives the grid most though its plasma hold its heat a fifth worse than the fit has it, and is still without end:
+/// `cargo test --release -- --ignored the_search_at_twelve_metres --nocapture`.
+#[test]
+#[ignore = "a survey, not a check"]
+fn the_search_at_twelve_metres() {
+    let volume_m3 = volume_m3();
+    let mut asked = Vec::new();
+    for girth in [0.6, 0.65, 0.7, 0.75, 0.8] {
+        for field_t in [7.5, 8.0, 8.5] {
+            for edge_q in [4.0, 4.5, 5.0, 5.5] {
+                for crowded in [0.75, 0.8, 0.85] {
+                    for heating_mw in [100.0, 110.0, 120.0, 130.0, 140.0] {
+                        asked.push(Candidate {
+                            major_radius_m: 12.0,
+                            girth,
+                            field_t,
+                            edge_q,
+                            crowded,
+                            heating_mw,
+                            ..LARGE
+                        });
+                    }
+                }
+            }
+        }
+    }
+    let mut found = appraised(&asked, volume_m3);
+    found.retain(|(_, a)| a.is_endless());
+    println!("{} of {} endless", found.len(), asked.len());
+    let worse = |confinement: f64, c: &Candidate| Candidate { confinement, ..*c };
+    let asked: Vec<_> = found.iter().map(|(c, _)| worse(0.8, c)).collect();
+    let mut still = appraised(&asked, volume_m3);
+    still.sort_by(|x, y| y.1.grid_w.total_cmp(&x.1.grid_w));
+    println!("best at 0.8, whatever its margins:");
+    let told = |c: &Candidate, a: &Appraisal| {
+        println!(
+            "at {}: by {:.2}, {} T, q {}, {:.1} MA, {} of the density, {} MW in, {:.0} out, driven {:.2}, plates {:.2}, neon {:.1}, coils {:.1} T, bore {:.1} m, grid {:.0} MW, endless {}",
+            c.confinement, a.machine.minor_radius_m, c.field_t, c.edge_q, a.machine.current_a * 1.0e-6, c.crowded, c.heating_mw, a.fusion_w * 1.0e-6, a.driven, a.plates, a.neon, a.leg.field_t, a.bore_m, a.grid_w * 1.0e-6, a.is_endless()
+        );
+    };
+    let both = |c: &Candidate| {
+        for confinement in [1.0, 0.9, 0.8] {
+            let c = worse(confinement, c);
+            if let Some(a) = appraise(&c, volume_m3) {
+                told(&c, &a);
+            }
+        }
+    };
+    still.iter().take(3).for_each(|(c, _)| both(c));
+    still.retain(|(_, a)| a.is_endless());
+    println!("{} endless at 0.8 too, the best of them:", still.len());
+    still.iter().take(4).for_each(|(c, _)| both(c));
+}
+
+#[test]
+fn what_a_plant_needs_grows_with_it_but_not_all_of_it() {
+    let [cold, buildings, rest] = REACTOR_NEEDS_W;
+    // ITER's own, less its cooling water.
+    assert!((own_needs_w(&ITER) - (88.2e6 - 46.1e6)).abs() < 1.0);
+    let [first, second] = [REACTOR_OWN, REACTOR_LARGE].map(|m| own_needs_w(&m));
+    assert!((first - 50.9e6).abs() < 0.5e6, "{first}");
+    assert!((second - 76.3e6).abs() < 0.5e6, "{second}");
+    // As much larger every way: its surface is as the square.
+    let twice = Tokamak {
+        major_radius_m: 2.0 * ITER.major_radius_m,
+        minor_radius_m: 2.0 * ITER.minor_radius_m,
+        ..ITER
+    };
+    assert!((own_needs_w(&twice) - 4.0 * (cold + buildings) - rest).abs() < 1.0);
+    crate::physics_utils::plasma::proved::holds("needs", own_needs_w(&twice) * 1.0e-6);
 }

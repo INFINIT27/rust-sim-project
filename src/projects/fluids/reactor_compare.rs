@@ -4,9 +4,9 @@
 //! what the same machine would come to after the physics here has changed. A test says when the two part.
 
 use crate::physics_utils::plasma::endurance::Wear;
-use crate::projects::fluids::constants::*;
+
 use crate::projects::fluids::reactor::{Burn, ReactorSettings};
-use crate::projects::fluids::reactor_design::plates_w_m2;
+use crate::projects::fluids::reactor_design::{neon_over_iter, plates_w_m2};
 
 /// What a reactor comes to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,7 +42,7 @@ impl Figures {
             driven: flow.driving.bootstrap + now.driven_a() / now.machine.current_a,
             grid_w: made.grid_w(),
             plates_w_m2: plates_w_m2(flow, &now.machine),
-            neon: now.neon_asked(flow.crossing_w(heating_w)) / REACTOR_ITER_NEON,
+            neon: neon_over_iter(now, flow.crossing_w(heating_w)),
             wall_years: wear.wall_years[0],
             plates_years: wear.plates_years[0],
         })

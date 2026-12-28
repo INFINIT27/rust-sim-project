@@ -1,8 +1,11 @@
-//! `experiment_14`'s second panel, at the lower right: one half of the machine, cut through, twice over. On the
-//! left by temperature and on the right by pressure, of the plasma and of the machine that holds it.
+//! `experiment_14`'s second panel, at the lower right: one half of the machine, cut through, three times over. On the
+//! left by temperature and beside it by pressure, of the plasma and of the machine that holds it; and then by stress, of what holds the machine together.
 //!
 //! The two are drawn on scales of their own: from the coils, a few degrees over absolute zero, to the plasma is
 //! eight powers of ten, on which a change in either would not show. Grey is a part whose figure is not known.
+//! Stress is coloured by how much of what its own steel may bear each place does, evenly from nothing to all of it: a coil's steel may bear five times what the vessel's may, and what matters is how near each is to its own limit.
+//! The table has it in megapascals. It is laid out by [`reactor_strain`](crate::projects::fluids::reactor_strain).
+//!
 //! What each is comes from [`reactor_parts`](crate::projects::fluids::reactor_parts).
 
 use bevy::color::ColorToPacked;
@@ -15,12 +18,15 @@ use crate::physics_utils::plasma::constants::BOLTZMANN_J_K;
 use crate::physics_utils::plasma::constants::JOULES_PER_KEV;
 use crate::projects::fluids::reactor::{Burn, HeldPlasma, ReactorMachine, ReactorSettings};
 use crate::projects::fluids::reactor_flow::Vessel;
+use crate::projects::fluids::reactor_frame::{checks, Check, Member};
 use crate::projects::fluids::reactor_parts::{struck, Harm, Loads, Part, PartState, VesselCut};
 use crate::render::reactor::{heat_colour, ReactorView};
+use crate::render::reactor_strain::Strained;
 use crate::ui::constants::{
     MENU_SECTION_GAP_PX, REACTOR_CUT_BAR_PX, REACTOR_CUT_BLANK_SRGB, REACTOR_CUT_HIGH_PX,
-    REACTOR_CUT_MACHINE_SRGB, REACTOR_CUT_PLASMA_MOST, REACTOR_CUT_PRESSURES_PA,
-    REACTOR_CUT_REFRESH_S, REACTOR_CUT_TEMPERATURES_K, REACTOR_CUT_UNKNOWN_SRGB,
+    REACTOR_CUT_MACHINE_SRGB, REACTOR_CUT_OVER_SRGB, REACTOR_CUT_PLASMA_MOST,
+    REACTOR_CUT_PRESSURES_PA, REACTOR_CUT_REFRESH_S, REACTOR_CUT_TEMPERATURES_K,
+    REACTOR_CUT_UNKNOWN_SRGB,
 };
 use crate::ui::reactor_hud::million_degrees;
 
@@ -87,9 +93,10 @@ fn part_colours(state: PartState) -> [egui::Color32; 2] {
 /// The most on the plasma's two scales: `°C` and pascals.
 fn plasma_most(machine: ReactorMachine) -> (f64, f64) {
     match machine {
-        ReactorMachine::Iter | ReactorMachine::Own | ReactorMachine::Large => {
-            REACTOR_CUT_PLASMA_MOST[0]
-        }
+        ReactorMachine::Iter
+        | ReactorMachine::Own
+        | ReactorMachine::Large
+        | ReactorMachine::Largest => REACTOR_CUT_PLASMA_MOST[0],
         ReactorMachine::Sparc => REACTOR_CUT_PLASMA_MOST[1],
     }
 }
@@ -146,10 +153,17 @@ pub fn cut_image(
     // The faces have no pressure of their own: they are drawn as what is behind them.
     let behind = |part: Part| match part {
         Part::FirstWall => Part::Blanket,
-        Part::Target => Part::Divertor,
+        Part::Target | Part::Carrier => Part::Divertor,
         other => other,
     };
-    let of = |part: Part| known.iter().find(|k| k.0 == part).map_or(unknown, |k| k.1);
+    let of = |part: Part| {
+        let part = if part == Part::Carrier {
+            Part::Divertor
+        } else {
+            part
+        };
+        known.iter().find(|k| k.0 == part).map_or(unknown, |k| k.1)
+    };
     let mut image = egui::ColorImage::new([2 * cut.wide, cut.high], blank);
     for row in 0..cut.high {
         for column in 0..cut.wide {
@@ -187,19 +201,52 @@ pub fn cut_image(
     image
 }
 
-/// The table under the picture: a part, whether it is harmed, its temperature, its pressure.
-pub fn cut_rows(burn: &Burn, loads: &Loads, harm: &[Harm]) -> Vec<[String; 3]> {
+/// `cut` by how much of what its steel may bear each place does, its axis on the left. `strained` is [`strained_squares`](crate::projects::fluids::reactor_strain::strained_squares), or empty while it is not known.
+pub fn stress_image(cut: &VesselCut, strained: &[f32]) -> egui::ColorImage {
+    let pixels = cut.parts.iter().enumerate().map(|(k, part)| {
+        let share = strained.get(k).copied().unwrap_or(f32::NAN);
+        match part {
+            None => grey(REACTOR_CUT_BLANK_SRGB),
+            Some(_) if share.is_nan() => grey(REACTOR_CUT_UNKNOWN_SRGB),
+            Some(_) if share > 1.0 => grey(REACTOR_CUT_OVER_SRGB),
+            Some(_) => machine_colour(f64::from(share)),
+        }
+    });
+    egui::ColorImage {
+        size: [cut.wide, cut.high],
+        pixels: pixels.collect(),
+    }
+}
+
+/// The hardest any of `members` is strained for what it may bear, as the panel writes it.
+fn stress_text(checks: &[Check], members: &[Member]) -> String {
+    checks
+        .iter()
+        .filter(|check| members.contains(&check.member))
+        .max_by(|a, b| a.used().total_cmp(&b.used()))
+        .map_or("—".into(), |check| {
+            format!(
+                "{:.0} of {:.0} MPa",
+                check.most_pa * 1.0e-6,
+                check.may_pa * 1.0e-6
+            )
+        })
+}
+
+/// The table under the picture: a part, whether it is harmed, its temperature, its pressure, and the hardest it is strained, of what `checks` has.
+pub fn cut_rows(burn: &Burn, loads: &Loads, harm: &[Harm], checks: &[Check]) -> Vec<[String; 4]> {
     let discharge = &burn.discharge;
     let kev = burn.kev;
     let middle = discharge.temperature_at_kev(kev, 0.0) * JOULES_PER_KEV / BOLTZMANN_J_K;
     let gone = burn.disruption.is_some_and(|d| d.is_over());
     let mut rows = vec![if gone {
-        ["Plasma's middle", "no plasma", "—"].map(String::from)
+        ["Plasma's middle", "no plasma", "—", "—"].map(String::from)
     } else {
         [
             "Plasma's middle".to_string(),
             celsius_text(Some(middle)),
             pressure_text(Some(discharge.pressure_at_pa(burn.heat, 0.0))),
+            "—".into(),
         ]
     }];
     rows.extend(Part::NAMED.into_iter().map(|part| {
@@ -209,8 +256,28 @@ pub fn cut_rows(burn: &Burn, loads: &Loads, harm: &[Harm]) -> Vec<[String; 3]> {
             format!("{}{}", part.label(), if harmed { " (harmed)" } else { "" }),
             celsius_text(state.temperature_c),
             pressure_text(state.pressure_pa),
+            match part {
+                Part::ToroidalCoil => stress_text(checks, &[Member::Coils]),
+                Part::Vessel => stress_text(checks, &[Member::InnerWall]),
+                Part::Divertor => stress_text(checks, &[Member::Carrier, Member::Struts]),
+                _ => "—".into(),
+            },
         ]
     }));
+    for (label, member) in [
+        ("Coils' inner legs", Member::InnerLegs),
+        ("Braces between coils", Member::Braces),
+    ] {
+        if checks.iter().any(|check| check.member == member) {
+            // They are as cold as the coils they are part of, or stand between.
+            rows.push([
+                label.into(),
+                celsius_text(loads.state(Part::ToroidalCoil).temperature_c),
+                "—".into(),
+                stress_text(checks, &[member]),
+            ]);
+        }
+    }
     rows
 }
 
@@ -246,6 +313,9 @@ pub struct CutPicture {
     /// The field `inside` was worked out for.
     held: Option<Arc<HeldPlasma>>,
     inside: Vec<f32>,
+    /// The picture by stress, and the loads it is of.
+    stress: Option<egui::TextureHandle>,
+    strained: Option<Arc<Strained>>,
     drawn: Option<Instant>,
 }
 
@@ -291,9 +361,22 @@ pub fn reactor_cutaway_system(
                     Some(context.load_texture("reactor_cut", image, egui::TextureOptions::LINEAR));
             }
         }
+        let found = &view.strain.found;
+        let same = match (&picture.strained, found) {
+            (Some(was), Some(is)) => Arc::ptr_eq(was, is),
+            (None, None) => true,
+            _ => false,
+        };
+        if picture.stress.is_none() || !same {
+            let squares = found.as_ref().map_or(&[][..], |found| &found.squares);
+            let image = stress_image(cut, squares);
+            let how = egui::TextureOptions::LINEAR;
+            picture.stress = Some(context.load_texture("reactor_cut_stress", image, how));
+            picture.strained.clone_from(found);
+        }
         picture.drawn = Some(Instant::now());
     }
-    let Some(texture) = &picture.texture else {
+    let (Some(texture), Some(stress)) = (&picture.texture, &picture.stress) else {
         return;
     };
     egui::Window::new("The machine, cut through")
@@ -302,11 +385,15 @@ pub fn reactor_cutaway_system(
         .collapsible(true)
         .show(context, |ui| {
             let wide = REACTOR_CUT_HIGH_PX * 2.0 * cut.wide as f32 / cut.high as f32;
-            let shown = ui.image(egui::load::SizedTexture::new(
-                texture.id(),
-                [wide, REACTOR_CUT_HIGH_PX],
-            ));
-            let area = shown.rect;
+            let [area, strained_area] = ui
+                .horizontal(|ui| {
+                    [(texture, wide), (stress, 0.5 * wide)].map(|(texture, wide)| {
+                        let size = [wide, REACTOR_CUT_HIGH_PX];
+                        ui.image(egui::load::SizedTexture::new(texture.id(), size))
+                            .rect
+                    })
+                })
+                .inner;
             let font = egui::TextStyle::Body.resolve(ui.style());
             let bright = egui::Color32::WHITE;
             let painter = ui.painter();
@@ -321,6 +408,13 @@ pub fn reactor_cutaway_system(
                 area.right_top() + egui::vec2(-6.0, 4.0),
                 egui::Align2::RIGHT_TOP,
                 "Pressure",
+                font.clone(),
+                bright,
+            );
+            painter.text(
+                strained_area.right_top() + egui::vec2(-6.0, 4.0),
+                egui::Align2::RIGHT_TOP,
+                "Stress",
                 font,
                 bright,
             );
@@ -330,7 +424,7 @@ pub fn reactor_cutaway_system(
             let heat = |kelvin: f64| celsius_text(Some(kelvin - 273.15));
             let push = |pascals: f64| pressure_text(Some(pascals));
             egui::Grid::new("reactor_cut_scales")
-                .num_columns(8)
+                .num_columns(12)
                 .show(ui, |ui| {
                     let zero = || "0".to_string();
                     let most = celsius_text(Some(hottest));
@@ -339,14 +433,21 @@ pub fn reactor_cutaway_system(
                     ui.end_row();
                     scale_bar(ui, "Machine", (heat(cold), heat(hot)), machine_colour);
                     scale_bar(ui, "Machine", (push(soft), push(hard)), machine_colour);
+                    let ends = ("0".into(), "its limit".into());
+                    scale_bar(ui, "Stress", ends, machine_colour);
                     ui.end_row();
                 });
             ui.add_space(MENU_SECTION_GAP_PX);
+            let sway = picture.strained.as_deref().map(|found| &found.sway);
+            let checks = match view.settings.machine {
+                ReactorMachine::Sparc => Vec::new(),
+                _ => checks(&view.settings.tokamak(), sway),
+            };
             egui::Grid::new("reactor_cut_rows")
-                .num_columns(3)
+                .num_columns(4)
                 .striped(true)
                 .show(ui, |ui| {
-                    for row in cut_rows(&view.burn, loads, &view.harm) {
+                    for row in cut_rows(&view.burn, loads, &view.harm, &checks) {
                         for cell in row {
                             ui.label(cell);
                         }
@@ -365,14 +466,21 @@ pub fn reactor_cutaway_system(
                      designed for at 500 MW."
                 }
                 ReactorMachine::Own => {
-                    "Drawn in ITER's vessel, a little larger, and cooled as it is. A coil's pressure is its own field's."
+                    "Drawn in ITER's vessel, a little larger. Its blanket is molten salt; its plates and its vessel are cooled as ITER's. A coil's pressure is its own field's."
                 }
-                ReactorMachine::Large => {
-                    "Drawn in ITER's vessel, larger round and little larger across, and cooled as it is. A coil's pressure is its own field's."
+                ReactorMachine::Large | ReactorMachine::Largest => {
+                    "Drawn in ITER's vessel, larger round and little larger across. Its blanket is molten salt; its plates and its vessel are cooled as ITER's. A coil's pressure is its own field's."
                 }
                 ReactorMachine::Sparc => {
                     "Drawn in ITER's vessel. Its plates have no water: they soak up the heat of a shot, \
                      which lasts 10 s, and go on warming here."
+                }
+            };
+            ui.label(egui::RichText::new(note).small().weak());
+            let note = match view.settings.machine {
+                ReactorMachine::Sparc => "What SPARC's coils and vessel bear is not known.",
+                _ => {
+                    "Stress: the coils' as they are pushed now; the vessel's inner wall and what carries the divertor as they would be if the plasma were lost now. Red is more than its steel may bear; grey is not worked out."
                 }
             };
             ui.label(egui::RichText::new(note).small().weak());

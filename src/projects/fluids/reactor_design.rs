@@ -15,12 +15,13 @@
 use crate::physics_utils::plasma::coils::{CoilDesign, InnerLeg};
 use crate::physics_utils::plasma::constants::{ITER, VACUUM_PERMEABILITY};
 use crate::physics_utils::plasma::conversion::Route;
+use crate::physics_utils::plasma::edge::OuterLeg;
 use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::plant::Plant;
-use crate::physics_utils::plasma::power::PowerFlow;
+use crate::physics_utils::plasma::power::{Discharge, PowerFlow};
 use crate::projects::fluids::constants::*;
 use crate::projects::fluids::reactor::{Burn, BurstChoice, EdgeChoice, ReactorSettings};
-use crate::projects::fluids::reactor_flow::vessel_scale;
+use crate::projects::fluids::reactor_flow::{vessel_scale, Vessel};
 
 /// What a machine's toroidal coils are, and the field they are known to hold at.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,6 +64,10 @@ pub struct Candidate {
     pub coils: Coils,
     /// How its heat becomes electricity.
     pub route: Route,
+    /// Its divertor's outer leg.
+    pub leg: OuterLeg,
+    /// How long it holds its heat, over the fit used.
+    pub confinement: f64,
 }
 
 /// What a [`Candidate`] comes to once settled.
@@ -132,10 +137,25 @@ pub struct Margins {
     pub gain: f64,
 }
 
-/// The heat on the divertor's plates of `machine`, in watts a square metre: both strikes together are as long as ITER's, times how much larger round it is.
+/// The heat on the divertor's plates of `machine`, in watts a square metre: both strikes together are as long as ITER's, times how much larger round it is, and longer by what a long leg adds.
 pub fn plates_w_m2(flow: &PowerFlow, machine: &Tokamak) -> f64 {
-    let plates_m2 = REACTOR_ITER_PLATES_M * vessel_scale(machine) * REACTOR_WETTED_M;
+    let round_m =
+        REACTOR_ITER_PLATES_M * vessel_scale(machine) + machine.leg.longer_round_m(machine);
+    let plates_m2 = round_m * REACTOR_WETTED_M;
     flow.leaked_w * (1.0 - REACTOR_LEGS_RADIATE) / plates_m2
+}
+
+/// The neon it takes to cool what goes to the plates of `discharge`, over what ITER's take.
+pub fn neon_over_iter(discharge: &Discharge, crossing_w: f64) -> f64 {
+    discharge.machine.leg.relief(discharge) * discharge.neon_asked(crossing_w) / REACTOR_ITER_NEON
+}
+
+/// What `machine` takes itself, in watts, plasma or not, but for pumping its coolant. ITER's needs ([`REACTOR_NEEDS_W`]), grown: the cold by the surface of the coils
+/// that it leaks in through, so by how much larger the machine is round and across; the buildings by the ground they stand on; the rest not at all. That they grow so is **chosen**, not from a plant.
+pub fn own_needs_w(machine: &Tokamak) -> f64 {
+    let [cold, buildings, rest] = REACTOR_NEEDS_W;
+    let round = vessel_scale(machine);
+    cold * round * Vessel::of(machine).across + buildings * round * round + rest
 }
 
 /// `candidate`, settled. `volume_m3` is ITER's plasma's. `None` if it does not come to anything the reactivity is known for, or its coils have no room at all.
@@ -143,6 +163,8 @@ pub fn appraise(candidate: &Candidate, volume_m3: f64) -> Option<Appraisal> {
     let mut machine = Tokamak {
         major_radius_m: candidate.major_radius_m,
         field_t: candidate.field_t,
+        gap_m: candidate.coils.design.gap_m,
+        leg: candidate.leg,
         ..ITER
     };
     let scale = vessel_scale(&machine);
@@ -153,6 +175,7 @@ pub fn appraise(candidate: &Candidate, volume_m3: f64) -> Option<Appraisal> {
         edge: EdgeChoice::High,
         sawteeth: false,
         bursts: BurstChoice::None,
+        confinement: candidate.confinement,
         ..ReactorSettings::default()
     };
     let mut life = settings.lifecycle(volume_m3 * size);
@@ -179,6 +202,7 @@ pub fn appraise(candidate: &Candidate, volume_m3: f64) -> Option<Appraisal> {
     let plant = Plant {
         turbine: candidate.route.efficiency(flow.leaked_w / heat_w)?,
         pumps: candidate.route.pumps,
+        own_w: Some(own_needs_w(&machine)),
         ..REACTOR_OWN_PLANT
     };
     let magnetic_pa = machine.field_t.powi(2) / (2.0 * VACUUM_PERMEABILITY);
@@ -195,7 +219,7 @@ pub fn appraise(candidate: &Candidate, volume_m3: f64) -> Option<Appraisal> {
         neutrons_w_m2: (flow.fusion_w - flow.charged_w) / machine.surface_m2(),
         edge: crossing_w / now.threshold_w(),
         access: (28.0 * machine.field_t / 89.9).powi(2) * 1.0e20 / middle_m3,
-        neon: now.neon_asked(crossing_w) / REACTOR_ITER_NEON,
+        neon: neon_over_iter(&now, crossing_w),
         grid_w: plant.yields(&flow, heating_w).grid_w(),
         leg,
         most_t: candidate.coils.most_t,

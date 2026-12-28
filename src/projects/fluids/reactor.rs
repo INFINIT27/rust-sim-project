@@ -26,7 +26,7 @@
 //! [`History`] remembers what it did, and [`super::pulse`] runs it from beginning to end. `render::reactor` runs and draws them.
 
 use crate::physics_utils::plasma::constants::{
-    BOLTZMANN_J_K, ITER, JOULES_PER_KEV, ROUTE_SALT, SPARC,
+    BOLTZMANN_J_K, ITER, JOULES_PER_KEV, LONG_LEG, ROUTE_SALT, SPARC,
 };
 use crate::physics_utils::plasma::disruption::{Disruption, Limit};
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
@@ -42,6 +42,7 @@ use crate::physics_utils::plasma::plant::{Plant, Yield};
 use crate::physics_utils::plasma::power::{Discharge, Heat, Mode, PowerFlow};
 use crate::physics_utils::plasma::tables::{births, volume_inside, Birth, FieldTable};
 use crate::projects::fluids::constants::*;
+use crate::projects::fluids::reactor_design::own_needs_w;
 use crate::projects::fluids::reactor_flow::{exhaust_paths, gas_paths, legs_m, vessel_scale, Path};
 
 /// How well something that heats a plasma drives its current.
@@ -75,6 +76,8 @@ pub enum ReactorMachine {
     Own,
     /// Our second, which is to feed the grid too ([`REACTOR_LARGE`]).
     Large,
+    /// Our third, larger again ([`REACTOR_LARGEST`]).
+    Largest,
 }
 
 /// How a machine is run: what choosing it sets.
@@ -175,11 +178,17 @@ impl Scenario {
 
 impl ReactorMachine {
     /// All of them.
-    pub const ALL: [Self; 4] = [Self::Iter, Self::Sparc, Self::Own, Self::Large];
+    pub const ALL: [Self; 5] = [
+        Self::Iter,
+        Self::Sparc,
+        Self::Own,
+        Self::Large,
+        Self::Largest,
+    ];
 
     /// Whether it is a design of our own.
     pub fn is_ours(self) -> bool {
-        matches!(self, Self::Own | Self::Large)
+        matches!(self, Self::Own | Self::Large | Self::Largest)
     }
 
     /// Its name in `reactor.toml`.
@@ -189,6 +198,7 @@ impl ReactorMachine {
             Self::Sparc => "sparc",
             Self::Own => "own",
             Self::Large => "own_large",
+            Self::Largest => "own_largest",
         }
     }
 
@@ -204,6 +214,7 @@ impl ReactorMachine {
             Self::Sparc => "SPARC",
             Self::Own => "Our own, 7 m",
             Self::Large => "Our own, 10 m",
+            Self::Largest => "Our own, 12 m",
         }
     }
 
@@ -214,6 +225,7 @@ impl ReactorMachine {
             Self::Sparc => SPARC,
             Self::Own => REACTOR_OWN,
             Self::Large => REACTOR_LARGE,
+            Self::Largest => REACTOR_LARGEST,
         }
     }
 
@@ -225,6 +237,7 @@ impl ReactorMachine {
             Self::Sparc => (REACTOR_SPARC_RUN, REACTOR_SPARC_FUEL),
             Self::Own => (REACTOR_OWN_RUN, REACTOR_OWN_FUEL),
             Self::Large => (REACTOR_LARGE_RUN, REACTOR_LARGE_FUEL),
+            Self::Largest => (REACTOR_LARGEST_RUN, REACTOR_LARGEST_FUEL),
         };
         Operation {
             field_t: machine.field_t,
@@ -239,6 +252,7 @@ impl ReactorMachine {
             cooling: match self {
                 Self::Own => REACTOR_OWN_COOLING,
                 Self::Large => REACTOR_LARGE_COOLING,
+                Self::Largest => REACTOR_LARGEST_COOLING,
                 Self::Iter | Self::Sparc => 1.0,
             },
         }
@@ -250,7 +264,7 @@ impl ReactorMachine {
         let (runs, coolings) = match self {
             Self::Iter => (REACTOR_ITER_LONG_RUNS, REACTOR_ITER_LONG_COOLING),
             Self::Sparc => (REACTOR_SPARC_LONG_RUNS, [1.0; 2]),
-            Self::Own | Self::Large => return self.operation(),
+            Self::Own | Self::Large | Self::Largest => return self.operation(),
         };
         let ([current_ma, confinement, density_e20, heating_mw], cooling) = match scenario {
             Scenario::Power => return self.operation(),
@@ -275,13 +289,15 @@ impl ReactorMachine {
             (Self::Iter, _) => REACTOR_ITER_DRIVERS,
             (Self::Sparc, Scenario::Power) => REACTOR_SPARC_DRIVERS,
             (Self::Sparc, _) => REACTOR_SPARC_MORE_DRIVERS,
+            (Self::Largest, _) => REACTOR_LARGEST_DRIVERS,
             (Self::Own | Self::Large, _) => REACTOR_OWN_DRIVERS,
         }
     }
 
-    /// The flux its coils can give a pulse (ours, no more than ITER's, though there is room for a larger solenoid), and what of it is gone before there is a plasma to speak of, in webers.
+    /// The flux its coils can give a pulse (our first two, no more than ITER's, though there is room for a larger solenoid), and what of it is gone before there is a plasma to speak of, in webers.
     pub fn flux_wb(self) -> (f64, f64) {
         match self {
+            Self::Largest => REACTOR_LARGEST_FLUX_WB,
             Self::Iter | Self::Own | Self::Large => REACTOR_ITER_FLUX_WB,
             Self::Sparc => REACTOR_SPARC_FLUX_WB,
         }
@@ -290,7 +306,7 @@ impl ReactorMachine {
     /// How fast its current is brought up, and down, in megaamperes a second.
     pub fn ramps_ma_s(self) -> (f64, f64) {
         match self {
-            Self::Iter | Self::Own | Self::Large => REACTOR_ITER_RAMPS_MA_S,
+            Self::Iter | Self::Own | Self::Large | Self::Largest => REACTOR_ITER_RAMPS_MA_S,
             Self::Sparc => REACTOR_SPARC_RAMPS_MA_S,
         }
     }
@@ -298,7 +314,7 @@ impl ReactorMachine {
     /// How long its current takes to die when its plasma is ended on purpose, in seconds.
     pub fn mitigated_s(self) -> f64 {
         match self {
-            Self::Iter | Self::Own | Self::Large => REACTOR_ITER_MITIGATED_S,
+            Self::Iter | Self::Own | Self::Large | Self::Largest => REACTOR_ITER_MITIGATED_S,
             Self::Sparc => REACTOR_SPARC_MITIGATED_S,
         }
     }
@@ -308,8 +324,14 @@ impl ReactorMachine {
         match self {
             Self::Iter => REACTOR_ITER_PLANT,
             Self::Sparc => REACTOR_SPARC_PLANT,
-            Self::Own | Self::Large => Plant {
+            Self::Own | Self::Large | Self::Largest => Plant {
                 turbine: ROUTE_SALT.efficiency(0.0).unwrap_or_default(),
+                breeding: if self.tokamak().leg == LONG_LEG {
+                    REACTOR_LEG_BREEDS
+                } else {
+                    REACTOR_OWN_PLANT.breeding
+                },
+                own_w: Some(own_needs_w(&self.tokamak())),
                 ..REACTOR_OWN_PLANT
             },
         }
@@ -323,7 +345,7 @@ impl ReactorMachine {
     /// The crashes of its core, in a plasma whose edge has a safety factor of `edge_q` when it is run as shipped.
     pub fn sawteeth(self, edge_q: f64) -> Sawteeth {
         let (period_s, inversion) = match self {
-            Self::Iter | Self::Own | Self::Large => REACTOR_ITER_SAWTEETH,
+            Self::Iter | Self::Own | Self::Large | Self::Largest => REACTOR_ITER_SAWTEETH,
             Self::Sparc => REACTOR_SPARC_SAWTEETH,
         };
         Sawteeth {
@@ -342,7 +364,7 @@ impl ReactorMachine {
     pub fn torque(self) -> Torque {
         match self {
             Self::Iter => REACTOR_TORQUE,
-            Self::Sparc | Self::Own | Self::Large => Torque {
+            Self::Sparc | Self::Own | Self::Large | Self::Largest => Torque {
                 beams_nm_w: 0.0,
                 ..REACTOR_TORQUE
             },
@@ -547,6 +569,8 @@ pub struct ReactorSettings {
     pub show_machine: bool,
     /// Whether the panel with the cut through the whole machine is.
     pub show_cutaway: bool,
+    /// Whether the turbine hall is, of a machine that has one.
+    pub show_hall: bool,
     /// Whether a plasma past a limit is lost, and not only cautioned about.
     pub disruptions: bool,
     /// Whether the machine is guarded against that: see [`protection`](super::protection). Only where a plasma can be lost.
@@ -598,6 +622,7 @@ impl Default for ReactorSettings {
             show_glow: true,
             show_machine: true,
             show_cutaway: true,
+            show_hall: true,
             disruptions: true,
             protection: true,
             cut_open: true,

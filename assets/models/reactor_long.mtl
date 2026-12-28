@@ -1,0 +1,49 @@
+# Linear base colour (Kd), roughness (Pr) and metalness (Pm).
+newmtl vessel_steel
+Kd 0.36 0.38 0.41
+Pr 0.38
+Pm 0.85
+newmtl tungsten
+Kd 0.16 0.16 0.17
+Pr 0.42
+Pm 0.75
+newmtl tungsten_dark
+Kd 0.085 0.085 0.09
+Pr 0.5
+Pm 0.7
+newmtl coil_case
+Kd 0.2 0.23 0.28
+Pr 0.45
+Pm 0.7
+newmtl winding
+Kd 0.5 0.24 0.11
+Pr 0.38
+Pm 0.8
+newmtl solenoid
+Kd 0.42 0.21 0.1
+Pr 0.42
+Pm 0.75
+newmtl port_steel
+Kd 0.27 0.29 0.32
+Pr 0.45
+Pm 0.8
+newmtl guide_tube
+Kd 0.78 0.6 0.26
+Pr 0.28
+Pm 0.9
+newmtl pump_case
+Kd 0.46 0.5 0.54
+Pr 0.3
+Pm 0.85
+newmtl carrier
+Kd 0.4 0.43 0.47
+Pr 0.42
+Pm 0.85
+newmtl brace
+Kd 0.3 0.34 0.4
+Pr 0.4
+Pm 0.8
+newmtl strut
+Kd 0.47 0.5 0.53
+Pr 0.38
+Pm 0.85

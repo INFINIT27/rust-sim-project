@@ -2,7 +2,7 @@
 
 Run inside Blender (5.3 was used), as tools/blender/README.md says: `build_reactor(root)` rebuilds a
 scene named "Reactor", writes `assets/models/reactor.obj` with its materials in `.mtl`, the wedge left out of it as
-`reactor_lid.obj`, and the scene to `assets/models/reactor.blend`. It uses the helpers of `gas_shapes.py` beside it.
+`reactor_lid.obj`, both again with a long leg to the divertor (`reactor_long.obj`, `reactor_long_lid.obj`), and the scene to `assets/models/reactor.blend`. It uses the helpers of `gas_shapes.py` beside it.
 
 Metres, z up, the machine's middle at the origin and its axis along z. A wedge `CUT_DEG` wide about +x is
 left out, for the app's camera to look in through; the lid is what would fill it, for the machine seen whole.
@@ -18,6 +18,10 @@ The way of the fuel in and of the exhaust out is ITER's in kind (its "Design Req
 let in at the top) and generic in every size. The ducts go in through holes cut in both the vessel's shells, and
 are open along one side beyond the coils, so that what is in them can be seen. `PLATES`, `DOME`, `DUCT`, `PUMPS_DEG`, `TUBE_*` and `GAS_*` are
 also in `src/projects/fluids/constants.rs`, which draws what goes through them; angles run the other way there.
+
+The long leg is after ARC's (A. Q. Kuang et al. (2018), arXiv:1809.10555, sections 2 and 5): as long and as far out for the plasma's
+half width, `2.65 m` and `1.42 m` here. Where its plate, its walls and its pump ducts are is generic. It does not fit in ITER's shape: the
+vessel and the coils go `LONG_DOWN` further down there and `LONG_OUT` further out (`deepened`).
 """
 
 import math
@@ -56,6 +60,67 @@ TUBE = (
     (12.6, -5.0), (9.4, -5.05), (7.4, -5.12), (6.0, -5.16), (5.1, -5.08), (4.45, -4.72), (4.02, -4.05),
     (3.82, -3.1), (3.74, -2.0), (3.73, -0.8), (3.74, 0.3), (3.78, 0.85), (3.90, 1.02), (4.06, 1.0),
 )  # fmt: skip
+# The same with a long outer leg: how much further down and out the machine goes, and the plate at the leg's end.
+LONG_DOWN, LONG_OUT = 1.6, 1.1
+LONG_PLATES = (PLATES[0], ((6.27, -6.104), (7.12, -5.75)))
+# What is between the two legs, and what is outside the outer one.
+LONG_BETWEEN = [
+    DOME, (5.06, -4.75), (5.35, -5.2), (5.7, -5.85), (5.98, -6.2), (6.14, -6.10), (5.98, -5.75),
+    (5.62, -5.10), (5.42, -4.62),
+]  # fmt: skip
+LONG_OUTSIDE = [
+    (6.30, -4.15), (6.22, -4.6), (6.55, -5.15), (6.9, -5.5), (7.15, -5.42), (7.3, -5.1), (7.2, -4.5), (7.1, -4.0),
+]  # fmt: skip
+# What carries all that: a bent plate along the vessel's wall under each cassette, on a rail at either end. The middle of it from the inner rail
+# to the outer; how deep it is and between which shares of its cassette, up to `CARRIER_NARROWS` and from there on, where the ducts go by on both sides.
+CARRIER = (
+    (4.24, -4.85), (4.33, -5.25), (4.45, -5.70), (4.60, -6.02), (4.82, -6.25), (5.15, -6.42), (5.55, -6.54), (5.95, -6.61),
+    (6.35, -6.66), (6.70, -6.65), (7.02, -6.54), (7.30, -6.39), (7.56, -6.16), (7.76, -5.88), (7.92, -5.55), (8.04, -5.20), (8.12, -4.90),
+)  # fmt: skip
+CARRIER_NARROWS = 9
+CARRIER_DEEP = (0.24, 0.30)
+CARRIER_SPAN = ((0.04, 0.96), (0.39, 0.61))
+RAILS = (
+    [(4.02, -4.86), (4.04, -5.06), (4.21, -5.06), (4.16, -4.86)],
+    [(8.17, -5.15), (8.30, -5.15), (8.36, -4.92), (8.22, -4.92)],
+)
+# What stands between it and each of the parts: a pair, one to each side of the cassette, or where the carrier is narrow one in the middle. The plate at
+# the leg's end has both kinds. Made as wide as they are to bear what a failing plasma does to them: `reactor_frame` in the Rust.
+PAIRED, MIDDLE = ((0.08, 0.30), (0.70, 0.92)), ((0.39, 0.61),)
+STRUTS = (
+    (PAIRED, [(4.47, -5.35), (4.80, -6.08), (4.86, -4.96), (4.60, -4.98)]),
+    (PAIRED, [(5.42, -6.40), (6.02, -6.53), (5.98, -6.17), (5.70, -5.82)]),
+    (PAIRED, [(6.36, -6.58), (6.66, -6.56), (6.62, -6.14), (6.38, -6.23)]),
+    (MIDDLE, [(6.92, -6.50), (7.14, -6.42), (7.08, -5.93), (6.86, -6.03)]),
+    (MIDDLE, [(7.14, -5.40), (7.86, -5.45), (7.95, -4.95), (7.29, -5.05)]),
+)
+# The short one is too close to the wall for a carrier: its parts stand on the wall itself.
+SHORT_STRUTS = (
+    (PAIRED, [(4.36, -4.72), (4.50, -4.90), (4.56, -4.85), (4.42, -4.62)]),
+    (PAIRED, [(5.10, -5.30), (5.34, -5.32), (5.34, -4.88), (5.10, -4.88)]),
+    (MIDDLE, [(5.90, -5.23), (6.16, -5.12), (6.10, -4.75), (5.78, -4.94)]),
+    (MIDDLE, [(6.72, -4.81), (7.15, -4.48), (6.90, -4.21), (6.50, -4.51)]),
+)
+LONG_DUCT_BY = (1.06, -1.07)
+LONG_TUBE = (
+    (12.6, -6.3), (9.4, -6.4), (8.0, -6.5), (6.8, -6.62), (5.8, -6.45), (5.2, -5.95), (4.66, -5.25), (4.40, -4.75),
+) + TUBE[6:]  # fmt: skip
+# The long one's toroidal coils: bent so that their own pull does not bend them further, in a machine between the two they are for, `COIL_FOR`: how far from
+# the axis its plasma's middle and its coils' face are, and how much larger it is across than this model. Their inner leg's middle; half their height and
+# how far down their middle is, along the winding's middle; how deep their case is at the inner leg and elsewhere.
+COIL_FOR = (11.0, 11.0 - 0.7 * 11.0 * 2.0 / 6.2 - 1.1, 0.7 * 11.0 / 6.2)
+COIL_LEG, COIL_HALF, COIL_LOW, COIL_DEEP = 2.71, 7.6, 0.8, (0.82, 1.0)
+COIL_FACE = 3.12
+# What braces the coils against one another: from where to where along their middle, as near as it goes by, and how thick. Keys where they leave the inner leg, then plates
+# clear of the ports, the ducts and the gas pipes; from the top down. As `REACTOR_BRACES_*` in the Rust.
+BRACES = (
+    ((2.71, 3.7), (3.9, 6.2), 0.5), ((6.2, 6.4), (8.0, 5.6), 0.13), ((9.75, 3.9), (10.6, 1.5), 0.13),
+    ((10.6, -1.5), (9.75, -3.9), 0.13), ((6.9, -6.1), (5.0, -6.45), 0.13), ((3.9, -6.2), (2.71, -3.7), 0.5),
+)  # fmt: skip
+LONG_BRACES = (
+    ((2.71, 3.7), (3.9, 6.0), 0.5), ((6.3, 6.8), (8.8, 6.1), 0.2), ((11.0, 4.7), (13.05, 1.2), 0.2),
+    ((13.25, -1.2), (11.3, -5.9), 0.2), ((9.9, -7.2), (6.0, -8.4), 0.2), ((3.9, -7.6), (2.71, -5.3), 0.5),
+)  # fmt: skip
 GAS_DEG = (55.0, 135.0, 225.0, 305.0)
 GAS_PIPE = ((5.9, 7.2), (5.75, 6.0), (5.55, 5.0), (5.35, 4.3))
 
@@ -69,6 +134,9 @@ MATERIALS = {
     "port_steel": ((0.27, 0.29, 0.32), 0.45, 0.8),
     "guide_tube": ((0.78, 0.60, 0.26), 0.28, 0.9),
     "pump_case": ((0.46, 0.50, 0.54), 0.3, 0.85),
+    "carrier": ((0.40, 0.43, 0.47), 0.42, 0.85),
+    "brace": ((0.30, 0.34, 0.40), 0.4, 0.8),
+    "strut": ((0.47, 0.50, 0.53), 0.38, 0.85),
 }
 
 
@@ -80,6 +148,105 @@ def d_shape(inner, outer, half_height, lean, points=POINTS):
         (middle + half * math.cos(t + alpha * math.sin(t)), half_height * math.sin(t))
         for t in turns
     ]
+
+
+def reach(from_, out, outline):
+    """How far from the point `from_`, the way `out`, the closed `outline` is."""
+    best = math.inf
+    for (r0, z0), (r1, z1) in zip(outline, list(outline[1:]) + [outline[0]]):
+        dr, dz = r1 - r0, z1 - z0
+        det = out[1] * dr - out[0] * dz
+        if abs(det) > 1e-12:
+            t = ((z0 - from_[1]) * dr - (r0 - from_[0]) * dz) / det
+            s = (out[0] * (z0 - from_[1]) - out[1] * (r0 - from_[0])) / det
+            if t > 0.0 and -1e-9 <= s <= 1.0 + 1e-9:
+                best = min(best, t)
+    return best
+
+
+def eased(t):
+    t = min(1.0, max(0.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def deepened(outline):
+    """An (R, z) outline with its bottom down and out, to hold a long leg; as it was above `z = -2.2` and at the inner side."""
+    moved = []
+    for r, z in outline:
+        share = eased((-z - 2.2) / 3.45)
+        moved.append((r + LONG_OUT * share * eased((r - 4.0) / 1.5), z - LONG_DOWN * share))
+    return moved
+
+
+def unbent(leg, outer, steps=1000):
+    """The half of a coil from `outer`, at its middle, up and round to its straight inner leg at `leg`, that its own pull does not bend: the field it stands in
+    falls off as `1/R`, so it is bent as `1/(k R)` there, with `k = ½ ln (outer / leg)`. As `coils::unbent` in the Rust."""
+    k, turn = 0.5 * math.log(outer / leg), math.pi / steps
+    way, r, z = [(outer, 0.0)], outer, 0.0
+    for i in range(steps):
+        a = 0.5 * math.pi + (i + 0.5) * turn
+        half = r * math.exp(0.5 * turn * k * math.cos(a))
+        r, z = r * math.exp(turn * k * math.cos(a)), z + turn * k * half * math.sin(a)
+        way.append((r, z))
+    return way
+
+
+def long_coil():
+    """The middle of the long one's coils, counter-clockwise from the bottom of the inner leg, in the model's metres."""
+    major, face, across = COIL_FOR
+    leg = face + across * (COIL_LEG - COIL_FACE)
+    low, high = 1.2 * leg, 6.0 * leg
+    for _ in range(50):
+        outer = 0.5 * (low + high)
+        low, high = (outer, high) if max(z for _, z in unbent(leg, outer)) < COIL_HALF * across else (low, outer)
+    half = [unbent(leg, outer)[20 * i] for i in range(51)]
+    inner = major - 2.0 * across
+
+    def modelled(r, z):
+        if r >= inner:
+            r = 6.2 + (r - major) / across
+        elif r >= face:
+            r = COIL_FACE + (r - face) / (inner - face) * (4.2 - COIL_FACE)
+        else:
+            r = COIL_FACE + (r - face) / across
+        return r, z / across - COIL_LOW
+
+    way = [modelled(r, -z) for r, z in reversed(half)] + [modelled(r, z) for r, z in half[1:]]
+    top, bottom = way[-1], way[0]
+    return way + [(top[0], top[1] + (bottom[1] - top[1]) * i / 20) for i in range(1, 20)]
+
+
+def beside(outline, by):
+    """`outline`, closed and counter-clockwise, moved in by `by(R)`."""
+    moved = [inward(outline, by(r))[k] for k, (r, _) in enumerate(outline)]
+    return moved
+
+
+def bar(way, deep):
+    """What is within half of `deep` of the open (R, z) `way`, closed."""
+    p = np.asarray(way, float)
+    along = np.gradient(p, axis=0)
+    along /= np.linalg.norm(along, axis=1)[:, None]
+    side = 0.5 * deep * np.stack([-along[:, 1], along[:, 0]], axis=1)
+    return [tuple(q) for q in p - side] + [tuple(q) for q in (p + side)[::-1]]
+
+
+def brace(middle, from_, to, thick, half_width, turn, pitch, material):
+    """A plate along the closed coil outline `middle` between the points of it nearest `from_` and `to`, from the side of the coil at angle `turn` to that of the
+    next one, `pitch` further round."""
+    p = np.asarray(middle, float)
+    first, last = (int(np.argmin(np.hypot(*(p - np.asarray(q)).T))) for q in (to, from_))  # the outline goes the other way
+    way = [p[(first + i) % len(p)] for i in range((last - first) % len(p) + 1)]
+    outline = bar(way, thick)
+    corners = []
+    for side in (0, 1):
+        for r, z in outline:
+            edge = math.asin(half_width / r)
+            corners.append(at(r, z, turn + edge if side == 0 else turn + pitch - edge))
+    n = len(outline)
+    faces = [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
+    faces += [tuple(range(n)), tuple(n + i for i in reversed(range(n)))]
+    return corners, faces, [material] * len(faces)
 
 
 def inward(outline, by):
@@ -253,8 +420,14 @@ def tube_bar(way, radius, turn, material, sides=32):
     return corners, faces, [material] * len(faces)
 
 
-def reactor(lid=False):
-    """The machine's shells but for the opening; with `lid`, all that the opening leaves out and nothing else."""
+def reactor(lid=False, long=False):
+    """The machine's shells but for the opening; with `lid`, all that the opening leaves out and nothing else.
+    `long`: with a long outer leg to the divertor."""
+    formed = deepened if long else list
+    by = LONG_DUCT_BY if long else (0.0, 0.0)
+    duct = [(r + by[0] * (r < 12.0), z + by[1]) for r, z in DUCT]
+    duct_hole = [(r + by[0], z + by[1]) for r, z in DUCT_HOLE]
+    low_z = duct[-1][1]
     cut = math.radians(CUT_DEG)
     start, stop = 0.5 * cut, 2 * math.pi - 0.5 * cut
     first, last, pieces = (-start, start, 40) if lid else (start, stop, 104)
@@ -263,10 +436,10 @@ def reactor(lid=False):
     # The vacuum vessel: two shells, with a hole through both for each pump's duct.
     middle = 0.5 * (DUCT_IN + DUCT_OUT)
     holes = [
-        tube_bar(DUCT_HOLE, middle, math.radians(degrees), "vessel_steel")
+        tube_bar(duct_hole, middle, math.radians(degrees), "vessel_steel")
         for degrees in (() if lid else PUMPS_DEG)
     ]
-    outside = d_shape(**VESSEL)
+    outside = formed(d_shape(**VESSEL))
     shell = swept_shell(outside, inward(outside, SHELL_M), first, last, "vessel_steel", pieces)
     shells.append(GAS["carved"](shell, holes) if holes else shell)
     second = inward(outside, SHELL_M + GAP_M)
@@ -285,6 +458,18 @@ def reactor(lid=False):
         b = low + (high - low) * (row + 0.97) / rows
         turns = [int(round(2 * (a + (b - a) * k / 5))) % 720 for k in range(6)]
         outline = [back[k] for k in turns] + [front[k] for k in reversed(turns)]
+        # What holds each to the wall: four short stubs, from in its back into the wall behind.
+        stubs = []
+        for share in (0.2, 0.8):
+            k = int(round(2 * (a + (b - a) * share))) % 720
+            ends = []
+            for i in ((k - 6) % 720, (k + 6) % 720):
+                (r, z), (r0, z0), (r1, z1) = back[i], back[i - 1], back[(i + 1) % 720]
+                d = math.hypot(r1 - r0, z1 - z0)
+                out = ((z1 - z0) / d, -(r1 - r0) / d)
+                far = reach((r, z), out, wall)
+                ends.append(((r - 0.03 * out[0], z - 0.03 * out[1]), (r + (far + 0.02) * out[0], z + (far + 0.02) * out[1])))
+            stubs.append([ends[0][0], ends[0][1], ends[1][1], ends[1][0]])
         for k in range(round_):
             each = 2 * math.pi / round_
             left, right = (k + 0.03) * each, (k + 0.97) * each
@@ -292,22 +477,39 @@ def reactor(lid=False):
                 continue
             tone = "tungsten" if (row + k) % 2 else "tungsten_dark"
             shells.append(swept(outline, left, right, tone, 2))
+            for stub in stubs:
+                for share in (0.2, 0.72):
+                    shells.append(swept(stub, (k + share) * each, (k + share + 0.08) * each, "strut", 1))
 
     # The divertor: cassettes along the bottom, each two plates and the dome between them. Gas goes down
     # through the gaps beside the dome, and round under the outer plate to a duct.
     (foot_in, top_in), (foot_out, top_out) = PLATES
+    inner = [(4.12, -3.95), (4.3, -4.5), (4.62, -5.0), foot_in, top_in, (4.24, -3.95)]
+    foot, top = LONG_PLATES[1]
     parts = (
-        ("tungsten", [(4.12, -3.95), (4.3, -4.5), (4.62, -5.0), foot_in, top_in, (4.24, -3.95)]),
+        ("tungsten", inner),
+        ("tungsten_dark", LONG_BETWEEN),
+        ("tungsten_dark", LONG_OUTSIDE),
+        ("tungsten", [foot, (6.36, -6.26), (7.10, -5.95), top]),
+    ) if long else (
+        ("tungsten", inner),
         ("tungsten_dark", [(5.06, -4.92), (5.38, -4.92), (5.40, -4.75), (5.32, -4.52), DOME,
                            (5.12, -4.52), (5.04, -4.75)]),
         ("tungsten", [foot_out, (5.75, -4.98), (6.4, -4.6), (7.05, -4.12), (7.1, -4.0), top_out]),
     )  # fmt: skip
     each = 2 * math.pi / CASSETTES
+    held = [("strut", span, outline) for spans, outline in (STRUTS if long else SHORT_STRUTS) for span in spans]
+    if long:
+        held.append(("carrier", CARRIER_SPAN[0], bar(CARRIER[: CARRIER_NARROWS + 1], CARRIER_DEEP[0])))
+        held.append(("carrier", CARRIER_SPAN[1], bar(CARRIER[CARRIER_NARROWS:], CARRIER_DEEP[1])))
+        shells += [swept(rail, first, last, "carrier", pieces) for rail in RAILS]
     for k in range(CASSETTES):
         left, right = (k + 0.04) * each, (k + 0.96) * each
         if (left >= start and right <= stop) != lid:
             for tone, outline in parts:
                 shells.append(swept(outline, left, right, tone, 2))
+            for tone, (from_, to), outline in held:
+                shells.append(swept(outline, (k + from_) * each, (k + to) * each, tone, 2))
 
     # The pumps: a duct from the vessel out between two coils, and a pump at its end, both open along the side
     # that looks up and to the opening.
@@ -315,18 +517,19 @@ def reactor(lid=False):
         turn = math.radians(degrees)
         towards = math.radians(135.0 if degrees < 180.0 else 45.0)
         slot = (towards - math.radians(60.0), towards + math.radians(60.0))
-        shells.append(tube(DUCT[: SLOT_FROM + 1], DUCT_IN, DUCT_OUT, turn, "port_steel"))
-        shells.append(tube([DUCT[SLOT_FROM], (12.25, -5.6)], DUCT_IN, DUCT_OUT, turn, "port_steel", slot=slot))
-        shells.append(tube([(8.2, -5.6), (8.4, -5.6)], DUCT_OUT, 0.46, turn, "coil_case"))
-        shells.append(tube([(12.25, -5.6), (12.45, -5.6)], DUCT_IN, 1.0, turn, "coil_case"))
-        shells.append(tube([(12.45, -5.6), (14.6, -5.6)], 0.78, 0.85, turn, "pump_case", slot=slot))
-        shells.append(pipe([(14.6, -5.6), (14.75, -5.6)], 0.95, turn, "coil_case", 32))
+        shells.append(tube(duct[: SLOT_FROM + 1], DUCT_IN, DUCT_OUT, turn, "port_steel"))
+        shells.append(tube([duct[SLOT_FROM], (12.25, low_z)], DUCT_IN, DUCT_OUT, turn, "port_steel", slot=slot))
+        shells.append(tube([(8.2 + by[0], low_z), (8.4 + by[0], low_z)], DUCT_OUT, 0.46, turn, "coil_case"))
+        shells.append(tube([(12.25, low_z), (12.45, low_z)], DUCT_IN, 1.0, turn, "coil_case"))
+        shells.append(tube([(12.45, low_z), (14.6, low_z)], 0.78, 0.85, turn, "pump_case", slot=slot))
+        shells.append(pipe([(14.6, low_z), (14.75, low_z)], 0.95, turn, "coil_case", 32))
 
     # The pellets' guide tube and the injector it comes from, beside the opening; the gas valves at the top.
     if not lid:
         turn = math.radians(TUBE_DEG)
-        shells.append(pipe(TUBE, 0.045, turn, "guide_tube"))
-        shells.append(pipe([(12.5, -5.0), (14.2, -5.0)], 0.32, turn, "guide_tube", 24))
+        way = LONG_TUBE if long else TUBE
+        shells.append(pipe(way, 0.045, turn, "guide_tube"))
+        shells.append(pipe([(12.5, way[0][1]), (14.2, way[0][1])], 0.32, turn, "guide_tube", 24))
     for degrees in () if lid else GAS_DEG:
         turn = math.radians(degrees)
         shells.append(pipe(GAS_PIPE, 0.05, turn, "guide_tube"))
@@ -334,6 +537,10 @@ def reactor(lid=False):
 
     # The toroidal field coils: a steel case, and the winding standing proud of both its faces.
     case = (d_shape(2.3, 11.2, 6.9, 0.45), d_shape(3.12, 10.3, 6.0, 0.45))
+    if long:
+        middle = long_coil()
+        half = lambda r: 0.5 * (COIL_DEEP[0] + (COIL_DEEP[1] - COIL_DEEP[0]) * eased((r - COIL_LEG) / 0.6))
+        case = (beside(middle, lambda r: -half(r)), beside(middle, half))
     winding = (between(*case, 0.28), between(*case, 0.72))
     for k in range(TF_COILS):
         turn = 2 * math.pi * (k + 0.5) / TF_COILS
@@ -341,8 +548,21 @@ def reactor(lid=False):
             shells.append(plate(*case, 0.36, turn, "coil_case"))
             shells.append(plate(*winding, 0.385, turn, "winding"))
 
+    # What braces them, in each bay between two.
+    middle = between(*case, 0.5)
+    pitch = 2 * math.pi / TF_COILS
+    for k in range(TF_COILS):
+        # With the coils it is fast to: what is by the opening goes with the coil that is cut out.
+        kept = all(start < (k + side) * pitch < stop for side in (-0.5, 0.5))
+        if kept != lid:
+            for from_, to, thick in LONG_BRACES if long else BRACES:
+                shells.append(brace(middle, from_, to, thick, 0.35, (k - 0.5) * pitch, pitch, "brace"))
+
     # The poloidal field coils: rings outside those.
     for r, z, wide, high_ in (
+        (4.0, 7.75, 0.95, 0.9), (8.7, 7.6, 0.7, 0.65), (13.65, 3.2, 0.7, 0.95),
+        (13.75, -4.6, 0.65, 0.95), (9.3, -9.1, 0.8, 0.8), (4.35, -9.2, 1.3, 0.9),
+    ) if long else (
         (4.0, 7.75, 0.95, 0.9), (8.7, 6.9, 0.7, 0.65), (12.0, 3.3, 0.7, 0.95),
         (12.0, -2.4, 0.65, 0.95), (8.7, -6.9, 0.8, 0.8), (4.2, -7.75, 1.3, 0.9),
     ):  # fmt: skip
@@ -372,8 +592,9 @@ def reactor(lid=False):
     for k in range(TF_COILS):
         turn = 2 * math.pi * k / TF_COILS
         if (start + 0.15 < turn < stop - 0.15) != lid:
-            shells.append(block(9.45, 12.6, 0.85, 1.05, turn, "port_steel"))
-            shells.append(block(12.6, 12.85, 1.05, 1.25, turn, "coil_case"))
+            end = 14.2 if long else 12.6  # past the coils
+            shells.append(block(9.45, end, 0.85, 1.05, turn, "port_steel"))
+            shells.append(block(end, end + 0.25, 1.05, 1.25, turn, "coil_case"))
     return shells
 
 
@@ -390,13 +611,13 @@ def build_reactor(root):
     try:
         if window:
             window.scene = scene
-        for name in ("reactor_lid", "reactor"):
+        for name in ("reactor_long_lid", "reactor_long", "reactor_lid", "reactor"):
             old = bpy.data.objects.get(name)
             if old:
                 mesh = old.data
                 bpy.data.objects.remove(old)
                 bpy.data.meshes.remove(mesh)
-            shells = reactor(lid=name == "reactor_lid")
+            shells = reactor(lid=name.endswith("lid"), long="long" in name)
             mesh = GAS["mesh_of"](name, shells)
             GAS["write_obj"](mesh, os.path.join(models, name), name, "reactor.py")
             ob = bpy.data.objects.new(name, mesh)

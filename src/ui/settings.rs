@@ -1901,7 +1901,7 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     0.0..=200.0,
                     0.5,
                 )
-.slide(|_| 0.0..=100.0)
+.slide(|g| 0.0..=g.machine.installed_mw(g.scenario).max(100.0))
                 .hint("From outside. Off, only the plasma's own fusion keeps it hot."),
                 Field::<ReactorSettings>::number(
                     "Density (10²⁰/m³)",
@@ -2007,7 +2007,7 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     0.1..=10.0,
                     0.1,
                 )
-                .slide(|_| 0.5..=4.0)
+                .slide(|g| 0.5..=(2.0 * g.machine.operation().cooling).clamp(4.0, 10.0))
                 .hint(
                     "ITER's carry away the heat of some 170 MW of fusion for ever, and of more until a basin of water is warm: half an \
                      hour at 440 MW. SPARC's are not known, and it takes no notice of this.",
@@ -2212,6 +2212,12 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     "Show the machine cut through, by temperature and by pressure, at the lower right",
                     |g| g.show_cutaway,
                     |g, v| g.show_cutaway = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Turbine hall",
+                    "Draw what makes electricity of the heat, and what flows through it. Only our own machines have one",
+                    |g| g.show_hall,
+                    |g, v| g.show_hall = v,
                 ),
                 Field::<ReactorSettings>::toggle(
                     "Section",

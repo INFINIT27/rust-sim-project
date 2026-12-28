@@ -23,3 +23,11 @@ newmtl port_steel
 Kd 0.27 0.29 0.32
 Pr 0.45
 Pm 0.8
+newmtl brace
+Kd 0.3 0.34 0.4
+Pr 0.4
+Pm 0.8
+newmtl strut
+Kd 0.47 0.5 0.53
+Pr 0.38
+Pm 0.85

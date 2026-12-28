@@ -60,12 +60,13 @@ use crate::compute::device::GpuDevice;
 use crate::compute::gas_tracers::SEGMENT_BYTES;
 use crate::compute::plasma_ions::{GpuPlasma, IonGroup};
 use crate::fluid::gas_mesh::{read_model, Model};
-use crate::input::camera::{CameraSettings, OwnSpeed};
+use crate::input::camera::{CameraSettings, FreeFlyController, OwnSpeed};
 use crate::input::panel::PanelFocus;
 use crate::physics_utils::plasma::constants::PELLET_ARRIVES;
 use crate::physics_utils::plasma::constants::{ALPHA, DEUTERON, ITER, TRITON};
 use crate::physics_utils::plasma::disruption::{Disruption, Limit};
 use crate::physics_utils::plasma::instabilities::natural_share;
+use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::orbit;
 use crate::physics_utils::plasma::particles::{Contents, Lifecycle};
 use crate::physics_utils::plasma::power::{Discharge, Heat};
@@ -84,13 +85,16 @@ use crate::projects::fluids::reactor::{
     Burn, HeldPlasma, History, Moment, ReactorSettings,
 };
 use crate::projects::fluids::reactor_flow::{
-    pellet_track, streaks, vessel_scale, Flight, Vessel, SEGMENT_FLOATS,
+    pellet_track, streaks, vessel_scale, Divertor, Flight, Vessel, SEGMENT_FLOATS,
 };
+use crate::projects::fluids::reactor_hall::{hall_at_m, in_hall};
 use crate::projects::fluids::reactor_parts::{
     harms, loads, machine_failed, Harm, Loads, VesselCut,
 };
 use crate::render::constants::*;
 use crate::render::gas::{model_parts, segments_mesh};
+use crate::render::reactor_hall::{hall_corners, pipe_mesh, DrawnHall};
+use crate::render::reactor_strain::{reactor_strain_system, ReactorStrain};
 use crate::render::showing::{transition, Showing, Switching};
 use crate::render::stream::yaw_pitch;
 use crate::render::stream_gpu::StreamDevice;
@@ -220,6 +224,19 @@ pub enum ReactorPart {
     Glow,
     /// The coloured cut.
     Section,
+    /// The turbine hall, its pipes and what is in them.
+    Hall,
+}
+
+/// What the camera can be taken to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// The machine, as at the start.
+    Machine,
+    /// It from outside, where its coils and what braces them are.
+    Outside,
+    /// The turbine hall.
+    Hall,
 }
 
 impl ReactorPart {
@@ -235,6 +252,7 @@ impl ReactorPart {
             Self::FieldLines => settings.show_field_lines,
             Self::Glow => settings.show_glow,
             Self::Section => settings.show_section && settings.cut_open,
+            Self::Hall => settings.show_hall,
         }
     }
 }
@@ -294,6 +312,12 @@ pub struct ReactorView {
     pub paused: bool,
     /// Whether a new discharge has been asked for, in the place of this one.
     pub start_again: bool,
+    /// Its turbine hall, if it has one.
+    pub hall: Option<DrawnHall>,
+    /// How hard what holds it together is strained.
+    pub strain: ReactorStrain,
+    /// What the camera has been asked to be taken to.
+    pub look: Option<Look>,
     /// Whether its pulse has been asked to end.
     pub end_pulse: bool,
     /// Steps a frame: the settings', changed by the keys.
@@ -367,8 +391,10 @@ impl Plugin for ReactorViewPlugin {
                 (
                     reactor_keys_system,
                     run_reactor_system,
+                    reactor_strain_system,
                     reactor_glow_system,
                     reactor_view_settings_system,
+                    reactor_look_system,
                 )
                     .chain()
                     .after(Switching::Enter),
@@ -657,6 +683,59 @@ fn write_lines(gpu: &GpuDevice, buffer: &Buffer, held: &HeldPlasma) {
     gpu.queue.write_buffer(buffer, 0, &bytes);
 }
 
+/// Where the camera stands to see that of `machine`, and what it looks at.
+fn seen_from(look: Look, machine: &Tokamak) -> (Vec3, Vec3) {
+    let scale = vessel_scale(machine) as f32;
+    match look {
+        Look::Machine | Look::Outside => {
+            let (eye, target) = if look == Look::Machine {
+                REACTOR_CAMERA
+            } else {
+                REACTOR_OUTSIDE_CAMERA
+            };
+            (
+                Vec3::from_array(eye) * scale,
+                Vec3::from_array(target) * scale,
+            )
+        }
+        Look::Hall => {
+            let (eye, target) = REACTOR_HALL_CAMERA;
+            let at_m = hall_at_m(machine);
+            let place = |p| Vec3::from_array(in_hall(at_m, p).map(|v| v as f32));
+            (place(eye), place(target))
+        }
+    }
+}
+
+/// Take the camera to what the panel asked for.
+pub fn reactor_look_system(
+    view: Option<ResMut<ReactorView>>,
+    mut cameras: Query<(&mut Transform, &mut FreeFlyController)>,
+) {
+    let Some(mut view) = view else {
+        return;
+    };
+    if view.look.is_none() {
+        return;
+    }
+    let machine = view.burn.discharge.machine;
+    let Some(look) = view.look.take() else {
+        return;
+    };
+    let (eye, target) = seen_from(look, &machine);
+    let (yaw, pitch) = yaw_pitch(target - eye);
+    for (mut place, mut controller) in &mut cameras {
+        controller.yaw = yaw;
+        controller.pitch = pitch;
+        *place = Transform::from_translation(eye).with_rotation(Quat::from_euler(
+            EulerRot::YXZ,
+            yaw,
+            pitch,
+            0.0,
+        ));
+    }
+}
+
 /// Shown or hidden.
 fn shown(visible: bool) -> Visibility {
     if visible {
@@ -770,10 +849,11 @@ pub fn spawn_reactor_system(
 
     // The machine.
     let mut cut = None;
-    for (file, part) in [
-        ("reactor.obj", ReactorPart::Machine),
-        ("reactor_lid.obj", ReactorPart::Lid),
-    ] {
+    let models = Divertor::of(&discharge.machine).models;
+    for (file, part) in models
+        .into_iter()
+        .zip([ReactorPart::Machine, ReactorPart::Lid])
+    {
         let model = match read_model(&models_dir().join(file).to_string_lossy()) {
             Ok(model) => model,
             // The plasma can be watched without it.
@@ -804,6 +884,59 @@ pub fn spawn_reactor_system(
                 part,
                 scope.clone(),
             ));
+        }
+    }
+
+    // The hall its heat goes to.
+    let hall = settings
+        .machine
+        .is_ours()
+        .then(|| DrawnHall::new(&gpu, &settings.tokamak()));
+    if let Some(hall) = &hall {
+        let visibility = shown(ReactorPart::Hall.is_shown(&settings));
+        let mut stand = |mesh: Mesh, material: StandardMaterial| {
+            commands.spawn((
+                PbrBundle {
+                    mesh: meshes.add(mesh),
+                    material: materials.add(material),
+                    visibility,
+                    ..default()
+                },
+                ReactorPart::Hall,
+                scope.clone(),
+            ));
+        };
+        match read_model(&models_dir().join("turbine_hall.obj").to_string_lossy()) {
+            Ok(model) => {
+                for (material, mesh) in
+                    model_parts(&model, &hall_corners(&model, &settings.tokamak()), 1.0)
+                {
+                    let look = &model.materials[material];
+                    let [red, green, blue] = look.colour;
+                    stand(
+                        mesh,
+                        StandardMaterial {
+                            base_color: Color::linear_rgb(red, green, blue),
+                            perceptual_roughness: look.roughness,
+                            metallic: look.metallic,
+                            ..default()
+                        },
+                    );
+                }
+            }
+            Err(why) => bevy::log::warn!("reactor: {why}"),
+        }
+        for pipe in hall.pipes.iter().filter(|p| p.radius_m > 0.0) {
+            let ([red, green, blue, _], _) = REACTOR_HALL_LOOKS[pipe.stream as usize];
+            stand(
+                pipe_mesh(pipe.path.points(), pipe.radius_m),
+                StandardMaterial {
+                    base_color: Color::linear_rgba(red, green, blue, REACTOR_HALL_PIPE_HIDES),
+                    alpha_mode: AlphaMode::Blend,
+                    perceptual_roughness: 0.3,
+                    ..default()
+                },
+            );
         }
     }
 
@@ -862,9 +995,29 @@ pub fn spawn_reactor_system(
             REACTOR_LOOKS[LINES],
             1.0,
         );
-        for (buffer, count, part, look, share) in trails.into_iter().chain(flows).chain([field]) {
+        let hall_flows = hall.iter().flat_map(|hall| {
+            hall.buffers
+                .iter()
+                .zip(REACTOR_HALL_LOOKS)
+                .map(|(buffer, look)| {
+                    let count = (REACTOR_HALL_ROOM * REACTOR_STREAK_PIECES) as u32;
+                    // Its widths are in the hall's own metres, whatever the machine's size.
+                    (buffer.clone(), count, ReactorPart::Hall, look, 1.0)
+                })
+        });
+        for (buffer, count, part, look, share) in trails
+            .into_iter()
+            .chain(flows)
+            .chain([field])
+            .chain(hall_flows)
+        {
             let ([r, g, b, bright], [width, pixels]) = look;
             let cold = if part == ReactorPart::Fuel { 1.0 } else { 0.0 };
+            let scale = if part == ReactorPart::Hall {
+                1.0
+            } else {
+                scale
+            };
             commands.spawn((
                 MaterialMeshBundle {
                     mesh: meshes.add(segments_mesh(count)),
@@ -994,11 +1147,7 @@ pub fn spawn_reactor_system(
         ));
     }
 
-    let (eye, target) = REACTOR_CAMERA;
-    let (eye, target) = (
-        Vec3::from_array(eye) * scale,
-        Vec3::from_array(target) * scale,
-    );
+    let (eye, target) = seen_from(Look::Machine, &settings.tokamak());
     let (yaw, pitch) = yaw_pitch(target - eye);
     let mut controller = camera
         .map(|settings| settings.controller())
@@ -1052,6 +1201,9 @@ pub fn spawn_reactor_system(
         beyond: false,
         paused: false,
         start_again: false,
+        hall,
+        strain: ReactorStrain::default(),
+        look: None,
         end_pulse: false,
         protection: Protection::default(),
         steps_per_frame: settings.steps_per_frame,
@@ -1383,6 +1535,12 @@ pub fn run_reactor_system(
         streak_counts(&view.settings, &life, &leaving)
     };
     write_streaks(view, streaks);
+    if let Some(hall) = view.hall.as_ref().filter(|_| view.settings.show_hall) {
+        let made = view
+            .burn
+            .yields(view.settings.machine, view.settings.heating_mw * 1.0e6);
+        hall.write(&view.gpu, made.as_ref(), view.flow_s);
+    }
 
     // The ions as many and as hot as the plasma's, and fusing as often.
     let in_it = landed(

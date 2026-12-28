@@ -2,8 +2,8 @@
 # config/README.md. The machine and the second group apply when it next starts; the rest at once from
 # the menu. Needs a GPU: the ions are followed there and nowhere else.
 
-# The tokamak: iter, sparc, or a design of ours that is to burn without end: own, of 7 m, or own_large, of 10 m, which would
-# feed the grid too. Left out, field_t, current_ma, density_e20, heating_mw, pellet_mm3,
+# The tokamak: iter, sparc, or a design of ours that is to burn without end: own, of 7 m; own_large, of 10 m, and
+# own_largest, of 12 m, which would feed the grid too. Left out, field_t, current_ma, density_e20, heating_mw, pellet_mm3,
 # pellets_per_s and gas_pa_m3_s are the machine's own; choosing a machine in the menu sets them too.
 machine = "iter"
 # What it is run for: power (the most fusion, until the coils' flux is used up: some 8 minutes in ITER, 15 seconds in SPARC);
@@ -91,6 +91,8 @@ show_machine = true
 cut_open = true
 # The panel at the lower right: a cut through the whole machine, by temperature and by pressure.
 show_cutaway = true
+# The turbine hall and what flows through it, of a machine of our own: ITER and SPARC have none.
+show_hall = true
 # The coloured cut through the plasma, where the machine is cut open, and what colours it: temperature, density or fusion.
 show_section = true
 section = "temperature"

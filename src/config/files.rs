@@ -1033,7 +1033,7 @@ impl GasFile {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ReactorFile {
-    /// `iter`, `sparc`, `own` (`7 m`) or `own_large` (`10 m`).
+    /// `iter`, `sparc`, `own` (`7 m`), `own_large` (`10 m`) or `own_largest` (`12 m`).
     pub machine: String,
     /// `power`, `long` or `longest`: what it is run for.
     pub scenario: String,
@@ -1107,6 +1107,8 @@ pub struct ReactorFile {
     pub show_machine: bool,
     /// Whether the panel with the cut through the whole machine is shown.
     pub show_cutaway: bool,
+    /// Whether the turbine hall is drawn, of a machine that has one.
+    pub show_hall: bool,
     /// Whether a plasma past a limit is lost.
     pub disruptions: bool,
     /// Whether the machine is guarded against that.
@@ -1177,6 +1179,7 @@ impl ReactorFile {
             show_glow: settings.show_glow,
             show_machine: settings.show_machine,
             show_cutaway: settings.show_cutaway,
+            show_hall: settings.show_hall,
             disruptions: settings.disruptions,
             protection: settings.protection,
             cut_open: settings.cut_open,
@@ -1249,6 +1252,7 @@ impl ReactorFile {
             show_glow: self.show_glow,
             show_machine: self.show_machine,
             show_cutaway: self.show_cutaway,
+            show_hall: self.show_hall,
             disruptions: self.disruptions,
             protection: self.protection,
             cut_open: self.cut_open,

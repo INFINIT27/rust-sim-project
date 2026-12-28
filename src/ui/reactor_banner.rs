@@ -13,6 +13,9 @@ use crate::projects::fluids::reactor_parts::{criticals, Critical};
 use crate::render::reactor::ReactorView;
 use crate::ui::constants::{REACTOR_BANNER_PX, REACTOR_BANNER_STAYS_S};
 
+/// What egui knows the banner by.
+pub const REACTOR_BANNER: &str = "reactor_banner";
+
 /// The banner's first line.
 pub fn banner_title(cause: &str) -> String {
     format!("Critical State: {cause}")
@@ -169,7 +172,7 @@ pub fn reactor_banner_system(
     };
     let context = contexts.ctx_mut();
     let (wide, align) = banner_place(context.screen_rect().width());
-    egui::Area::new(egui::Id::new("reactor_banner"))
+    egui::Area::new(egui::Id::new(REACTOR_BANNER))
         .anchor(
             align,
             [
