@@ -81,9 +81,9 @@ fn iters_parts_are_as_loaded_and_as_hot_as_they_were_designed_for() {
     assert!(hot(Part::FirstWall) > hot(Part::Blanket));
     assert!((800.0..1500.0).contains(&hot(Part::Target)));
     assert!((hot(Part::Solenoid) + 268.65).abs() < 1e-9);
-    // 5.3 T at 6.2 m is 10.5 T at the coil's face, 3.12 m out: 44 MPa.
+    // 5.3 T at 6.2 m is 11.4 T where the coil's winding begins, 2.88 m out behind 0.24 m of its case: 51.7 MPa.
     let push = |part| loads.state(part).pressure_pa.unwrap();
-    assert!((push(Part::ToroidalCoil) / 44.1e6 - 1.0).abs() < 0.01);
+    assert!((push(Part::ToroidalCoil) / 51.7e6 - 1.0).abs() < 0.01);
     assert!(push(Part::Solenoid) > push(Part::ToroidalCoil));
     assert!((1.0..10.0).contains(&push(Part::Pump)));
     assert_eq!(loads.state(Part::Other), PartState::default());
@@ -431,4 +431,281 @@ fn a_long_legs_carrier_is_in_the_cut() {
     assert_eq!(cut.at(12.5, -4.15), Some(Part::ToroidalCoil));
     assert_eq!(cut.at(2.7, -4.0), Some(Part::ToroidalCoil));
     assert_eq!(cut.at(13.75, -4.6), Some(Part::PoloidalCoil));
+}
+
+#[test]
+fn the_coils_are_drawn_where_and_as_thick_as_they_are_reckoned() {
+    use crate::physics_utils::plasma::constants::ITER;
+    use crate::projects::fluids::constants::{
+        REACTOR_COIL_WOUND, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN,
+    };
+    use crate::projects::fluids::reactor_flow::Vessel;
+    use crate::projects::fluids::reactor_frame::{coil, windings};
+    type Place = (f64, f64);
+    let middle = |a: Place, b: Place| (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
+    for (file, machine) in [
+        ("reactor.obj", ITER),
+        ("reactor.obj", REACTOR_OWN),
+        ("reactor_long.obj", REACTOR_LARGE),
+        ("reactor_long.obj", REACTOR_LARGEST),
+    ] {
+        let model = read_model(&models_dir().join(file).to_string_lossy()).unwrap();
+        let shell_of = shells(&model);
+        let vessel = Vessel::of(&machine);
+        let size = machine.major_radius_m;
+        // What a plane at some angle cuts of `material`, as it is drawn for this machine.
+        let cut = |material: &str, degrees: f64| -> Vec<Vec<[Place; 2]>> {
+            outlines(&model, &shell_of, degrees)
+                .into_iter()
+                .filter(|(of, _)| model.materials[*of as usize].name == material)
+                .map(|(_, outline)| {
+                    outline
+                        .into_iter()
+                        .map(|piece| piece.map(|p| vessel.place(p)))
+                        .collect()
+                })
+                .collect()
+        };
+
+        // The rings and the solenoid's modules: each is one that is drawn, as wide and as high. A module goes right through to the axis in the model.
+        let drawn: Vec<(Place, Place)> = [cut("winding", 180.0), cut("solenoid", 180.0)]
+            .concat()
+            .iter()
+            .map(|outline| {
+                let far = f64::INFINITY;
+                outline
+                    .iter()
+                    .flatten()
+                    .fold(((far, far), (-far, -far)), |(low, high), p| {
+                        (
+                            (low.0.min(p.0), low.1.min(p.1)),
+                            (high.0.max(p.0), high.1.max(p.1)),
+                        )
+                    })
+            })
+            .collect();
+        let reckoned = windings(&machine);
+        assert_eq!(drawn.len(), reckoned.len());
+        for (k, winding) in reckoned.iter().enumerate() {
+            let ((r, z), wide, high) = (winding.at_m, 0.5 * winding.wide_m, 0.5 * winding.high_m);
+            let off = |(low, top): &(Place, Place)| {
+                let inner = if k < 6 {
+                    (low.0 - (r - wide)).abs()
+                } else {
+                    0.0
+                };
+                inner
+                    .max((top.0 - (r + wide)).abs())
+                    .max((low.1 - (z - high)).abs())
+                    .max((top.1 - (z + high)).abs())
+            };
+            let nearest = drawn.iter().map(off).fold(f64::INFINITY, f64::min);
+            assert!(nearest < 0.02, "{file} {size} m, coil {k}: {nearest} m off");
+        }
+
+        // The toroidal coils: straight through them at each stretch of their middle line.
+        let (way, sections) = coil(&machine);
+        for (material, share) in [("coil_case", 1.0), ("winding", REACTOR_COIL_WOUND)] {
+            // Of all that is of it there, the coil has by far the most corners.
+            let all = cut(material, 170.0);
+            let outline = all.iter().max_by_key(|o| o.len()).unwrap();
+            // How far off its thickness is at worst, as a share, and its middle, in metres.
+            let mut worst = (0.0_f64, 0.0_f64);
+            for (section, pair) in sections.iter().zip(way.windows(2)) {
+                let (at, along) = (
+                    middle(pair[0], pair[1]),
+                    (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1),
+                );
+                let long = along.0.hypot(along.1);
+                let across = (along.1 / long, -along.0 / long);
+                let hits: Vec<f64> = outline
+                    .iter()
+                    .filter_map(|[a, b]| {
+                        let side = (b.0 - a.0, b.1 - a.1);
+                        let turned = across.0 * side.1 - across.1 * side.0;
+                        let from = (a.0 - at.0, a.1 - at.1);
+                        let on = (from.0 * across.1 - from.1 * across.0) / turned;
+                        let far = (from.0 * side.1 - from.1 * side.0) / turned;
+                        (0.0..=1.0).contains(&on).then_some(far)
+                    })
+                    .collect();
+                let out = hits
+                    .iter()
+                    .filter(|t| **t > 0.0)
+                    .fold(f64::MAX, |m, t| m.min(*t));
+                let back = hits
+                    .iter()
+                    .filter(|t| **t < 0.0)
+                    .fold(f64::MIN, |m, t| m.max(*t));
+                let (deep, aside) = (out - back, 0.5 * (out + back));
+                let is = share * section.deep_m;
+                worst = (
+                    worst.0.max((deep / is - 1.0).abs()),
+                    worst.1.max(aside.abs()),
+                );
+            }
+            println!("{file} {size} m, {material}: {worst:.4?}");
+            // The coil is reckoned as straight pieces, which cut its bends short by some centimetres.
+            assert!(
+                worst.0 < 0.05 && worst.1 < 0.04,
+                "{file} {size} m, {material}: {worst:?}"
+            );
+        }
+    }
+}
+
+/// How wide what is between the `outline`'s sides is across `at`, square to `along`, as `vessel` places it, and how far its middle is from there. `None` if `at` is not in it.
+fn across_m(
+    vessel: &crate::projects::fluids::reactor_flow::Vessel,
+    outline: &[[(f64, f64); 2]],
+    at: (f64, f64),
+    along: (f64, f64),
+) -> Option<(f64, f64)> {
+    let long = along.0.hypot(along.1);
+    let square = (along.1 / long, -along.0 / long);
+    let (mut back, mut out) = (f64::MIN, f64::MAX);
+    for piece in outline {
+        let [a, b] = piece.map(|p| vessel.place(p));
+        let side = (b.0 - a.0, b.1 - a.1);
+        let turned = square.0 * side.1 - square.1 * side.0;
+        let from = (a.0 - at.0, a.1 - at.1);
+        let on = (from.0 * square.1 - from.1 * square.0) / turned;
+        if (0.0..=1.0).contains(&on) {
+            let far = (from.0 * side.1 - from.1 * side.0) / turned;
+            if far > 0.0 {
+                out = out.min(far);
+            } else {
+                back = back.max(far);
+            }
+        }
+    }
+    (back > f64::MIN && out < f64::MAX).then_some((out - back, 0.5 * (out + back)))
+}
+
+#[test]
+fn what_braces_and_carries_is_drawn_as_thick_as_it_is_reckoned() {
+    use crate::physics_utils::plasma::constants::{ITER, LONG_LEG};
+    use crate::projects::fluids::constants::{
+        REACTOR_CARRIER_NARROWS, REACTOR_CARRIER_SECTIONS, REACTOR_CASSETTES, REACTOR_COILS,
+        REACTOR_HELD, REACTOR_INNER_WALL_M, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN,
+    };
+    use crate::projects::fluids::reactor_flow::Vessel;
+    use crate::projects::fluids::reactor_frame::{braced, carrier};
+    for (file, machine) in [
+        ("reactor.obj", ITER),
+        ("reactor.obj", REACTOR_OWN),
+        ("reactor_long.obj", REACTOR_LARGE),
+        ("reactor_long.obj", REACTOR_LARGEST),
+    ] {
+        let size = machine.major_radius_m;
+        let model = read_model(&models_dir().join(file).to_string_lossy()).unwrap();
+        let shell_of = shells(&model);
+        let vessel = Vessel::of(&machine);
+        let cut = |material: &str, degrees: f64| -> Vec<Vec<[(f64, f64); 2]>> {
+            outlines(&model, &shell_of, degrees)
+                .into_iter()
+                .filter(|(of, _)| model.materials[*of as usize].name == material)
+                .map(|(_, outline)| outline)
+                .collect()
+        };
+
+        // The braces, cut in the middle of a bay. A plate goes straight from coil to coil, so there it is nearer the axis than where it meets them.
+        let (joints, sections, braces) = braced(&machine);
+        let near = cut("brace", 160.0);
+        for brace in &braces[..6] {
+            let k = (brace.joints.0 + brace.joints.1) / 2;
+            let (at, from, to) = (joints[k], joints[k - 1], joints[k + 1]);
+            let round = std::f64::consts::PI / REACTOR_COILS as f64
+                - (0.5 * sections[k].wide_m / at.0).asin();
+            let at = (at.0 * round.cos(), at.1);
+            let (thick, aside) = near
+                .iter()
+                .filter_map(|o| across_m(&vessel, o, at, (to.0 - from.0, to.1 - from.1)))
+                .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .unwrap();
+            println!(
+                "{size} m, brace at {at:.1?}: {thick:.3} m for {:.3}, {aside:.3} aside",
+                brace.thick_m
+            );
+            assert!((thick / brace.thick_m - 1.0).abs() < 0.03 && aside.abs() < 0.04);
+        }
+
+        // The vessel's inner wall at the middle: two shells, each as thick, and so far apart.
+        let (from, thick, apart) = REACTOR_INNER_WALL_M;
+        let mut radii: Vec<f64> = cut("vessel_steel", 160.0)
+            .iter()
+            .flatten()
+            .filter(|[a, b]| (a.1 >= 0.0) != (b.1 >= 0.0))
+            .map(|[a, b]| a.0 - a.1 / (b.1 - a.1) * (b.0 - a.0))
+            .filter(|r| *r < 5.0)
+            .collect();
+        radii.sort_by(f64::total_cmp);
+        let meant = [from, from + thick, from + apart - thick, from + apart];
+        assert_eq!(radii.len(), 4, "{radii:?}");
+        for (r, meant) in radii.iter().zip(meant) {
+            assert!((r - meant).abs() < 1.0e-3, "{file}: {radii:?}");
+        }
+        if machine.leg != LONG_LEG {
+            continue;
+        }
+
+        // The carrier, in the middle of a cassette.
+        let each = 360.0 / REACTOR_CASSETTES as f64;
+        let (way, stretches) = carrier(&machine);
+        let drawn = cut("carrier", 24.5 * each);
+        for (section, pair) in stretches.iter().zip(way.windows(2)) {
+            let at = (0.5 * (pair[0].0 + pair[1].0), 0.5 * (pair[0].1 + pair[1].1));
+            let along = (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1);
+            let (deep, aside) = drawn
+                .iter()
+                .filter_map(|o| across_m(&vessel, o, at, along))
+                .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .unwrap();
+            assert!(
+                (deep / section.deep_m - 1.0).abs() < 0.03 && aside.abs() < 0.01,
+                "{size} m, carrier at {at:?}: {deep} m for {section:?}, {aside} aside"
+            );
+        }
+        // How much of the cassette's share of the ring there is of `material` at a place, as so many looks round it find.
+        let share = |material: &str, at: (f64, f64)| {
+            let looks = 100;
+            let within = |k: usize| {
+                let degrees = (24.0 + (k as f64 + 0.5) / looks as f64) * each;
+                cut(material, degrees).iter().any(|o| {
+                    let (low, high) = super::reach(o, at.0);
+                    (low..high).contains(&at.1)
+                })
+            };
+            (0..looks).filter(|&k| within(k)).count() as f64 / looks as f64
+        };
+        for (k, meant) in [(4, 0), (12, 1)] {
+            assert_eq!(usize::from(k >= REACTOR_CARRIER_NARROWS), meant);
+            let is = share("carrier", vessel.model(way[k]));
+            assert!(
+                (is - REACTOR_CARRIER_SECTIONS[meant].1).abs() < 0.015,
+                "{is}"
+            );
+        }
+        // The struts: each of their corners is one of the model's, and they are as wide round the ring.
+        for strut in REACTOR_HELD.iter().flat_map(|part| part.struts) {
+            for corner in strut.foot.iter().chain(&strut.top) {
+                let nearest = model
+                    .triangles
+                    .iter()
+                    .zip(&model.material_of)
+                    .filter(|(_, of)| model.materials[**of as usize].name == "strut")
+                    .flat_map(|(triangle, _)| triangle)
+                    .map(|k| {
+                        let [x, y, z] = model.corners[*k as usize];
+                        (x.hypot(y) - corner.0).hypot(z - corner.1)
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                assert!(nearest < 2.0e-3, "{corner:?}: {nearest} m off");
+            }
+            let all = strut.foot.iter().chain(&strut.top);
+            let sum = all.fold((0.0, 0.0), |s, p| (s.0 + 0.25 * p.0, s.1 + 0.25 * p.1));
+            let is = share("strut", sum);
+            assert!((is - strut.share).abs() < 0.015, "{sum:?}: {is}");
+        }
+    }
 }

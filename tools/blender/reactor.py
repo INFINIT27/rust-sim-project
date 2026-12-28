@@ -107,9 +107,11 @@ LONG_TUBE = (
 ) + TUBE[6:]  # fmt: skip
 # The long one's toroidal coils: bent so that their own pull does not bend them further, in a machine between the two they are for, `COIL_FOR`: how far from
 # the axis its plasma's middle and its coils' face are, and how much larger it is across than this model. Their inner leg's middle; half their height and
-# how far down their middle is, along the winding's middle; how deep their case is at the inner leg and elsewhere.
+# how far down their middle is, along the winding's middle; how deep their case is at the inner leg and elsewhere. The leg is deeper than ITER's, towards the axis, as it is
+# pulled harder; what is left inside it for the solenoid is `LONG_SOLENOID`, from how far out to how far.
 COIL_FOR = (11.0, 11.0 - 0.7 * 11.0 * 2.0 / 6.2 - 1.1, 0.7 * 11.0 / 6.2)
-COIL_LEG, COIL_HALF, COIL_LOW, COIL_DEEP = 2.71, 7.6, 0.8, (0.82, 1.0)
+COIL_LEG, COIL_HALF, COIL_LOW, COIL_DEEP = 2.585, 7.6, 0.8, (1.07, 1.0)
+SOLENOID, LONG_SOLENOID = (1.35, 2.15), (1.35, 1.90)
 COIL_FACE = 3.12
 # What braces the coils against one another: from where to where along their middle, as near as it goes by, and how thick. Keys where they leave the inner leg, then plates
 # clear of the ports, the ducts and the gas pipes; from the top down. As `REACTOR_BRACES_*` in the Rust.
@@ -118,8 +120,8 @@ BRACES = (
     ((10.6, -1.5), (9.75, -3.9), 0.13), ((6.9, -6.1), (5.0, -6.45), 0.13), ((3.9, -6.2), (2.71, -3.7), 0.5),
 )  # fmt: skip
 LONG_BRACES = (
-    ((2.71, 3.7), (3.9, 6.0), 0.5), ((6.3, 6.8), (8.8, 6.1), 0.2), ((11.0, 4.7), (13.05, 1.2), 0.2),
-    ((13.25, -1.2), (11.3, -5.9), 0.2), ((9.9, -7.2), (6.0, -8.4), 0.2), ((3.9, -7.6), (2.71, -5.3), 0.5),
+    ((2.585, 3.7), (3.9, 6.0), 0.5), ((6.3, 6.8), (8.8, 6.1), 0.2), ((11.0, 4.7), (13.05, 1.2), 0.2),
+    ((13.25, -1.2), (11.3, -5.9), 0.2), ((9.9, -7.2), (6.0, -8.4), 0.2), ((3.9, -7.6), (2.585, -5.3), 0.5),
 )  # fmt: skip
 GAS_DEG = (55.0, 135.0, 225.0, 305.0)
 GAS_PIPE = ((5.9, 7.2), (5.75, 6.0), (5.55, 5.0), (5.35, 4.3))
@@ -577,15 +579,16 @@ def reactor(lid=False, long=False):
 
     # The central solenoid: a stack of modules round its structure. The opening leaves it whole.
     hoop, revolve = GAS["hoop"], GAS["revolve"]
+    near, far = LONG_SOLENOID if long else SOLENOID
     for k in range(0 if lid else 6):
         low_, high_ = -6.45 + 2.15 * k + 0.04, -6.45 + 2.15 * (k + 1) - 0.04
-        outline = [(low_, 1.35), (high_, 1.35), (high_, 2.15), (low_, 2.15)]
+        outline = [(low_, near), (high_, near), (high_, far), (low_, far)]
         shells.append(hoop(outline, (0, 0, 0), (0, 0, 1), "solenoid", 72))
     if not lid:
         core = [(-9.0, 1.3), (9.0, 1.3)]
         shells.append(revolve(core, (0, 0, 0), (0, 0, 1), "coil_case", 72))
     for z in () if lid else (-6.75, 6.75):
-        rim = [(z - 0.25, 1.3), (z + 0.25, 1.3), (z + 0.25, 2.1), (z - 0.25, 2.1)]
+        rim = [(z - 0.25, 1.3), (z + 0.25, 1.3), (z + 0.25, far - 0.05), (z - 0.25, far - 0.05)]
         shells.append(hoop(rim, (0, 0, 0), (0, 0, 1), "coil_case", 72))
 
     # Ports at the midplane, between the coils.

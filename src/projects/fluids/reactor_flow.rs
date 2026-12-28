@@ -191,20 +191,25 @@ impl Path {
         !self.gas[k] || z.atan2(x).to_degrees().abs() > REACTOR_HALF_CUT_DEG
     }
 
-    /// The place `gone_m` along it; its ends beyond them.
-    pub fn at(&self, gone_m: f64) -> [f64; 3] {
+    /// Which of its points is the last before `gone_m` along it, and how far on to the next that is, as a share; its ends beyond them.
+    pub fn stretch(&self, gone_m: f64) -> (usize, f64) {
         let k = self.along_m.partition_point(|&m| m <= gone_m);
         if k == 0 {
-            return self.points[0];
+            return (0, 0.0);
         }
         if k == self.points.len() {
-            return self.points[k - 1];
+            return (k - 1, 0.0);
         }
         let (from, to) = (self.along_m[k - 1], self.along_m[k]);
-        let t = (gone_m - from) / (to - from);
-        std::array::from_fn(|i| {
-            self.points[k - 1][i] + t * (self.points[k][i] - self.points[k - 1][i])
-        })
+        (k - 1, (gone_m - from) / (to - from))
+    }
+
+    /// The place `gone_m` along it; its ends beyond them.
+    pub fn at(&self, gone_m: f64) -> [f64; 3] {
+        let (k, t) = self.stretch(gone_m);
+        let from = self.points[k];
+        let to = self.points[(k + 1).min(self.points.len() - 1)];
+        std::array::from_fn(|i| from[i] + t * (to[i] - from[i]))
     }
 }
 
@@ -213,7 +218,7 @@ fn apart_m(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 /// `(R, Z)` at the angle `around`, from `x` towards `z`.
-fn placed((r, z): (f64, f64), around: f64) -> [f64; 3] {
+pub(super) fn placed((r, z): (f64, f64), around: f64) -> [f64; 3] {
     [r * around.cos(), z, r * around.sin()]
 }
 

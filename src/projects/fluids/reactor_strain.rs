@@ -19,12 +19,16 @@ use crate::projects::fluids::constants::{
 };
 use crate::projects::fluids::reactor_flow::Vessel;
 use crate::projects::fluids::reactor_frame::{
-    carrier, cassette_load_n, inner_leg_pa, inner_wall_pa, struts_pa, Sway,
+    carrier, cassette_load_n, inner_leg_pa, inner_wall_pa, struts_pa, Strut, Sway,
 };
 use crate::projects::fluids::reactor_parts::{Part, VesselCut};
 
 /// Of the stretches of `way`, closed if `round`, the one nearest `at`: which, how far to the left of its middle line `at` is, and how far from it in all.
-fn nearest(way: &[(f64, f64)], count: usize, at: (f64, f64)) -> Option<(usize, f64, f64)> {
+pub(super) fn nearest(
+    way: &[(f64, f64)],
+    count: usize,
+    at: (f64, f64),
+) -> Option<(usize, f64, f64)> {
     (0..count)
         .map(|i| {
             let (a, b) = (way[i], way[(i + 1) % way.len()]);
@@ -52,7 +56,7 @@ pub fn strained_squares(cut: &VesselCut, sway: &Sway) -> Vec<f32> {
             .iter()
             .flat_map(|part| {
                 let strained_pa = struts_pa(machine, part);
-                part.struts.iter().map(move |(foot, _)| {
+                part.struts.iter().map(move |Strut { foot, .. }| {
                     let [a, b] = foot.map(|p| vessel.place(p));
                     ((0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1)), strained_pa)
                 })

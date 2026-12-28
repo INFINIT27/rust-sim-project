@@ -191,10 +191,9 @@ fn what_holds_it_together_goes_with_the_field_that_is_set() {
     let settings = ReactorSettings::default().with_machine(ReactorMachine::Largest);
     let rows = frame_rows(&settings, None);
     assert_eq!(rows.len(), 5);
-    // All of it bears its load but the inner legs, which are drawn too thin.
+    // All of it bears its load.
     for row in &rows {
-        let over = row.value.contains("more than its steel may bear");
-        assert_eq!(over, row.label == "coils' inner legs", "{}", row.value);
+        assert!(row.value.ends_with("MPa"), "{}: {}", row.label, row.value);
     }
     let stronger = ReactorSettings {
         field_t: 1.6 * settings.field_t,
@@ -289,4 +288,47 @@ fn how_long_it_holds_its_heat_is_said_with_what_other_fits_say_in_their_mode_onl
     );
     discharge.mode = Mode::Low;
     assert!(!held_text(&discharge, &burn.flow).contains("other"));
+}
+
+#[test]
+fn how_strong_the_coils_field_is_is_told() {
+    use crate::physics_utils::plasma::constants::ITER;
+    use crate::physics_utils::plasma::equilibrium::Equilibrium;
+    use crate::projects::fluids::reactor_frame::windings;
+    let field = Equilibrium::new(ITER, 0.0).unwrap();
+    let rings = Rings::holding(&field, &windings(&ITER), 100.0, &[]).unwrap();
+    let known = magnet_rows(&ITER, Some(&rings));
+    assert_eq!(known.len(), 4);
+    assert!(known[0].value.starts_with("5.3 T in the plasma's middle"));
+    assert!(known[2].value.ends_with("in the middle of its bore"));
+    // Without a plasma, or of SPARC, only the large coils' is.
+    let alone = magnet_rows(&ITER, None);
+    assert_eq!(alone.len(), 3);
+    assert!(alone[2].value.contains("not known"));
+}
+
+#[test]
+fn what_is_known_of_the_water_is_told() {
+    use crate::physics_utils::plasma::equilibrium::Equilibrium;
+    let told = |machine: ReactorMachine| {
+        let settings = ReactorSettings::default().with_machine(machine);
+        let field = Equilibrium::new(machine.tokamak(), 0.0).unwrap();
+        let life = settings.lifecycle(field.volume_m3());
+        let burn = Burn::new(&life, 0.5, 5.0).unwrap();
+        let held = hold(&burn.discharge, burn.heat).unwrap();
+        let loads = crate::projects::fluids::reactor_parts::loads(&settings, &held, &life, &burn);
+        water_rows(machine, &loads)
+    };
+    let iter = told(ReactorMachine::Iter);
+    assert_eq!(iter.len(), 3);
+    assert_eq!(iter[0].label, "Vessel's water");
+    assert!(iter[0].value.starts_with("950 kg a second, 100 to 10"));
+    // Under their pressures none of it boils.
+    for (row, boils) in iter.iter().zip(["184", "253", "234"]) {
+        let end = format!("liquid: boils at {boils} °C");
+        assert!(row.value.ends_with(&end), "{}", row.value);
+    }
+    // Ours have salt in their blanket.
+    assert_eq!(told(ReactorMachine::Largest).len(), 2);
+    assert!(told(ReactorMachine::Sparc).is_empty());
 }

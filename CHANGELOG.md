@@ -7,6 +7,35 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-28
+
+### Added
+
+- **The water that cools the reactor is drawn, with its pipes** (`fluids::reactor_water`, `show_water`; "Cooling water" in the menu, "Its cooling water" in the panel): up between the vessel's shells, through the divertor's plates one after the other, and in ITER through the blanket. How much flows, how warm it gets and in which order are ITER's published figures; where the pipes
+  run is chosen. The more flows, the more streaks; they go from blue to red as the water warms. Beside the opening the channels it goes in are drawn too, and the panel says at what temperature each circuit's would boil (`plasma::water`, IAPWS R7-97).
+- **The molten salt in our own reactors' blanket is drawn**, in at `527 °C` (green) and out at `627` (orange), as much as carries the plasma's heat. It leaves by two flanged pipes at the top, where a power plant would be joined.
+
+- **The magnetic field of the reactor's coils can be drawn** (`show_magnetic_field`, off as shipped; "Magnetic field" in the menu, "Its magnetic field" in the panel while it is on), as see-through surfaces it runs along: tubes for the large coils', shells for that of the solenoid, the ring coils and the plasma's current, coloured by strength and open where the machine is. It follows what the coils carry as the pulse runs.
+- **A map of the magnetic field**, and pages for the panel at the lower right: temperature, pressure, stress and magnetic field, one at a time, turned by the icons at its top (`cut_page`).
+
+- **A rule for accuracy, and what enforces it** ([`accuracy.md`](.claude/steering/accuracy.md)): whatever is drawn, shown or quoted is held by a test to what is reckoned, or is listed as not held in the ledger, `tst/ACCURACY.md`. `accuracy_tests.rs` fails when a part, a model's material or a strained member of the reactor is not in it. The reactor is entered, with its gaps; the other thirteen experiments are listed as not yet gone through. With it: the README's table of stresses is read back by a test, what is over its limit is listed by name, and the plasma's current is tested to be cut finely enough. It was not quite, and is now cut into `30` by `48`, not `20` by `32`.
+
+### Removed
+
+- **The turbine hall** (`fluids::reactor_hall`, `render::reactor_hall`, `tools/blender/turbine_hall.py`, `show_hall`): its pipes ended at the machine's ports, joined to nothing in it. What a power plant would make is still in the panel. **A saved `reactor.toml` with `show_hall` in it is refused: take the line out.**
+
+### Fixed
+
+- **The inner legs of our later two reactors' coils bear their load** (`REACTOR_COIL_DEEP_M`, `COIL_DEEP` in `tools/blender/reactor.py`): `0.25 m` deeper in the model, they are at `489` and `568 MPa` of `667`; they were at `695` and `802`. The solenoid is slimmer to make room, and needs `2.26 T` for the third's flux, not `2.15`.
+- **The struts under our later reactors' divertor are looked at all the way up** (`Strut`), and not only at their feet: they taper, and bear most near their tops: `197` and `173 MPa` of `240`, not `79` and `73`. They hold.
+- **The keys between the first reactor's coils** were reckoned `9%` thicker than drawn. The braces, the vessel's inner wall and what carries the divertor are otherwise as drawn, and a test holds them so.
+- **What is drawn of the reactor is held to what is reckoned**, by new tests on both models and all four sizes. What was found and put right:
+  - the toroidal coils' cases were taken for up to a seventh thicker than drawn at the shoulders of ITER's shape, as they were measured aslant. ITER's are at `93%` of what they may bear, not `85%`, and **our first reactor's at `108%`, over its limit**, not `94%`. The later two have another shape: `73%` and `83%`;
+  - the magnetic map let the large coils' field fall off through their whole case, and not through the winding in it. Their most field is where that begins: `11.4 T` in ITER, not `10.5` (published: `11.8`);
+  - in the plasma the map has the large coils' field as the plasma leaves it;
+  - the plasma's current is made of rings as thick as they stand for, and follows its edge (`plasma::rings`): the coils' field and the plasma's own were `9` to `14%` apart there, and are `7` to `10%`;
+  - the ring coils of our own reactors were reckoned up to `4 cm` from where they are drawn.
+
 ## 2026-12-27
 
 ### Added

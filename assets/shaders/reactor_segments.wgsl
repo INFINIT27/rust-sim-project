@@ -16,12 +16,14 @@ struct SegmentLook {
     size: vec4<f32>,
     // linear colour, and brightness
     colour: vec4<f32>,
+    // what becomes of the colour with warmth, and whether it does (0: not)
+    warm: vec4<f32>,
 }
 
 struct Segment {
     // `w`: how bright, 0 for none
     start: vec4<f32>,
-    // `w`: for an ion, its speed over what it will be once warm
+    // `w`: for an ion, its speed over what it will be once warm; for water, how warm it is, 0 to 1
     finish: vec4<f32>,
 }
 
@@ -65,7 +67,8 @@ fn vertex(v: Vertex) -> Out {
     let cold = look.size.z * (1.0 - clamp(s.finish.w * s.finish.w, 0.0, 1.0));
     let end = select(-0.5, 0.5, (corner & 1u) == 1u) * cold * width * normalize(along);
     out.clip = position_world_to_clip(at + end + side * 0.5 * width * normalize(across));
-    out.colour = mix(look.colour.rgb, vec3<f32>(1.0), cold) * (1.0 + look.size.w * cold) * look.colour.a * min(s.start.w, 1.0) * look.size.x / width;
+    let own = mix(look.colour.rgb, look.warm.rgb, look.warm.w * clamp(s.finish.w, 0.0, 1.0));
+    out.colour = mix(own, vec3<f32>(1.0), cold) * (1.0 + look.size.w * cold) * look.colour.a * min(s.start.w, 1.0) * look.size.x / width;
     out.across = side;
     return out;
 }

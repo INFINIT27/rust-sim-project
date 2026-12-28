@@ -57,6 +57,27 @@ pub fn ring_field(radius_m: f64, r_m: f64, z_m: f64) -> (f64, f64, f64) {
     (flux, out, up)
 }
 
+/// [`ring_field`] of a ring that is round and not a line, the square of its thickness from its middle out `thick2`, in square metres. Outside it is a line's. Within, only the current further in counts, as in a straight wire, by Ampère's law: the field falls evenly to nothing at the middle, and the flux rises to there by `μ₀ a (1 − d²/c²) / 4π`.
+pub fn thick_ring_field(radius_m: f64, thick2: f64, r_m: f64, z_m: f64) -> (f64, f64, f64) {
+    let (out, up) = (r_m - radius_m, z_m);
+    let off2 = out * out + up * up;
+    if off2 >= thick2 {
+        return ring_field(radius_m, r_m, z_m);
+    }
+    let share = off2 / thick2;
+    // On its face, the same way out.
+    let (out, up) = if share > 1.0e-12 {
+        let grow = share.sqrt().recip();
+        (out * grow, up * grow)
+    } else {
+        (thick2.sqrt(), 0.0)
+    };
+    let face = ring_field(radius_m, radius_m + out, up);
+    let more = VACUUM_PERMEABILITY * radius_m * (1.0 - share) / (4.0 * PI);
+    let less = share.sqrt();
+    (face.0 + more, less * face.1, less * face.2)
+}
+
 /// A coil that goes round the axis: the middle of its winding, and how wide and high that is, in metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Winding {
@@ -72,20 +93,21 @@ pub struct Winding {
 const RINGS: [usize; 2] = [3, 5]; // ALGORITHM CONSTANT: the coils stand no nearer each other than they are thick
 
 impl Winding {
-    /// [`ring_field`] of it.
+    /// [`ring_field`] of it, each of its rings filling its share of the winding ([`thick_ring_field`]).
     fn field(&self, (r, z): (f64, f64)) -> (f64, f64, f64) {
         let [across, up] = RINGS;
+        let count = (across * up) as f64;
+        let thick2 = self.wide_m * self.high_m / (PI * count);
         let mut sum = (0.0, 0.0, 0.0);
         for i in 0..across {
             for j in 0..up {
                 let place = |k: usize, of: usize| (k as f64 + 0.5) / of as f64 - 0.5;
                 let radius_m = self.at_m.0 + self.wide_m * place(i, across);
                 let height_m = self.at_m.1 + self.high_m * place(j, up);
-                let one = ring_field(radius_m, r, z - height_m);
+                let one = thick_ring_field(radius_m, thick2, r, z - height_m);
                 sum = (sum.0 + one.0, sum.1 + one.1, sum.2 + one.2);
             }
         }
-        let count = (across * up) as f64;
         (sum.0 / count, sum.1 / count, sum.2 / count)
     }
 
@@ -103,7 +125,9 @@ pub struct Rings {
     /// Each coil, and the amperes round it, with the plasma's current if over nought.
     pub coils: Vec<(Winding, f64)>,
     /// The plasma, as so many rings: `(R, Z)` and amperes.
-    plasma: Vec<((f64, f64), f64)>,
+    plasma: Vec<Line>,
+    /// The square of how thick each of those is, from its middle out, in square metres.
+    thick2: f64,
     /// How far the flux they make round the plasma's edge is from even, at most, over that between its edge and its middle.
     pub off: f64,
 }
@@ -111,12 +135,14 @@ pub struct Rings {
 /// How closely the plasma's edge is to be held, over the flux between its edge and its middle, against the current it takes: the smaller, the closer, and the larger the currents.
 ///
 /// **Chosen**: so that what ITER's rings carry at the end of its burn is about what they are built for (`11.3`, `4.4`, `8.5`, `7.7`, `9.9` and `19.3 MA`, from the top down: ITER, *Plant Description Document*, G A0 FDR 1 01-07-13 R1.0 (2001), ch. 2.1, Table 2.1.1-3, read
-/// 2026-12-27). The equilibrium's corner is sharper than coils so far off can make it: held ten times as close, the lowest would carry `50 MA`.
+/// 2026-12-27). The equilibrium's corner is sharper than coils so far off can make it: held five times as close, the lowest would carry some `58 MA`.
 const HELD_TO: f64 = 0.05;
 /// How many places of the edge are looked at.
 const EDGE_POINTS: usize = 48; // ALGORITHM CONSTANT
+/// How many places across and up a cell of it is looked at, for how much of it is in the plasma.
+const CELL_LOOKS: usize = 4; // ALGORITHM CONSTANT
 /// How many cells the plasma is cut into, across and up.
-const PLASMA_CELLS: [usize; 2] = [20, 32]; // ALGORITHM CONSTANT: twice as many change no push by a hundredth
+const PLASMA_CELLS: [usize; 2] = [30, 48]; // ALGORITHM CONSTANT: twice as many change no push by a hundredth of the largest, and the field by some 0.02 T
 
 impl Rings {
     /// What `windings` carry to hold `equilibrium`'s plasma, when all of them together have `linked_wb` webers through it, so that the edge's flux is at `strikes` too, the ends of its legs, `(R, Z)`.
@@ -130,11 +156,22 @@ impl Rings {
         linked_wb: f64,
         strikes: &[(f64, f64)],
     ) -> Option<Self> {
+        Self::holding_by(PLASMA_CELLS, equilibrium, windings, linked_wb, strikes)
+    }
+
+    /// [`holding`](Self::holding), with the plasma cut into `cells`, across and up.
+    fn holding_by(
+        cells: [usize; 2],
+        equilibrium: &Equilibrium,
+        windings: &[Winding],
+        linked_wb: f64,
+        strikes: &[(f64, f64)],
+    ) -> Option<Self> {
         let machine = equilibrium.machine();
-        let plasma = plasma_rings(equilibrium);
+        let (plasma, thick2) = plasma_rings(equilibrium, cells);
         let ring_at = |(r, z): (f64, f64)| {
             plasma.iter().fold((0.0, 0.0, 0.0), |sum, &((a, h), amps)| {
-                let one = ring_field(a, r, z - h);
+                let one = thick_ring_field(a, thick2, r, z - h);
                 (
                     sum.0 + amps * one.0,
                     sum.1 + amps * one.1,
@@ -210,7 +247,12 @@ impl Rings {
                 (made - known).abs() / deep
             })
             .fold(0.0, f64::max);
-        Some(Self { coils, plasma, off })
+        Some(Self {
+            coils,
+            plasma,
+            thick2,
+            off,
+        })
     }
 
     /// `(Ψ, B_R, B_Z)` of all of them at `(R, Z)`: webers a radian, and teslas.
@@ -229,7 +271,7 @@ impl Rings {
         let plasma = self
             .plasma
             .iter()
-            .map(|&((a, h), amps)| (ring_field(a, at.0, at.1 - h), amps));
+            .map(|&((a, h), amps)| (thick_ring_field(a, self.thick2, at.0, at.1 - h), amps));
         coils
             .chain(plasma)
             .fold((0.0, 0.0, 0.0), |sum, (one, amps)| {
@@ -277,20 +319,34 @@ impl Rings {
     }
 }
 
-/// `equilibrium`'s plasma as rings: its current is `(1 − A) x + A / x` to the square metre, all of it `I_p`.
-fn plasma_rings(equilibrium: &Equilibrium) -> Vec<((f64, f64), f64)> {
+/// A ring's `(R, Z)`, in metres, and its amperes.
+type Line = ((f64, f64), f64);
+
+/// `equilibrium`'s plasma as rings, each as thick as a cell of it, and the square of that: its current is `(1 − A) x + A / x` to the square metre, all of it `I_p`. A cell the edge goes through has what is within, where the middle of that is.
+fn plasma_rings(equilibrium: &Equilibrium, cells: [usize; 2]) -> (Vec<Line>, f64) {
     let machine = equilibrium.machine();
     let (r0, a) = (machine.major_radius_m, machine.minor_radius_m);
-    let [across, up] = PLASMA_CELLS;
+    let [across, up] = cells;
+    let wide = 2.0 * a / across as f64;
+    let high = 2.0 * a * machine.elongation / up as f64;
+    let split = equilibrium.split();
     let mut rings = Vec::new();
     for i in 0..across {
         for j in 0..up {
-            let r = r0 + a * (2.0 * (i as f64 + 0.5) / across as f64 - 1.0);
-            let z = a * machine.elongation * (2.0 * (j as f64 + 0.5) / up as f64 - 1.0);
-            if equilibrium.contains(r, z) {
-                let x = r / r0;
-                let split = equilibrium.split();
-                rings.push(((r, z), (1.0 - split) * x + split / x));
+            // The middle, and what is looked at round it.
+            let (mut r_sum, mut z_sum, mut amps) = (0.0, 0.0, 0.0);
+            for k in 0..CELL_LOOKS * CELL_LOOKS {
+                let part = |n: usize| (n as f64 + 0.5) / CELL_LOOKS as f64;
+                let r = r0 - a + wide * (i as f64 + part(k % CELL_LOOKS));
+                let z = high * (j as f64 + part(k / CELL_LOOKS)) - a * machine.elongation;
+                if equilibrium.contains(r, z) {
+                    let x = r / r0;
+                    let here = (1.0 - split) * x + split / x;
+                    (r_sum, z_sum, amps) = (r_sum + here * r, z_sum + here * z, amps + here);
+                }
+            }
+            if amps > 0.0 {
+                rings.push(((r_sum / amps, z_sum / amps), amps));
             }
         }
     }
@@ -298,7 +354,7 @@ fn plasma_rings(equilibrium: &Equilibrium) -> Vec<((f64, f64), f64)> {
     for ring in &mut rings {
         ring.1 *= machine.current_a / all;
     }
-    rings
+    (rings, wide * high / PI)
 }
 
 /// The solution of `matrix · x = right`, by Gauss's elimination.

@@ -877,7 +877,7 @@ fn a_gas_file_naming_a_shape_but_no_box_gets_the_box_that_fits_it() {
 #[test]
 fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
     use crate::projects::fluids::reactor::{
-        BurstChoice, EdgeChoice, ReactorMachine, Scenario, SectionQuantity,
+        BurstChoice, CutPage, EdgeChoice, ReactorMachine, Scenario, SectionQuantity,
     };
     let read = |text: &str| {
         toml::from_str::<ReactorFile>(text)
@@ -923,6 +923,7 @@ fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
         ("machine = \"jet\"", "machine"),
         ("scenario = \"for ever\"", "scenario"),
         ("section = \"colour\"", "section"),
+        ("cut_page = \"last\"", "cut_page"),
         ("edge = \"middle\"", "edge"),
         ("bursts = \"huge\"", "bursts"),
         ("density_e20 = 0.0", "density_e20"),
@@ -939,7 +940,9 @@ fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
     saved.show_glow = false;
     saved.show_exhaust = false;
     saved.show_cutaway = false;
-    saved.show_hall = false;
+    saved.cut_page = CutPage::Field;
+    saved.show_water = false;
+    saved.show_magnetic_field = true;
     saved.cut_open = false;
     saved.disruptions = false;
     saved.protection = false;

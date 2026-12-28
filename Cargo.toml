@@ -28,10 +28,16 @@ path = "src/main.rs"
 name = "fetch-sky"
 path = "src/bin/fetch_sky.rs"
 
-# The only true integration test: `MinimalPlugins` + `ScenePlugin`, ticked headlessly.
+# The app as a whole: `MinimalPlugins` + `ScenePlugin`, ticked headlessly.
 [[test]]
 name = "headless_app"
 path = "tst/headless_app.rs"
+
+# Whether everything that is shown is in the ledger of accuracy, `tst/ACCURACY.md`. See
+# `.claude/steering/accuracy.md`.
+[[test]]
+name = "accuracy"
+path = "tst/accuracy_tests.rs"
 
 [features]
 # `gpu-tests` compiles the unit tests that open a GPU (`tst/**/*_gpu_tests.rs`). On by default: they

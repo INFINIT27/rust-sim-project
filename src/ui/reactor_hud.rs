@@ -14,6 +14,7 @@ use crate::physics_utils::plasma::endurance::Wear;
 use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::particles::{Contents, Lifecycle};
 use crate::physics_utils::plasma::power::{Discharge, Mode, PowerFlow};
+use crate::physics_utils::plasma::rings::Rings;
 use crate::projects::fluids::constants::{
     REACTOR_DISRUPTION_SLOWED, REACTOR_FIRST, REACTOR_LARGE, REACTOR_OWN, REACTOR_SALT_C,
     REACTOR_SECOND,
@@ -26,10 +27,12 @@ use crate::projects::fluids::reactor::{
 };
 use crate::projects::fluids::reactor_compare::Figures;
 use crate::projects::fluids::reactor_design::neon_over_iter;
-use crate::projects::fluids::reactor_frame::{checks, Sway};
-use crate::projects::fluids::reactor_hall::salt_kg_s;
+use crate::projects::fluids::reactor_frame::{checks, coil_a, Sway};
+use crate::projects::fluids::reactor_magnets::{poloidal_t, toroidal_t, winding_face_m};
 use crate::projects::fluids::reactor_parts::{Harm, Loads};
+use crate::projects::fluids::reactor_water::{salt_kg_s, Circuit};
 use crate::render::reactor::{Look, ReactorProblem, ReactorView};
+use crate::render::reactor_magnets::carried;
 use crate::ui::constants::{MENU_SECTION_GAP_PX, REACTOR_KEY_SRGB, REACTOR_PANEL_HIGH};
 use crate::ui::menu::SettingsRow;
 use crate::ui::reactor_banner::reactor_banner_system;
@@ -439,6 +442,77 @@ pub fn machine_rows(loads: &Loads, harm: &[Harm]) -> Vec<SettingsRow> {
             label: "Harm",
             value: told.join("; "),
         });
+    }
+    rows
+}
+
+/// How much water cools each part of `machine`, and how warm it gets: a row a circuit.
+pub fn water_rows(machine: ReactorMachine, loads: &Loads) -> Vec<SettingsRow> {
+    Circuit::of(machine)
+        .iter()
+        .filter(|circuit| !circuit.is_salt(machine))
+        .map(|circuit| {
+            let (from_c, to_c) = circuit.from_to_c(machine, loads);
+            let boils = circuit.boils_c().map_or(String::new(), |boils_c| {
+                let still = if to_c < boils_c {
+                    "liquid: boils"
+                } else {
+                    "BOILING: it does"
+                };
+                format!("; {still} at {boils_c:.0} °C")
+            });
+            SettingsRow {
+                label: match circuit {
+                    Circuit::Vessel => "Vessel's water",
+                    Circuit::Divertor => "Divertor's water",
+                    Circuit::Blanket => "Blanket's water",
+                },
+                value: format!(
+                    "{:.0} kg a second, {from_c:.0} to {to_c:.0} °C at {:.1} MPa{boils}",
+                    circuit.kg_s(machine),
+                    1.0e-6 * circuit.pressure_pa()
+                ),
+            }
+        })
+        .collect()
+}
+
+/// How strong the coils' field is: that of the toroidal ones, and with what the others carry, `rings`, if that is known, theirs.
+pub fn magnet_rows(machine: &Tokamak, rings: Option<&Rings>) -> Vec<SettingsRow> {
+    let row = |label: &'static str, value: String| SettingsRow { label, value };
+    let middle_m = machine.major_radius_m;
+    let face_m = winding_face_m(machine);
+    let mut rows = vec![
+        row(
+            "Large coils",
+            format!(
+                "{:.1} T in the plasma's middle, {:.1} T where their winding begins",
+                toroidal_t(machine, middle_m),
+                toroidal_t(machine, face_m)
+            ),
+        ),
+        row(
+            "Each carries",
+            format!("{:.1} MA", 1.0e-6 * coil_a(machine)),
+        ),
+    ];
+    match rings {
+        Some(rings) => {
+            let bore = poloidal_t(rings, (0.01, 0.0));
+            let most = rings.coils.iter().map(|c| c.1.abs()).fold(0.0, f64::max);
+            rows.push(row(
+                "Solenoid",
+                format!("{bore:.1} T in the middle of its bore"),
+            ));
+            rows.push(row(
+                "Rings and solenoid",
+                format!("up to {:.1} MA in one", 1.0e-6 * most),
+            ));
+        }
+        None => rows.push(row(
+            "Solenoid and rings",
+            "what they carry is not known now".into(),
+        )),
     }
     rows
 }
@@ -1005,31 +1079,41 @@ fn readings(
                 flow_rows(&life, &view.burn, view.pellet_depth_m),
             );
         });
+    if view.asked.show_magnetic_field {
+        egui::CollapsingHeader::new("Its magnetic field")
+            .default_open(true)
+            .show(ui, |ui| {
+                let carried = carried(view);
+                let rings = carried.as_ref().map(|c| &c.sway.rings);
+                grid(ui, "reactor_magnets", magnet_rows(&settings.tokamak(), rings));
+                ui.weak("Tubes round the ring: the large coils' field, which holds the plasma. Shells: that of the solenoid, the ring coils and the plasma's current, which runs along them. Violet: 0.1 T or less. Yellow: 15 T. The panel at the lower right has a map of it.");
+            });
+    }
+    let water = water_rows(settings.machine, &view.loads);
+    if !water.is_empty() {
+        egui::CollapsingHeader::new("Its cooling water")
+            .default_open(true)
+            .show(ui, |ui| {
+                grid(ui, "reactor_water", water);
+                if view.asked.show_water {
+                    ui.weak("The more flows, the more streaks. Blue: as it goes in, at 100 °C. Red: warmed to 150 °C.");
+                    if settings.machine.is_ours() {
+                        ui.weak("Green: the blanket's molten salt as it goes in. Orange: hot, on its way to a power plant, by the flanged pipes at the top.");
+                    }
+                }
+            });
+    }
     let plant = plant_rows(settings, &view.burn);
     if !plant.is_empty() {
         egui::CollapsingHeader::new("As a power plant")
             .default_open(true)
             .show(ui, |ui| {
-                if view.hall.is_some() {
-                ui.horizontal(|ui| {
-                    if view.asked.show_hall && ui.button("See the turbine hall").clicked() {
-                        pressed = Some(Pressed::Look(Look::Hall));
-                    }
-                    if ui.button("See the reactor").clicked() {
-                        pressed = Some(Pressed::Look(Look::Machine));
-                    }
-                });
-                }
                 grid(ui, "reactor_plant", plant);
-                if view.hall.is_none() {
+                if !settings.machine.is_ours() {
                     ui.weak(
                         "It has no turbine and breeds no tritium: this is one round the same plasma.",
                     );
-                    return;
                 }
-                ui.weak(
-                    "In the hall, the more flows in a pipe the more power it carries. Orange: hot salt and gas. Red: salt going back. Purple: gas the turbine has used, or warmed by it. Blue: cooled gas. Pale: water. Yellow: electricity.",
-                );
             });
     }
     let compared = compared_rows(settings, &view.burn);

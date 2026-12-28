@@ -128,7 +128,7 @@ fn round_a_slimmer_plasma_it_closes_in_without_touching_it() {
 fn the_lid_fills_the_opening_and_nothing_else() {
     // The outer rim of a coil's case, at its middle.
     lid_fits(["reactor.obj", "reactor_lid.obj"], (11.2, 0.0));
-    lid_fits(["reactor_long.obj", "reactor_long_lid.obj"], (13.85, -0.8));
+    lid_fits(["reactor_long.obj", "reactor_long_lid.obj"], (13.68, -0.8));
 }
 
 fn lid_fits([machine, lid]: [&str; 2], (rim, up): (f32, f32)) {
@@ -386,8 +386,10 @@ fn every_part_has_its_own_switch() {
         &mut none.show_neutrons,
         &mut none.show_exhaust,
         &mut none.show_field_lines,
+        &mut none.show_magnetic_field,
         &mut none.show_glow,
         &mut none.show_section,
+        &mut none.show_water,
     ] {
         *switch = false;
     }
@@ -397,7 +399,10 @@ fn every_part_has_its_own_switch() {
         ReactorPart::Alphas,
         ReactorPart::Neutrons,
         ReactorPart::Exhaust,
+        ReactorPart::Water,
         ReactorPart::FieldLines,
+        ReactorPart::Magnets,
+        ReactorPart::MagnetsLid,
         ReactorPart::Glow,
         ReactorPart::Section,
     ];

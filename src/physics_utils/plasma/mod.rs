@@ -23,6 +23,7 @@
 //! - [`current`]: the current through the plasma: the flux it takes, and the heat it makes.
 //! - [`pellet`]: the fuel, shot in as ice, and how deep it gets.
 //! - [`vessel`]: how hot the surfaces round it get, and how hard the field pushes on its coils.
+//! - [`water`]: at what temperature water boils under pressure.
 //! - [`structure`]: how a coil, or what holds the divertor, bears the push of the field on the current in it.
 //! - [`plant`]: what a plant round it would give and use up: electricity and tritium.
 //! - [`superconductor`]: when the coils stop superconducting.
@@ -73,6 +74,7 @@ pub mod structure;
 pub mod superconductor;
 pub mod tables;
 pub mod vessel;
+pub mod water;
 
 #[cfg(test)]
 #[path = "../../../tst/physics_utils/plasma/proved.rs"]

@@ -791,3 +791,32 @@ pub const STEEL_YOUNGS_PA: f64 = 200.0e9;
 ///
 /// **If you change it.** Between `0.25` and `0.35` nothing changes by a twentieth.
 pub const STEEL_POISSON: f64 = 0.3;
+
+/// The ten numbers of the line along which water and its steam are together.
+///
+/// **Why this value.** Table 34 of IAPWS R7-97(2012), "Industrial Formulation 1997 for the Thermodynamic Properties of Water and Steam", §8 (read 2026-12-28).
+///
+/// **Used by.** [`boils_c`](crate::physics_utils::plasma::water::boils_c).
+///
+/// **If you change it.** Water boils elsewhere than it does.
+pub const BOILS_N: [f64; 10] = [
+    0.116_705_214_527_67e4,
+    -0.724_213_167_032_06e6,
+    -0.170_738_469_400_92e2,
+    0.120_208_247_024_70e5,
+    -0.323_255_503_223_33e7,
+    0.149_151_086_135_30e2,
+    -0.482_326_573_615_91e4,
+    0.405_113_405_420_57e6,
+    -0.238_555_575_678_49,
+    0.650_175_348_447_98e3,
+];
+
+/// From what pressure to what there is such a line, in pascals.
+///
+/// **Why this value.** The range of validity of eq. (31) of the same release, §8.2: from `273.15 K` to the critical point.
+///
+/// **Used by.** [`boils_c`](crate::physics_utils::plasma::water::boils_c).
+///
+/// **If you change it.** It answers where the release does not vouch for it.
+pub const BOILS_FROM_TO_PA: (f64, f64) = (611.213, 22.064e6);

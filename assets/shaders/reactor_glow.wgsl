@@ -1,4 +1,4 @@
-// The plasma's glow (`src/render/reactor.rs`): one of its surfaces as a thin shining shell you can see
+// The plasma's glow (`src/render/reactor.rs`), and the coils' field, whose colour is its corners' own: a surface as a thin shining shell you can see
 // through, added to what is behind. Such a shell is brighter where it is seen edge on, as the line of
 // sight runs further through it: by one over the cosine of the angle, up to a limit.
 
@@ -18,5 +18,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let to_eye = normalize(view.world_position - in.world_position.xyz);
     let facing = abs(dot(normalize(in.world_normal), to_eye));
     let through = 1.0 / max(facing, 1.0 / RIM);
-    return vec4<f32>(colour.rgb * colour.a * through, 0.0);
+    var own = colour.rgb;
+#ifdef VERTEX_COLORS
+    own *= in.color.rgb;
+#endif
+    return vec4<f32>(own * colour.a * through, 0.0);
 }

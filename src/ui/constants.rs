@@ -564,6 +564,42 @@ pub const REACTOR_CUT_HIGH_PX: f32 = 300.0;
 /// **If you change it.** Wider widens the panel.
 pub const REACTOR_CUT_BAR_PX: [f32; 2] = [70.0, 9.0];
 
+/// Each of the icons at its top that turn its pages: across and up, in logical pixels, with what is round it that can be pressed.
+///
+/// **Why this value.** **Chosen**: large enough to hit.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_CUT_TAB_PX: [f32; 2] = [38.0, 26.0];
+
+/// The icon itself, across and up.
+///
+/// **Why this value.** **Chosen**: with room round it.
+///
+/// **Used by.** As [`REACTOR_CUT_TAB_PX`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_CUT_ICON_PX: f32 = 18.0;
+
+/// How high each of its pages is, at least, in logical pixels.
+///
+/// **Why this value.** As high as the longest, that of the temperatures: the panel stands on the window's lower edge, and its icons would move from under the mouse if the pages were not all as high.
+///
+/// **Used by.** As [`REACTOR_CUT_TAB_PX`].
+///
+/// **If you change it.** Lower, and the icons move as a page is turned.
+pub const REACTOR_CUT_PAGE_PX: f32 = 625.0;
+
+/// How wide what is written under the picture may be, at least.
+///
+/// **Why this value.** **Chosen**: as wide as the picture, near enough.
+///
+/// **Used by.** As [`REACTOR_CUT_TAB_PX`].
+///
+/// **If you change it.** Wider, and the panel is wider than its picture.
+pub const REACTOR_CUT_NOTE_PX: f32 = 420.0;
+
 /// How often it is coloured again, in seconds.
 ///
 /// **Why this value.** A pellet's dip is seen, and most frames do not pay for it.

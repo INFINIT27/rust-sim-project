@@ -38,6 +38,7 @@ holds it, and this directory starts from the force on a charge.
 | `plant.rs` | What a plant round the plasma would give and use up: `Plant::yields`, the heat (its blanket's too), the electricity, what is left for the grid, and the tritium burned and bred. |
 | `superconductor.rs` | How much current a strand of niobium-tin carries in a field, at a temperature, squeezed so much; `Cable::margin_k`, how much warmer a coil could be before it quenches. |
 | `vessel.rs` | What it does to the machine: how hot a surface gets over water or with none, and how hard a field pushes on its coil. |
+| `water.rs` | `boils_c`: at what temperature water boils under pressure (IAPWS R7-97, eq. 31). |
 | `tables.rs` | `FieldTable`, the field on a grid in `(R, Z)`, and `births`, places drawn from the plasma as a density says: what the GPU's ions need. `volume_inside`, the share of the volume within each surface. |
 | `constants.rs` | Particles (CODATA 2018), `ITER` and `SPARC`, and the solver's resolution. |
 

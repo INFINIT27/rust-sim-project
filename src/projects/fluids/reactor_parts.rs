@@ -26,6 +26,7 @@ use crate::projects::fluids::constants::*;
 use crate::projects::fluids::reactor::{
     limits_passed, Burn, HeldPlasma, ReactorMachine, ReactorSettings, Scenario,
 };
+use crate::projects::fluids::reactor_magnets::winding_face_m;
 
 /// A part of the machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -387,7 +388,7 @@ pub fn loads(
 
     // The coils: by the field at the plasma's side of the inner leg, and by ITER's own most in the others,
     // which follow the plasma's current as they shape and drive it.
-    let inner_t = settings.field_t * machine.major_radius_m / machine.coil_face_m();
+    let inner_t = settings.field_t * machine.major_radius_m / winding_face_m(machine);
     let of_current = settings.current_ma * 1.0e6 / ITER.current_a;
     let coil = |kelvin: f64, field_t: Option<f64>| PartState {
         temperature_c: Some(kelvin - 273.15),

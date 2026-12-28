@@ -569,7 +569,7 @@ pub use crate::compute::lattice_boltzmann::{GpuGas, GAS_SHADER};
 pub use crate::compute::plasma_ions::{GpuPlasma, IonGroup, IonState, PLASMA_SHADER};
 // The fusion reactor (`experiment_14`) they are followed in.
 pub use crate::projects::fluids::reactor::{
-    HeldPlasma, Operation, ReactorMachine, ReactorSettings, SectionQuantity,
+    CutPage, HeldPlasma, Operation, ReactorMachine, ReactorSettings, SectionQuantity,
 };
 pub use crate::render::constants::{
     GAS_BACKGROUND, GAS_FORCE_HISTORY_STEPS, GAS_LINE_WIDTH_CELLS, GAS_SEGMENTS_SHADER_PATH,

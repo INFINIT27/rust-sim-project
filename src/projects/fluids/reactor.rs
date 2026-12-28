@@ -501,6 +501,50 @@ impl SectionQuantity {
     }
 }
 
+/// What the panel with the cut through the machine shows: one of its pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CutPage {
+    /// How hot each part is.
+    #[default]
+    Temperature,
+    /// What presses on it.
+    Pressure,
+    /// How hard its steel is strained.
+    Stress,
+    /// How strong the magnetic field is in it.
+    Field,
+}
+
+impl CutPage {
+    /// All of them, as their icons stand.
+    pub const ALL: [Self; 4] = [Self::Temperature, Self::Pressure, Self::Stress, Self::Field];
+
+    /// Its name in `reactor.toml`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Temperature => "temperature",
+            Self::Pressure => "pressure",
+            Self::Stress => "stress",
+            Self::Field => "field",
+        }
+    }
+
+    /// The page `reactor.toml`'s `key` names.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|page| page.key() == key)
+    }
+
+    /// Its name for the menu and the panel.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Temperature => "Temperature",
+            Self::Pressure => "Pressure",
+            Self::Stress => "Stress",
+            Self::Field => "Magnetic field",
+        }
+    }
+}
+
 /// The reactor, how it is run, and what is drawn: `config/reactor.toml`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReactorSettings {
@@ -563,14 +607,18 @@ pub struct ReactorSettings {
     pub show_exhaust: bool,
     /// Whether field lines are.
     pub show_field_lines: bool,
+    /// Whether the field its coils make is.
+    pub show_magnetic_field: bool,
     /// Whether the plasma's glow is.
     pub show_glow: bool,
     /// Whether the vessel and the coils are.
     pub show_machine: bool,
     /// Whether the panel with the cut through the whole machine is.
     pub show_cutaway: bool,
-    /// Whether the turbine hall is, of a machine that has one.
-    pub show_hall: bool,
+    /// Which of its pages.
+    pub cut_page: CutPage,
+    /// Whether the water that cools the machine is.
+    pub show_water: bool,
     /// Whether a plasma past a limit is lost, and not only cautioned about.
     pub disruptions: bool,
     /// Whether the machine is guarded against that: see [`protection`](super::protection). Only where a plasma can be lost.
@@ -619,10 +667,12 @@ impl Default for ReactorSettings {
             show_neutrons: true,
             show_exhaust: true,
             show_field_lines: true,
+            show_magnetic_field: false,
             show_glow: true,
             show_machine: true,
             show_cutaway: true,
-            show_hall: true,
+            cut_page: CutPage::Temperature,
+            show_water: true,
             disruptions: true,
             protection: true,
             cut_open: true,

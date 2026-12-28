@@ -18,7 +18,7 @@
 | `collisions_tests.rs` | The ions' share against its definition summed; an alpha slows in Vitela's ITER in about the time he gives. |
 | `structure_tests.rs` | 11 tests: a bar is stretched on the side it is pushed to; a straight bar bends as the textbooks have it, a hoop is only pulled, an unbent coil is not bent; finer steps change nothing; ITER's published loads; the formulas are the ones proved of. |
 | `sideways_tests.rs` | 4 tests: how a square bar twists; a coil between stiff braces bends as a clamped beam; braced all round, the braces bear the torque; a pull and a shear together. |
-| `rings_tests.rs` | 4 tests: a ring's field is Biot and Savart's; the fit gives the plasma's edge back, with currents ITER's coils can carry; what pushes on them. |
+| `rings_tests.rs` | 7 tests: cut twice as fine, the plasma's field is the same; at the plasma's edge the field of all of them is within a tenth of its own; a ring's field is Biot and Savart's, and a winding's has no end within it; the fit gives the plasma's edge back, with currents ITER's coils can carry; what pushes on them. |
 | `coils_tests.rs` | Published coils (ITER, EU-DEMO, ARC) are up to two fifths thicker than the simple model; ITER's solenoid gives its flux; the steel is at just the stress allowed. |
 | `endurance_tests.rs` | DEMO's wall wears as published; a gentler burn spares the wall and not the plates; the first tritium comes back only if enough is left over. |
 | `confinement_tests.rs` | 2 tests: SPARC's time by Butt et al. is theirs; all the fits have ITER hold its heat for some seconds. |
@@ -32,6 +32,7 @@
 | `disruption_tests.rs` | SPARC's and ITER's times against the published ones; heat before current. |
 | `pellet_tests.rs` | The ablation law at the point it is written for and its three powers; how far a pellet goes in an even plasma, by hand; nothing lost outside one. |
 | `vessel_tests.rs` | A cooled surface by hand; an uncooled one against the heat equation solved step by step; the push of `13 T`. |
+| `water_tests.rs` | Where water boils, against the release's own check values; none in a vacuum. |
 
 Each is compiled into its source file by `#[path]`. Run them with
 `cargo test --no-default-features --lib plasma::`.

@@ -44,7 +44,8 @@ fn the_picture_has_the_plasma_in_both_halves_and_the_machine_round_it() {
     let inside = plasma_squares(&cut, &held);
     let loads = loads(&settings, &held, &life, &burn);
     let began = Instant::now();
-    let image = cut_image((ReactorMachine::Iter, &burn, &held), &cut, &inside, &loads);
+    let [heat, push] = cut_colours((ReactorMachine::Iter, &burn, &held), &cut, &inside, &loads);
+    let image = halves(&cut, &heat, &push);
     println!("cut drawn in {:?}", began.elapsed());
     assert_eq!(image.size, [2 * cut.wide, cut.high]);
     if let Ok(file) = std::env::var("REACTOR_CUT_PPM") {
@@ -75,18 +76,21 @@ fn the_picture_has_the_plasma_in_both_halves_and_the_machine_round_it() {
     let [hot, _] = at(end.0 + 0.03, end.1 - 0.05);
     let [cooler, _] = at(6.38, -4.27);
     assert!(hot.r() > cooler.r(), "{hot:?} {cooler:?}");
-    // And the table has a row a part.
-    let rows = cut_rows(&burn, &loads, &[Harm::Plates], &checks(&ITER, None));
-    println!("cut rows {rows:?}");
-    // The coils' inner legs have one of their own.
-    assert_eq!(rows.len(), 2 + Part::NAMED.len());
-    let harmed: Vec<_> = rows.iter().filter(|r| r[0].contains("harmed")).collect();
+    // And each page's table has what that page is about.
+    let known = checks(&ITER, None);
+    let rows = |page| cut_rows(page, &burn, &loads, &[Harm::Plates], &known);
+    let hot = rows(CutPage::Temperature);
+    assert_eq!(hot.len(), 1 + Part::NAMED.len());
+    let harmed: Vec<_> = hot.iter().filter(|r| r[0].contains("harmed")).collect();
     assert_eq!(harmed.len(), 1);
     assert!(harmed[0][0].starts_with(Part::Target.label()));
-    // What bears a load says how much of what it may.
-    let strained: Vec<_> = rows.iter().filter(|r| r[3] != "—").collect();
+    let pressed = rows(CutPage::Pressure);
+    assert!(pressed.len() > 3 && pressed.iter().all(|r| r[1].ends_with("Pa")));
+    // What bears a load says how much of what it may; the coils' inner legs have a row of their own.
+    let strained = rows(CutPage::Stress);
     assert_eq!(strained.len(), 3, "{strained:?}");
-    assert!(strained.iter().all(|r| r[3].ends_with("MPa")));
+    assert!(strained.iter().all(|r| r[1].ends_with("MPa")));
+    assert!(rows(CutPage::Field).is_empty());
 }
 
 #[test]
@@ -96,11 +100,56 @@ fn stress_is_blank_where_nothing_is_and_grey_where_it_is_not_known() {
         high: 1,
         parts: vec![None, Some(Part::Solenoid), Some(Part::ToroidalCoil)],
     };
-    let image = stress_image(&cut, &[f32::NAN, f32::NAN, 1.0]);
+    let image = stress_colours(&cut, &[f32::NAN, f32::NAN, 1.0]);
     let [blank, unknown] = [REACTOR_CUT_BLANK_SRGB, REACTOR_CUT_UNKNOWN_SRGB].map(grey);
-    assert_eq!(image.pixels, [blank, unknown, machine_colour(1.0)]);
-    let over = stress_image(&cut, &[f32::NAN, f32::NAN, 1.1]);
-    assert_eq!(over.pixels[2], grey(REACTOR_CUT_OVER_SRGB));
+    assert_eq!(image, [blank, unknown, machine_colour(1.0)]);
+    let over = stress_colours(&cut, &[f32::NAN, f32::NAN, 1.1]);
+    assert_eq!(over[2], grey(REACTOR_CUT_OVER_SRGB));
     // Before anything is known, all of it is grey.
-    assert_eq!(stress_image(&cut, &[]).pixels, [blank, unknown, unknown]);
+    assert_eq!(stress_colours(&cut, &[]), [blank, unknown, unknown]);
+}
+
+#[test]
+fn a_field_is_grey_where_it_is_not_known_and_darker_along_the_outlines() {
+    let (weak, strong) = REACTOR_MAGNET_SHOWN_T;
+    let teslas = [f32::NAN, weak as f32, strong as f32, strong as f32];
+    let drawn = field_colours(&teslas, &[false, false, false, true]);
+    assert_eq!(drawn[0], grey(REACTOR_CUT_UNKNOWN_SRGB));
+    assert_eq!(drawn[1], strength_colour(0.0));
+    assert_eq!(drawn[2], strength_colour(1.0));
+    assert!(drawn[3].r() < drawn[2].r() / 2 && drawn[3].a() == 255);
+}
+
+#[test]
+fn an_icon_turns_the_page() {
+    // Pressed in the middle of the last.
+    let context = egui::Context::default();
+    let mut pressed = None;
+    let mut area = egui::Rect::NOTHING;
+    for step in 0..4 {
+        let mut input = egui::RawInput::default();
+        let [wide, high] = REACTOR_CUT_TAB_PX;
+        let at = area.left_top() + egui::vec2(0.5 * wide, 0.5 * high);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        match step {
+            1 => input.events.push(egui::Event::PointerMoved(at)),
+            2 => input.events.push(button(true)),
+            3 => input.events.push(button(false)),
+            _ => {}
+        }
+        let _ = context.run(input, |context| {
+            egui::CentralPanel::default().show(context, |ui| {
+                area = egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::ZERO);
+                let gap = ui.spacing().item_spacing.x;
+                area = area.translate(egui::vec2(3.0 * (REACTOR_CUT_TAB_PX[0] + gap), 0.0));
+                pressed = page_icons(ui, CutPage::Temperature);
+            });
+        });
+    }
+    assert_eq!(pressed, Some(CutPage::Field));
 }
