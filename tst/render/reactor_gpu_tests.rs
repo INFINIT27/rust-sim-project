@@ -7,7 +7,7 @@
 use super::*;
 use crate::projects::fluids::pulse::Stage;
 use crate::projects::fluids::reactor::{
-    BurstChoice, EdgeChoice, ReactorMachine, Scenario, SectionQuantity,
+    BurstChoice, CutPage, EdgeChoice, ReactorMachine, Scenario, SectionQuantity,
 };
 use bevy::asset::AssetApp;
 use std::time::Duration;
@@ -44,10 +44,12 @@ fn settings() -> ReactorSettings {
         show_neutrons: false,
         show_exhaust: true,
         show_field_lines: true,
+        show_magnetic_field: false,
         show_glow: true,
         show_machine: true,
         show_cutaway: true,
-        show_hall: true,
+        cut_page: CutPage::Temperature,
+        show_water: true,
         disruptions: false,
         protection: false,
         cut_open: true,
@@ -478,6 +480,38 @@ fn sparc_runs_too_and_without_a_gpu_it_says_why_not() {
     assert!(none.world().get_resource::<ReactorView>().is_none());
 }
 
+#[test]
+fn the_coils_field_is_followed_only_once_it_is_asked_for() {
+    let mut app = app(settings(), true);
+    let settle = |app: &mut App, done: fn(&ReactorView) -> bool| {
+        for _ in 0..600 {
+            app.update();
+            if done(app.world().resource::<ReactorView>()) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    };
+    // What the coils carry is known, and still nothing is followed.
+    assert!(settle(&mut app, |v| v.strain.found.is_some()));
+    app.update();
+    let view = app.world().resource::<ReactorView>();
+    assert!(!view.magnets.has_loops() && !view.magnets.is_working());
+    app.world_mut()
+        .resource_mut::<ReactorSettings>()
+        .show_magnetic_field = true;
+    assert!(settle(&mut app, |v| v.magnets.has_loops()
+        && !v.magnets.is_working()));
+    let mut parts = app.world_mut().query::<(&ReactorPart, &Visibility)>();
+    let seen: Vec<bool> = parts
+        .iter(app.world())
+        .filter(|(part, _)| **part == ReactorPart::Magnets)
+        .map(|(_, v)| *v != Visibility::Hidden)
+        .collect();
+    assert_eq!(seen, [true]);
+}
+
 /// The view and the vertex a Bevy 0.14 shader imports, as far as the reactor's two use them.
 const BEVY_STAND_IN: &str = "
 struct View {
@@ -494,6 +528,7 @@ struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) world_position: vec4<f32>,
     @location(1) world_normal: vec3<f32>,
+    @location(5) color: vec4<f32>,
 }
 ";
 
@@ -508,7 +543,9 @@ fn the_shaders_compile() {
         let (_, body) = rest.split_once("\n}").expect("the import's end");
         let device = gpu.device.wgpu_device();
         device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let source = format!("{BEVY_STAND_IN}{before}{body}");
+        // With the lines that are only for a mesh with colours of its own.
+        let body: Vec<&str> = body.lines().filter(|l| !l.starts_with('#')).collect();
+        let source = format!("{BEVY_STAND_IN}{before}{}", body.join("\n"));
         let _ = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(path),
             source: wgpu::ShaderSource::Wgsl(source.into()),

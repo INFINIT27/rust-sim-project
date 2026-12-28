@@ -1,6 +1,6 @@
 # `tools/blender/` — the gas experiment's shapes and the fusion reactor, modelled in Blender
 
-> **Purpose:** makes every built-in shape of `experiment_13`, and `experiment_14`'s reactor and its turbine hall, written to
+> **Purpose:** makes every built-in shape of `experiment_13`, and `experiment_14`'s reactor, written to
 > [`assets/models/`](../../assets/README.md).
 > **Edit here to:** change a shape, its materials, or add one.
 > **Not here:** reading the models (`src/fluid/gas_mesh.rs`) and placing them in the wind
@@ -56,11 +56,6 @@ Between each two coils stand keys, where they leave the inner leg, and four plat
 
 Nothing in the vessel floats: the short divertor's blocks are on mounts on the wall, the blanket's on stubs, and the long one's on struts on a carrier (`CARRIER`) that stands on two rails, one carrier to a cassette. `src/projects/fluids/reactor_frame.rs` has the same shapes and
 reckons whether they bear their load; tests hold the two together, and that all of it touches. The pumps, the ring coils, the guide tube and the valves outside are drawn with nothing under them.
-
-## The turbine hall
-
-`turbine_hall.py` makes the hall that stands beside our own reactors: load it the same way, then `build_hall(root)` writes `turbine_hall.obj`, `.mtl` and `.blend`.
-All of it is generic. Its pipes and wires are made by the app, which knows what goes through them; `NOZZLES` says where each joins, and a test holds the two together.
 
 ## Editing one by hand
 

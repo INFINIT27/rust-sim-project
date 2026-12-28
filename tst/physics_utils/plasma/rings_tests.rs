@@ -123,3 +123,74 @@ fn a_ring_alone_is_pushed_outwards() {
     let expected = 0.5 * amps * amps * slope / (TAU * 5.0);
     assert!((ring.bursts_n_m(amps) / expected - 1.0).abs() < 1.0e-5);
 }
+
+#[test]
+fn a_windings_field_is_most_at_its_face_and_has_no_end_within_it() {
+    // A straight stretch, near enough: far from the axis for its thickness.
+    let winding = Winding {
+        at_m: (50.0, 0.0),
+        wide_m: 1.0,
+        high_m: 1.0,
+    };
+    let strength = |r: f64, z: f64| {
+        let (_, out, up) = winding.field((r, z));
+        out.hypot(up)
+    };
+    // As a round wire of the same area at its face: `μ₀ I / 2πr`.
+    let radius = (1.0 / PI).sqrt();
+    let face = VACUUM_PERMEABILITY / (2.0 * PI * radius);
+    let within = (0..40)
+        .flat_map(|i| (0..40).map(move |j| (f64::from(i), f64::from(j))))
+        .map(|(i, j)| strength(49.5 + 0.0251 * i, -0.5 + 0.0251 * j))
+        .fold(0.0, f64::max);
+    assert!(within < 1.4 * face, "{within} {face}");
+    // Right on one of its rings too.
+    let on = winding.field((50.0, 0.0));
+    assert!(on.0.is_finite() && on.1.hypot(on.2) < 0.3 * face);
+}
+
+#[test]
+fn outside_the_plasma_the_coils_make_about_the_field_it_is_reckoned_with() {
+    // Not all of it: coils so far off cannot make so sharp a corner with currents they can carry ([`HELD_TO`]).
+    let plasma = Equilibrium::with_mean_pressure(ITER, 2.8e5).unwrap();
+    let rings = Rings::holding(&plasma, &windings(), -60.0, &[]).unwrap();
+    let (mut off, mut all) = (0.0, 0.0);
+    for (r, z) in plasma.surface_m(1.0, 200).unwrap() {
+        let (_, out, up) = rings.field((r, z));
+        let (b_r, _, b_z) = plasma.field_components_t(r, z);
+        off += (out - b_r).powi(2) + (up - b_z).powi(2);
+        all += b_r * b_r + b_z * b_z;
+    }
+    let share = (off / all).sqrt();
+    println!("off by {share:.3} at the edge");
+    assert!(share < 0.1, "{share}");
+}
+
+#[test]
+fn a_plasma_cut_twice_as_fine_has_the_same_field() {
+    let plasma = Equilibrium::with_mean_pressure(ITER, 2.8e5).unwrap();
+    let by = |times: usize| {
+        let cells = PLASMA_CELLS.map(|n| n * times);
+        Rings::holding_by(cells, &plasma, &windings(), -60.0, &[]).unwrap()
+    };
+    let (once, twice) = (by(1), by(2));
+    // What is drawn of it: the field in the plasma, at its edge and beyond, in teslas. A hundredth of the field there, some 1 T, would not be seen.
+    let mut worst = 0.0_f64;
+    for part in [0.5, 1.0] {
+        for (r, z) in plasma.surface_m(part, 60).unwrap() {
+            for at in [(r, z), (6.2 + 1.3 * (r - 6.2), 1.3 * z)] {
+                let (a, b) = (once.field(at), twice.field(at));
+                worst = worst.max((a.1 - b.1).hypot(a.2 - b.2));
+            }
+        }
+    }
+    // And what pushes on each coil.
+    let largest = (0..once.coils.len())
+        .map(|k| once.pushes_n_m(k).0.abs())
+        .fold(0.0, f64::max);
+    let pushed = (0..once.coils.len())
+        .map(|k| (once.pushes_n_m(k).0 - twice.pushes_n_m(k).0).abs() / largest)
+        .fold(0.0, f64::max);
+    println!("twice as fine: {worst:.4} T, {pushed:.4} of the largest push");
+    assert!(worst < 0.03 && pushed < 0.01, "{worst} T, {pushed}");
+}

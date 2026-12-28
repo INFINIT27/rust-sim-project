@@ -43,7 +43,7 @@ use crate::projects::fluids::reactor::{Cooling, Drives};
 use crate::projects::fluids::reactor_compare::Figures;
 use crate::projects::fluids::reactor_design::{Coils, Margins};
 use crate::projects::fluids::reactor_flow::Divertor;
-use crate::projects::fluids::reactor_frame::Held;
+use crate::projects::fluids::reactor_frame::{Held, Strut};
 
 /// The channel's length along the flow, in metres.
 ///
@@ -1722,7 +1722,7 @@ pub const REACTOR_DIVERTOR_TOP_M: f64 = -3.9;
 
 /// How far out the solenoid and what holds it go, in metres in ITER.
 ///
-/// **Why this value.** As modelled: the toroidal coils begin at `2.3`.
+/// **Why this value.** As modelled: the toroidal coils begin at `2.3`. Those with a long leg do at `2.05`, but like the others go out far beyond this, and are told from the solenoid by that.
 ///
 /// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
 ///
@@ -1731,7 +1731,7 @@ pub const REACTOR_SOLENOID_OUT_M: f64 = 2.2;
 
 /// A shell that goes further out than this is not a toroidal coil, in metres in ITER.
 ///
-/// **Why this value.** They end at `11.2`, or at `13.85` round a long leg; the poloidal rings further out are told from those by having fewer corners.
+/// **Why this value.** They end at `11.2`, or at `13.68` round a long leg; the poloidal rings further out are told from those by having fewer corners.
 ///
 /// **Used by.** [`reactor_parts`](crate::projects::fluids::reactor_parts).
 ///
@@ -2305,7 +2305,7 @@ pub const REACTOR_NEEDS_W: [f64; 3] = [26.7e6, 5.5e6, 9.9e6];
 ///
 /// **Why this value.** ARC's, `800` and `900 K`: B. N. Sorbom et al. (2015), arXiv:1409.3540, §5.4.2 (read 2026-12-27).
 ///
-/// **Used by.** [`salt_kg_s`](crate::projects::fluids::reactor_hall::salt_kg_s), and the cut-through panel.
+/// **Used by.** [`salt_kg_s`](crate::projects::fluids::reactor_water::salt_kg_s), and the cut-through panel.
 ///
 /// **If you change it.** The way out is what [`ROUTE_SALT`]'s turbine is reckoned for: change that too. The salt freezes at `459 °C`.
 pub const REACTOR_SALT_C: (f64, f64) = (526.85, 626.85);
@@ -2314,73 +2314,55 @@ pub const REACTOR_SALT_C: (f64, f64) = (526.85, 626.85);
 ///
 /// **Why this value.** `2.4 kJ/kg/K`, of the lithium and beryllium fluoride of ARC: Sorbom et al. (2015), as [`REACTOR_SALT_C`], Table 5.
 ///
-/// **Used by.** [`salt_kg_s`](crate::projects::fluids::reactor_hall::salt_kg_s).
+/// **Used by.** [`salt_kg_s`](crate::projects::fluids::reactor_water::salt_kg_s).
 ///
 /// **If you change it.** Less takes more salt for the same heat.
 pub const REACTOR_SALT_J_KG_K: f64 = 2400.0;
 
-/// Where the middle of the turbine hall's floor is, in metres: along `x`, up, and how far behind the furthest thing of the machine.
+/// The most salt there is room to draw, in kilograms a second.
 ///
-/// **Why this value.** **Chosen**: behind the machine as the camera starts, and clear of it.
+/// **Why this value.** Over what our largest takes: some `4400 kg/s` for the `1060 MW` its plasma and its blanket give at `760 MW` of fusion.
 ///
-/// **Used by.** [`hall_at_m`](crate::projects::fluids::reactor_hall::hall_at_m).
+/// **Used by.** [`Circuit::kg_s`](crate::projects::fluids::reactor_water::Circuit::kg_s).
 ///
-/// **If you change it.** Much closer, and the machine stands in it.
-pub const REACTOR_HALL_AT_M: [f64; 3] = [6.0, -12.3, 21.7];
+/// **If you change it.** All are written every frame. With less, a stronger plasma's would show no more.
+pub const REACTOR_SALT_MOST_KG_S: f64 = 6000.0;
 
-/// How far out the furthest thing of the machine is, in metres in ITER.
+/// The flange at the end of each of the salt's mains: how wide, and how long, in metres in ITER.
 ///
-/// **Why this value.** As modelled: the pumps' ends.
+/// **Why this value.** **Chosen**: wider than the main, and clear of the other main beside it.
 ///
-/// **Used by.** As [`REACTOR_HALL_AT_M`].
-///
-/// **If you change it.** Change the model too.
-pub const REACTOR_FURTHEST_M: f64 = 14.75;
-
-/// Which ports of the machine the hall's pipes come from: the hot salt's, the cool salt's and the electricity's, in degrees from `+x` towards `-z`.
-///
-/// **Why this value.** Of the eighteen the model has, those towards the hall. **Chosen.**
-///
-/// **Used by.** [`pipes`](crate::projects::fluids::reactor_hall::pipes).
-///
-/// **If you change it.** A port is every `20°`; between two is a coil.
-pub const REACTOR_HALL_PORTS_DEG: [f64; 3] = [80.0, 100.0, 60.0];
-
-/// How far from a corner a pipe begins to bend, in metres, or two of its radii if that is more.
-///
-/// **Why this value.** **Chosen**, for the look.
-///
-/// **Used by.** [`pipes`](crate::projects::fluids::reactor_hall::pipes).
+/// **Used by.** [`water_pipes`](crate::projects::fluids::reactor_water::water_pipes).
 ///
 /// **If you change it.** Only the look.
-pub const REACTOR_HALL_BEND_M: f64 = 0.8;
+pub const REACTOR_FLANGE_M: (f64, f64) = (0.58, 0.25);
 
-/// The power one streak in a pipe `1 m` long stands for, in watts.
+/// How the blanket's modules stand round the ring: how far one is from the next, and where the first beside the opening begins, in degrees.
 ///
-/// **Why this value.** **Chosen**: at `600 MW` two are half a metre apart; `30 MW` for the grid are one in each `10 m`.
+/// **Why this value.** As modelled: `40` round, of which that at `54°`, with its gap, is the first clear of the opening.
 ///
-/// **Used by.** [`streaks_in`](crate::projects::fluids::reactor_hall::streaks_in).
+/// **Used by.** [`courses`](crate::projects::fluids::reactor_water::courses).
 ///
-/// **If you change it.** Less draws more, up to [`REACTOR_HALL_ROOM`](crate::render::constants::REACTOR_HALL_ROOM).
-pub const REACTOR_HALL_STREAK_W_M: f64 = 3.0e8;
+/// **If you change it.** Change `BLANKET_MODULES` in `tools/blender/reactor.py` too, or its water is in the open.
+pub const REACTOR_MODULES_DEG: (f64, f64) = (9.0, 54.27);
 
-/// How fast they go, in metres a second, and how long each is, in metres.
+/// The same of the divertor's cassettes.
 ///
-/// **Why this value.** **Chosen**, to be followed by eye. Salt goes about as fast; the gas goes faster, and electricity as light does.
+/// **Why this value.** As modelled: `54` round, of which that at `53⅓°`, with its gap, is the first.
 ///
-/// **Used by.** [`hall_streaks`](crate::projects::fluids::reactor_hall::hall_streaks).
+/// **Used by.** As [`REACTOR_MODULES_DEG`].
+///
+/// **If you change it.** Change `CASSETTES` there too.
+pub const REACTOR_CASSETTES_DEG: (f64, f64) = (360.0 / 54.0, 53.6);
+
+/// How wide what the blanket's and the divertor's water goes in is drawn, in metres in ITER.
+///
+/// **Why this value.** **Chosen**: the blanket's way in and its way out, side by side behind the modules, do not run together.
+///
+/// **Used by.** [`channels`](crate::projects::fluids::reactor_water::channels).
 ///
 /// **If you change it.** Only the look.
-pub const REACTOR_HALL_STREAK_M_S: f64 = 4.0;
-
-/// See [`REACTOR_HALL_STREAK_M_S`].
-///
-/// **Why this value.** **Chosen**: under the half metre between two at full power.
-///
-/// **Used by.** As [`REACTOR_HALL_STREAK_M_S`].
-///
-/// **If you change it.** Longer ones run together.
-pub const REACTOR_HALL_STREAK_LONG_M: f64 = 0.35;
+pub const REACTOR_CHANNEL_WIDE_M: f64 = 0.035;
 
 /// What our first reactor, [`REACTOR_OWN`], came to: what later ones are held against.
 ///
@@ -2515,8 +2497,8 @@ pub const REACTOR_LARGEST_DRIVERS: &[(f64, Drives)] = &[(125.0, Drives::LowerHyb
 
 /// The flux its solenoid gives a pulse, and what of it is gone before there is a plasma to speak of, in webers.
 ///
-/// **Why this value.** Its current takes more than ITER's solenoid has to be brought up: a ring twice as large round holds twice the flux for each ampere. Its coils stand far enough from the axis for a wider one: as drawn, `7.2 m` in radius and
-/// `1 m` thick, it gives this swung from `2.15 T` to as much the other way, a sixth of the field of ITER's ([`solenoid_wb`](crate::physics_utils::plasma::coils::solenoid_wb); a test holds the two together). What is gone at first is **taken** to be ITER's.
+/// **Why this value.** Its current takes more than ITER's solenoid has to be brought up: a ring twice as large round holds twice the flux for each ampere. Its coils stand far enough from the axis for a wider one: as drawn, `6.8 m` in radius and
+/// `0.7 m` thick, it gives this swung from `2.26 T` to as much the other way, a sixth of the field of ITER's ([`solenoid_wb`](crate::physics_utils::plasma::coils::solenoid_wb); a test holds the two together). What is gone at first is **taken** to be ITER's.
 ///
 /// **Used by.** [`ReactorMachine::flux_wb`](crate::projects::fluids::reactor::ReactorMachine::flux_wb).
 ///
@@ -2584,12 +2566,12 @@ pub const REACTOR_COIL_FOR: Tokamak = Tokamak {
 
 /// The long-legged machines' coils: how far out the middle of their inner leg is, in metres in ITER.
 ///
-/// **Why this value.** As ITER's: `COIL_LEG` in `tools/blender/reactor.py`.
+/// **Why this value.** With [`REACTOR_COIL_DEEP_M`], its face towards the plasma is where ITER's is: `COIL_LEG` in `tools/blender/reactor.py`.
 ///
 /// **Used by.** As [`REACTOR_COIL_WIDE_M`].
 ///
 /// **If you change it.** Change the model too.
-pub const REACTOR_COIL_LEG_M: f64 = 2.71;
+pub const REACTOR_COIL_LEG_M: f64 = 2.585;
 
 /// How high they are over their middle, along the winding's, in metres in ITER.
 ///
@@ -2611,12 +2593,12 @@ pub const REACTOR_COIL_LOW_M: f64 = 0.8;
 
 /// How deep their case is at the inner leg, and elsewhere, in metres in ITER.
 ///
-/// **Why this value.** ITER's at the leg; elsewhere **chosen**, a tenth over ITER's: `COIL_DEEP` in `tools/blender/reactor.py`.
+/// **Why this value.** **Chosen**: at the leg `0.25 m` over ITER's `0.82`, with which it bore a fifth more than its steel may in the largest ([`inner_leg_pa`](crate::projects::fluids::reactor_frame::inner_leg_pa)); elsewhere a tenth over ITER's. `COIL_DEEP` in `tools/blender/reactor.py`.
 ///
 /// **Used by.** As [`REACTOR_COIL_WIDE_M`].
 ///
-/// **If you change it.** Thinner bears more.
-pub const REACTOR_COIL_DEEP_M: (f64, f64) = (0.82, 1.0);
+/// **If you change it.** Thinner bears more. Deeper at the leg leaves less room for the solenoid: [`REACTOR_MODULES_LONG_M`].
+pub const REACTOR_COIL_DEEP_M: (f64, f64) = (1.07, 1.0);
 
 /// How much further out than the leg it has become as deep as it is elsewhere, in metres in ITER.
 ///
@@ -2709,21 +2691,41 @@ pub const REACTOR_CARRIER_SOLID: f64 = 0.79;
 pub const REACTOR_HELD: [Held; 4] = [
     Held {
         from_to: [(4.12, -3.95), (4.90, -4.97)],
-        struts: &[([(4.47, -5.35), (4.80, -6.08)], 0.44)],
+        struts: &[Strut {
+            foot: [(4.47, -5.35), (4.80, -6.08)],
+            top: [(4.60, -4.98), (4.86, -4.96)],
+            share: 0.44,
+        }],
     },
     Held {
         from_to: [(5.22, -4.45), (5.98, -6.20)],
-        struts: &[([(5.42, -6.40), (6.02, -6.53)], 0.44)],
+        struts: &[Strut {
+            foot: [(5.42, -6.40), (6.02, -6.53)],
+            top: [(5.70, -5.82), (5.98, -6.17)],
+            share: 0.44,
+        }],
     },
     Held {
         from_to: [(7.10, -4.00), (6.90, -5.50)],
-        struts: &[([(7.86, -5.45), (7.95, -4.95)], 0.22)],
+        struts: &[Strut {
+            foot: [(7.86, -5.45), (7.95, -4.95)],
+            top: [(7.14, -5.40), (7.29, -5.05)],
+            share: 0.22,
+        }],
     },
     Held {
         from_to: [(6.27, -6.104), (7.12, -5.75)],
         struts: &[
-            ([(6.36, -6.58), (6.66, -6.56)], 0.44),
-            ([(6.92, -6.50), (7.14, -6.42)], 0.22),
+            Strut {
+                foot: [(6.36, -6.58), (6.66, -6.56)],
+                top: [(6.38, -6.23), (6.62, -6.14)],
+                share: 0.44,
+            },
+            Strut {
+                foot: [(6.92, -6.50), (7.14, -6.42)],
+                top: [(6.86, -6.03), (7.08, -5.93)],
+                share: 0.22,
+            },
         ],
     },
 ];
@@ -2806,6 +2808,15 @@ pub const REACTOR_RINGS_LONG_M: [[f64; 4]; 6] = [
 pub const REACTOR_MODULES_M: (usize, f64, f64, f64, [f64; 2]) =
     (6, -6.45, 2.15, 0.08, [1.35, 2.15]);
 
+/// From how far out to how far the long-legged machines' solenoid goes instead, in metres in ITER.
+///
+/// **Why this value.** As far off the toroidal coils' inner leg as ITER's is, that leg being deeper: `LONG_SOLENOID` in `tools/blender/reactor.py`.
+///
+/// **Used by.** As [`REACTOR_MODULES_M`].
+///
+/// **If you change it.** Change the model too. A slimmer one needs more field for the same flux.
+pub const REACTOR_MODULES_LONG_M: [f64; 2] = [1.35, 1.90];
+
 /// From where to where along the coils' middle a brace goes, how thick it is, and whether the cases lean on it all along.
 pub type Plate = ([(f64, f64); 2], f64, bool);
 
@@ -2834,12 +2845,12 @@ pub const REACTOR_BRACES_SHORT_M: [Plate; 6] = [
 ///
 /// **If you change it.** As that.
 pub const REACTOR_BRACES_LONG_M: [Plate; 6] = [
-    ([(2.71, 3.7), (3.9, 6.0)], 0.5, true),
+    ([(2.585, 3.7), (3.9, 6.0)], 0.5, true),
     ([(6.3, 6.8), (8.8, 6.1)], 0.2, false),
     ([(11.0, 4.7), (13.05, 1.2)], 0.2, false),
     ([(13.25, -1.2), (11.3, -5.9)], 0.2, false),
     ([(9.9, -7.2), (6.0, -8.4)], 0.2, false),
-    ([(3.9, -7.6), (2.71, -5.3)], 0.5, true),
+    ([(3.9, -7.6), (2.585, -5.3)], 0.5, true),
 ];
 
 /// How many stretches a coil's inner leg is cut into, when it is pushed sideways.
@@ -2850,3 +2861,407 @@ pub const REACTOR_BRACES_LONG_M: [Plate; 6] = [
 ///
 /// **If you change it.** More take longer, as their cube.
 pub const REACTOR_COIL_LEG_PIECES: usize = 48;
+
+/// How much water goes through ITER's vessel, its divertor and its blanket, in kilograms a second.
+///
+/// **Why this value.** "ITER Plant Description Document", G A0 FDR 1 01-07-13 R1.0 (2001), read 2026-12-28: table 2.2-3 (two loops together), table 2.4-2 and table 2.3.2-3 (three loops together). The divertor's loop has `1000`, as it cools two limiters too (table 3.3.3-2).
+///
+/// **Used by.** [`Circuit::kg_s`](crate::projects::fluids::reactor_water::Circuit::kg_s).
+///
+/// **If you change it.** More streaks. What warms the water is reckoned from the heat it was designed for: [`REACTOR_WATER_LOADS_W`].
+pub const REACTOR_WATER_KG_S: [f64; 3] = [950.0, 734.0, 3378.0];
+
+/// How much the vessel's water warms on its way.
+///
+/// **Why this value.** As [`REACTOR_WATER_KG_S`], table 2.2-3: `10 MW` in it. It is not reckoned from what a plasma does.
+///
+/// **Used by.** [`Circuit::from_to_c`](crate::projects::fluids::reactor_water::Circuit::from_to_c).
+///
+/// **If you change it.** Only its colour and what the panel says.
+pub const REACTOR_VESSEL_RISE_C: f64 = 2.5;
+
+/// The vessel's outside: how far in and out it goes, half its height and how far its D leans, in metres in ITER.
+///
+/// **Why this value.** `VESSEL` in `tools/blender/reactor.py`.
+///
+/// **Used by.** [`reactor_water`](crate::projects::fluids::reactor_water).
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_VESSEL_D: [f64; 4] = [3.25, 9.7, 5.65, 0.35];
+
+/// How much further down and out that goes with a long leg, in metres in ITER.
+///
+/// **Why this value.** `LONG_DOWN` and `LONG_OUT` in `tools/blender/reactor.py`.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** As [`REACTOR_VESSEL_D`].
+pub const REACTOR_VESSEL_DEEPER_M: [f64; 2] = [1.6, 1.1];
+
+/// How thick each of the vessel's shells is, in metres in ITER.
+///
+/// **Why this value.** `SHELL_M` in `tools/blender/reactor.py`.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** As [`REACTOR_VESSEL_D`].
+pub const REACTOR_VESSEL_SHELL_M: f64 = 0.06;
+
+/// How far apart they are.
+///
+/// **Why this value.** `GAP_M` in `tools/blender/reactor.py`.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** As [`REACTOR_VESSEL_D`].
+pub const REACTOR_VESSEL_GAP_M: f64 = 0.23;
+
+/// The D of the back of the blanket's modules and that of their front, as [`REACTOR_VESSEL_D`].
+///
+/// **Why this value.** `back` and `front` of `tools/blender/reactor.py`, which made the model.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_MODULE_D: [[f64; 4]; 2] = [[3.68, 9.27, 5.2, 0.35], [4.06, 8.42, 4.05, 0.45]];
+
+/// The rows of the blanket's modules: how many, and from which angle to which, in degrees from the outside up.
+///
+/// **Why this value.** `BLANKET_MODULES`, `low` and `high` in `tools/blender/reactor.py`.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** As [`REACTOR_VESSEL_D`].
+pub const REACTOR_BLANKET_ROWS: (usize, f64, f64) = (11, -48.0, 226.0);
+
+/// How far off the vessel's wall the blanket's water comes and goes, in metres in ITER.
+///
+/// **Why this value.** **Chosen**, side by side in the `8 cm` there are behind the modules.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** Further, and it goes through the modules.
+pub const REACTOR_MANIFOLDS_M: [f64; 2] = [0.02, 0.06];
+
+/// How far from a module's back to its front the water is that cools its front.
+///
+/// **Why this value.** **Chosen**: just behind it.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** At `1` it is on the face the plasma sees; more, and it is in the plasma's chamber.
+pub const REACTOR_MODULE_WATER_DEEP: f64 = 0.86;
+
+/// The way of the water through a cassette, `(R, Z)` in ITER's metres, and how much of its heat it has there.
+///
+/// **Why this value.** The order of the parts and the heat are ITER's: fig. 2.4-8 of the document of [`REACTOR_WATER_KG_S`] has it at `100 °C` as it comes, `126` after the outer plate, `141` after the inner, `150` after what is between them and `151` as it goes. Which way it goes along each, and where, is **chosen**: within the
+/// plates of `tools/blender/reactor.py`, what they stand on and, between those, against the wall.
+///
+/// **Used by.** [`courses`](crate::projects::fluids::reactor_water::courses).
+///
+/// **If you change it.** Off those, and it is in the open: the tests say so.
+pub const REACTOR_SHORT_CASSETTE_WATER: [((f64, f64), f64); 23] = [
+    ((6.87, -4.60), 0.0),
+    ((6.82, -4.40), 0.0),
+    ((6.80, -4.20), 0.0),
+    ((6.52, -4.27), 0.05),
+    ((6.10, -4.65), 0.27),
+    ((5.68, -4.94), 0.51),
+    ((5.81, -4.96), 0.52),
+    ((5.90, -5.16), 0.52),
+    ((5.50, -5.13), 0.53),
+    ((5.22, -5.13), 0.53),
+    ((4.88, -5.10), 0.53),
+    ((4.79, -4.92), 0.54),
+    ((4.29, -4.35), 0.80),
+    ((4.62, -4.93), 0.82),
+    ((4.82, -5.16), 0.84),
+    ((5.13, -5.18), 0.84),
+    ((5.13, -4.75), 0.84),
+    ((5.22, -4.53), 0.91),
+    ((5.31, -4.75), 0.98),
+    ((5.31, -5.18), 0.98),
+    ((5.60, -5.17), 0.99),
+    ((6.00, -5.10), 1.0),
+    ((6.30, -5.02), 1.0),
+];
+
+/// The same through one of the long-legged machines', whose carrier it goes through between the parts.
+///
+/// **Why this value.** As [`REACTOR_SHORT_CASSETTE_WATER`].
+///
+/// **Used by.** As that.
+///
+/// **If you change it.** As that.
+pub const REACTOR_LONG_CASSETTE_WATER: [((f64, f64), f64); 37] = [
+    ((7.90, -5.68), 0.0),
+    ((7.74, -5.88), 0.0),
+    ((7.54, -6.14), 0.0),
+    ((7.28, -6.36), 0.0),
+    ((7.03, -6.49), 0.0),
+    ((6.98, -6.10), 0.0),
+    ((7.03, -5.87), 0.0),
+    ((6.75, -5.98), 0.25),
+    ((6.43, -6.12), 0.51),
+    ((6.50, -6.30), 0.52),
+    ((6.45, -6.60), 0.52),
+    ((5.95, -6.58), 0.52),
+    ((5.55, -6.51), 0.52),
+    ((5.15, -6.39), 0.52),
+    ((4.84, -6.22), 0.52),
+    ((4.79, -6.00), 0.53),
+    ((4.74, -5.50), 0.53),
+    ((4.79, -4.92), 0.53),
+    ((4.29, -4.35), 0.80),
+    ((4.63, -4.94), 0.82),
+    ((4.62, -5.45), 0.83),
+    ((4.785, -5.98), 0.83),
+    ((4.81, -6.29), 0.83),
+    ((5.15, -6.45), 0.84),
+    ((5.65, -6.52), 0.84),
+    ((5.76, -6.20), 0.84),
+    ((5.76, -5.86), 0.85),
+    ((5.43, -5.23), 0.88),
+    ((5.22, -4.72), 0.91),
+    ((5.32, -4.62), 0.92),
+    ((5.55, -5.12), 0.94),
+    ((5.92, -5.80), 0.97),
+    ((5.96, -6.08), 0.98),
+    ((5.95, -6.58), 0.98),
+    ((6.35, -6.69), 0.99),
+    ((6.70, -6.68), 0.99),
+    ((7.04, -6.57), 1.0),
+];
+
+/// Where round the vessel's D the lower pipes come through its wall, in radians from the outside up.
+///
+/// **Why this value.** **Chosen**: beside the pumps' ducts.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** They must be clear of the coils: a test sees to it.
+pub const REACTOR_WATER_IN_RAD: f64 = -1.1;
+
+/// How far out they are level with the duct, in metres in ITER.
+///
+/// **Why this value.** **Chosen**, just off the wall.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** As [`REACTOR_WATER_IN_RAD`].
+pub const REACTOR_WATER_LOW_M: f64 = 7.3;
+
+/// The manifolds, for what comes to the vessel and what goes from it, the divertor's two and the blanket's two: where each is, `(R, Z)` in ITER's metres; how far beside the middle of a gap between two coils its pipes are, in degrees; and how much higher than the
+/// duct they run, in metres.
+///
+/// **Why this value.** Above or below as ITER's are ("Plant Description Document", ch. 3.3, §3.3.3.1); where is **chosen**, clear of the coils, what braces them, the rings, the ducts and the pumps.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** As [`REACTOR_WATER_IN_RAD`].
+pub const REACTOR_MANIFOLDS: [((f64, f64), f64, f64); 6] = [
+    ((11.7, -8.0), -5.0, 0.0),
+    ((10.4, 7.4), 0.0, 0.0),
+    ((11.1, -8.0), 5.0, 0.2),
+    ((10.5, -8.0), 5.0, -0.2),
+    ((11.0, 7.4), -3.5, 0.0),
+    ((11.6, 7.4), 3.5, 0.0),
+];
+
+/// How wide inside the vessel's, the divertor's and the blanket's manifolds and mains are, in metres in ITER.
+///
+/// **Why this value.** Their loops' pipes: "Plant Description Document", ch. 3.3, tables 3.3.3-3, 3.3.3-2 and 3.3.3-1. ITER has two of the first and three of the last.
+///
+/// **Used by.** [`water_pipes`](crate::projects::fluids::reactor_water::water_pipes).
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_MANIFOLD_WIDE_M: [f64; 3] = [0.33, 0.514, 0.514];
+
+/// How wide a pipe from there into the machine is, in metres in ITER.
+///
+/// **Why this value.** As much room as the eight pipes of `60 mm` that feed the blanket's manifolds at a port have together: "Plant Description Document", ch. 2.3, §2.3.6. The others are **taken** to be as wide.
+///
+/// **Used by.** As [`REACTOR_MANIFOLD_WIDE_M`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_WATER_BRANCH_M: f64 = 0.17;
+
+/// Where the mains go off: how far out a manifold would be from which one went off without a rise, and how far out they end, in metres in ITER.
+///
+/// **Why this value.** **Chosen**, so that they pass each other. What they come from, ITER's heat exchangers in a building of their own, is not drawn.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_MAIN_M: (f64, f64) = (13.0, 17.0);
+
+/// How far round a bend the water's way goes from one point to the next, in radians.
+///
+/// **Why this value.** Three degrees: under `2 cm` off the arc in the largest.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** More shows corners.
+pub const REACTOR_WATER_BEND_RAD: f64 = 0.052;
+
+/// How far inside the opening the water beside it is drawn, in radians.
+///
+/// **Why this value.** **Chosen**: some `4 cm`, just off the cut face.
+///
+/// **Used by.** As [`REACTOR_VESSEL_D`].
+///
+/// **If you change it.** At `0` it is half hidden in what is cut.
+pub const REACTOR_WATER_SHOWN_RAD: f64 = 0.005;
+
+/// How much water one streak stands for: kilograms a second, times how many metres apart streaks are.
+///
+/// **Why this value.** **Chosen**: they are some `2 m` apart in the vessel beside the opening, and too many to count in the mains.
+///
+/// **Used by.** [`Course::streaks`](crate::projects::fluids::reactor_water::Course::streaks).
+///
+/// **If you change it.** Less draws more: all are worked out every frame.
+pub const REACTOR_WATER_STREAK_KG_M_S: f64 = 50.0;
+
+/// How fast they go, in metres a second.
+///
+/// **Why this value.** **Chosen**. In ITER's mains and manifolds it is `6 m/s` ("Plant Description Document", table 3.3.3-1 and §2.3.6), and far slower between the vessel's shells.
+///
+/// **Used by.** [`water_streaks`](crate::projects::fluids::reactor_water::water_streaks).
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_WATER_M_S: f64 = 3.0;
+
+/// How long one is, in metres.
+///
+/// **Why this value.** **Chosen**, short enough for the bends in a cassette.
+///
+/// **Used by.** As [`REACTOR_WATER_M_S`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_WATER_STREAK_M: f64 = 0.45;
+
+/// Of how many pieces.
+///
+/// **Why this value.** The fewest that go round those bends.
+///
+/// **Used by.** As [`REACTOR_WATER_M_S`].
+///
+/// **If you change it.** More take longer, every frame.
+pub const REACTOR_WATER_PIECES: usize = 3;
+
+/// The temperatures at which it is drawn coolest and warmest, in `°C`.
+///
+/// **Why this value.** As ITER's comes in, and as its divertor's goes out: [`REACTOR_SHORT_CASSETTE_WATER`].
+///
+/// **Used by.** [`warmth`](crate::projects::fluids::reactor_water::warmth).
+///
+/// **If you change it.** The panel's words for it too.
+pub const REACTOR_WATER_SHOWN_C: (f64, f64) = (100.0, 150.0);
+
+/// Where the lines of the solenoid's, the ring coils' and the plasma's field start in each plane, `(R, Z)` in metres in ITER.
+///
+/// **Why this value.** **Chosen**: one just outside the plasma, three further out.
+///
+/// **Used by.** [`loops`](crate::projects::fluids::reactor_magnets::loops).
+///
+/// **If you change it.** Only which lines are drawn. In a winding, or in the plasma, whose current is taken as so many rings here, one goes wrong.
+pub const REACTOR_MAGNET_SEEDS_M: [(f64, f64); 4] =
+    [(9.0, 0.5), (10.4, 0.5), (12.6, 0.5), (14.2, 0.5)];
+
+/// Where the tubes of the toroidal coils' field are drawn, `(R, Z)` in metres in ITER.
+///
+/// **Why this value.** **Chosen**: through the plasma's chamber, from its inner side, where it is strongest, to its outer.
+///
+/// **Used by.** [`tubes`](crate::projects::fluids::reactor_magnets::tubes).
+///
+/// **If you change it.** Outside the coils there is no such field.
+pub const REACTOR_MAGNET_ROUNDS_M: [(f64, f64); 7] = [
+    (4.6, 2.2),
+    (4.6, -1.4),
+    (6.2, 0.5),
+    (6.2, 3.4),
+    (6.2, -2.6),
+    (7.8, 1.6),
+    (7.8, -0.8),
+];
+
+/// How thick those tubes are at the plasma's middle, from their own middle out, in metres in ITER. Elsewhere they are as thick as holds the same flux.
+///
+/// **Why this value.** **Chosen**: a body to each, and room between them.
+///
+/// **Used by.** [`tubes`](crate::projects::fluids::reactor_magnets::tubes).
+///
+/// **If you change it.** Thicker, and they run into one another.
+pub const REACTOR_MAGNET_TUBE_M: f64 = 0.32;
+
+/// How many sides they have.
+///
+/// **Why this value.** Round to the eye.
+///
+/// **Used by.** As [`REACTOR_MAGNET_TUBE_M`].
+///
+/// **If you change it.** Fewer show corners.
+pub const REACTOR_MAGNET_TUBE_SIDES: usize = 24;
+
+/// How many squares of the machine's cut lie between two places the field of the solenoid, the rings and the plasma is worked out at for its map.
+///
+/// **Why this value.** `16 cm` in ITER, a fifth of the solenoid's winding; between, it is taken evenly. At every square it would take sixteen times as long, some seconds.
+///
+/// **Used by.** [`field_squares`](crate::projects::fluids::reactor_magnets::field_squares).
+///
+/// **If you change it.** More, and the map blurs at the windings.
+pub const REACTOR_MAGNET_MAP_EVERY: usize = 4;
+
+/// How far apart the points of a line are, in metres in ITER.
+///
+/// **Why this value.** Halving it moves no line by as much as it is wide: the flux along each keeps to a two hundredth of the plasma's (tested).
+///
+/// **Used by.** [`loops`](crate::projects::fluids::reactor_magnets::loops).
+///
+/// **If you change it.** Longer cuts corners round the coils; shorter takes more points, up to [`REACTOR_MAGNET_POINTS`].
+pub const REACTOR_MAGNET_STEP_M: f64 = 0.2;
+
+/// The most points on a line.
+///
+/// **Why this value.** Enough for twice the height of what is drawn, there and back, at that step.
+///
+/// **Used by.** As [`REACTOR_MAGNET_STEP_M`].
+///
+/// **If you change it.** Fewer, and the longest end in the open.
+pub const REACTOR_MAGNET_POINTS: usize = 400;
+
+/// How far from the axis, and how far up and down, the field is drawn, in metres in ITER.
+///
+/// **Why this value.** **Chosen**: round the coils, whose rings are within `12 m` and `8 m`, with room for a line to turn.
+///
+/// **Used by.** As [`REACTOR_MAGNET_STEP_M`].
+///
+/// **If you change it.** The field goes on for ever, ever weaker.
+pub const REACTOR_MAGNET_BOX_M: (f64, f64) = (17.0, 13.0);
+
+/// The weakest and the strongest field told apart by colour, in teslas.
+///
+/// **Why this value.** **Chosen**: from a few thousand times the Earth's, outside the coils, to over what is at their inner legs.
+///
+/// **Used by.** [`shade`](crate::projects::fluids::reactor_magnets::shade).
+///
+/// **If you change it.** The panel's words for it too.
+pub const REACTOR_MAGNET_SHOWN_T: (f64, f64) = (0.1, 15.0);
+
+/// Where those up the solenoid's bore start, over how far its winding is from the axis.
+///
+/// **Why this value.** **Chosen**: spread over the bore.
+///
+/// **Used by.** As [`REACTOR_MAGNET_SEEDS_M`].
+///
+/// **If you change it.** At `1` one starts in the winding.
+pub const REACTOR_MAGNET_BORE: [f64; 3] = [0.25, 0.55, 0.85];
+
+/// How much of a toroidal coil's case, through, its winding is; it lies in its middle.
+///
+/// **Why this value.** As modelled: `winding` in `reactor()` of `tools/blender/reactor.py`, from `0.28` to `0.72` of the way through.
+///
+/// **Used by.** [`field_squares`](crate::projects::fluids::reactor_magnets::field_squares), [`winding_face_m`](crate::projects::fluids::reactor_magnets::winding_face_m).
+///
+/// **If you change it.** Change the model too.
+pub const REACTOR_COIL_WOUND: f64 = 0.44;

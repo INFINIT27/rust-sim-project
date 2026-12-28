@@ -42,10 +42,12 @@ fn settings(machine: ReactorMachine, density_e20: f64) -> ReactorSettings {
         show_neutrons: true,
         show_exhaust: true,
         show_field_lines: true,
+        show_magnetic_field: false,
         show_glow: true,
         show_machine: true,
         show_cutaway: true,
-        show_hall: true,
+        cut_page: CutPage::Temperature,
+        show_water: true,
         disruptions: false,
         protection: false,
         cut_open: true,
@@ -362,6 +364,9 @@ fn choosing_a_machine_sets_its_run_and_every_key_reads_back() {
         assert_eq!(s.start_kev, 5.0, "the rest is kept");
         assert!(s.check().is_ok());
         assert_eq!(ReactorMachine::from_key(machine.key()), Some(machine));
+    }
+    for page in CutPage::ALL {
+        assert_eq!(CutPage::from_key(page.key()), Some(page));
     }
     for quantity in SectionQuantity::ALL {
         assert_eq!(SectionQuantity::from_key(quantity.key()), Some(quantity));

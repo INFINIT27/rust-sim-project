@@ -72,6 +72,7 @@ merging.
 | Rule | SOP |
 | --- | --- |
 | Every change that alters behaviour, structure, or the documented contract gets a bullet under today's date in [`CHANGELOG.md`](CHANGELOG.md), in the same change, with the reason. | [`changelog.md`](.claude/steering/changelog.md) |
+| Nothing is drawn, shown or quoted unless a test holds it to what the simulation reckons, or [`tst/ACCURACY.md`](tst/ACCURACY.md) says that none does. A limit that is passed is listed by name, never loosened. | [`accuracy.md`](.claude/steering/accuracy.md) |
 | No named constant in an implementation file. Each layer's constants live in its `constants.rs` (values shared across layers go in `src/constants.rs`), and each one documents why it has its value, who uses it, and what changes if it moves. | [`constants.md`](.claude/steering/constants.md) |
 | Every directory holding code has a `README.md` covering its design, invariants, and known gaps. Its first paragraph is a fixed lookup summary (**Purpose** / **Edit here to** / **Not here**), and the root `README.md` directory map indexes them all. | [`source-directory-docs.md`](.claude/steering/source-directory-docs.md) |
 

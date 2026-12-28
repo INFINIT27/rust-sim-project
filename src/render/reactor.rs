@@ -87,14 +87,15 @@ use crate::projects::fluids::reactor::{
 use crate::projects::fluids::reactor_flow::{
     pellet_track, streaks, vessel_scale, Divertor, Flight, Vessel, SEGMENT_FLOATS,
 };
-use crate::projects::fluids::reactor_hall::{hall_at_m, in_hall};
 use crate::projects::fluids::reactor_parts::{
     harms, loads, machine_failed, Harm, Loads, VesselCut,
 };
+use crate::projects::fluids::reactor_water::{channels, salt_kg_s, water_pipes, Circuit};
 use crate::render::constants::*;
 use crate::render::gas::{model_parts, segments_mesh};
-use crate::render::reactor_hall::{hall_corners, pipe_mesh, DrawnHall};
+use crate::render::reactor_magnets::{reactor_magnets_system, DrawnMagnets};
 use crate::render::reactor_strain::{reactor_strain_system, ReactorStrain};
+use crate::render::reactor_water::{channel_mesh, pipe_mesh, DrawnWater};
 use crate::render::showing::{transition, Showing, Switching};
 use crate::render::stream::yaw_pitch;
 use crate::render::stream_gpu::StreamDevice;
@@ -137,6 +138,8 @@ mod uniforms {
         pub size: Vec4,
         /// Linear colour, and brightness.
         pub colour: Vec4,
+        /// The linear colour of what is warm, and `1` to draw it so.
+        pub warm: Vec4,
     }
 }
 
@@ -220,12 +223,16 @@ pub enum ReactorPart {
     Exhaust,
     /// Field lines.
     FieldLines,
+    /// The field of the coils.
+    Magnets,
+    /// The piece of it that is where the machine is cut open.
+    MagnetsLid,
     /// The glow, and its light.
     Glow,
     /// The coloured cut.
     Section,
-    /// The turbine hall, its pipes and what is in them.
-    Hall,
+    /// What cools the machine, and its pipes.
+    Water,
 }
 
 /// What the camera can be taken to.
@@ -235,8 +242,6 @@ pub enum Look {
     Machine,
     /// It from outside, where its coils and what braces them are.
     Outside,
-    /// The turbine hall.
-    Hall,
 }
 
 impl ReactorPart {
@@ -250,9 +255,11 @@ impl ReactorPart {
             Self::Neutrons => settings.show_neutrons,
             Self::Exhaust => settings.show_exhaust,
             Self::FieldLines => settings.show_field_lines,
+            Self::Magnets => settings.show_magnetic_field,
+            Self::MagnetsLid => settings.show_magnetic_field && !settings.cut_open,
             Self::Glow => settings.show_glow,
             Self::Section => settings.show_section && settings.cut_open,
-            Self::Hall => settings.show_hall,
+            Self::Water => settings.show_water,
         }
     }
 }
@@ -312,10 +319,14 @@ pub struct ReactorView {
     pub paused: bool,
     /// Whether a new discharge has been asked for, in the place of this one.
     pub start_again: bool,
-    /// Its turbine hall, if it has one.
-    pub hall: Option<DrawnHall>,
+    /// The water that cools it.
+    pub water: DrawnWater,
+    /// The salt of its blanket, if it is one of ours.
+    pub salt: DrawnWater,
     /// How hard what holds it together is strained.
     pub strain: ReactorStrain,
+    /// The field its coils make, drawn.
+    pub magnets: DrawnMagnets,
     /// What the camera has been asked to be taken to.
     pub look: Option<Look>,
     /// Whether its pulse has been asked to end.
@@ -392,6 +403,7 @@ impl Plugin for ReactorViewPlugin {
                     reactor_keys_system,
                     run_reactor_system,
                     reactor_strain_system,
+                    reactor_magnets_system,
                     reactor_glow_system,
                     reactor_view_settings_system,
                     reactor_look_system,
@@ -514,7 +526,7 @@ pub fn machine_corners(model: &Model, vessel: &Vessel) -> Vec<Vec3> {
 }
 
 /// A place at `(R, Z)`, `around` from `+X` towards `+Z`.
-fn placed(r: f64, z: f64, around: f64) -> [f32; 3] {
+pub(super) fn placed(r: f64, z: f64, around: f64) -> [f32; 3] {
     [r * around.cos(), z, r * around.sin()].map(|v| v as f32)
 }
 
@@ -697,12 +709,6 @@ fn seen_from(look: Look, machine: &Tokamak) -> (Vec3, Vec3) {
                 Vec3::from_array(eye) * scale,
                 Vec3::from_array(target) * scale,
             )
-        }
-        Look::Hall => {
-            let (eye, target) = REACTOR_HALL_CAMERA;
-            let at_m = hall_at_m(machine);
-            let place = |p| Vec3::from_array(in_hall(at_m, p).map(|v| v as f32));
-            (place(eye), place(target))
         }
     }
 }
@@ -887,57 +893,59 @@ pub fn spawn_reactor_system(
         }
     }
 
-    // The hall its heat goes to.
-    let hall = settings
-        .machine
-        .is_ours()
-        .then(|| DrawnHall::new(&gpu, &settings.tokamak()));
-    if let Some(hall) = &hall {
-        let visibility = shown(ReactorPart::Hall.is_shown(&settings));
-        let mut stand = |mesh: Mesh, material: StandardMaterial| {
-            commands.spawn((
-                PbrBundle {
-                    mesh: meshes.add(mesh),
-                    material: materials.add(material),
-                    visibility,
-                    ..default()
-                },
-                ReactorPart::Hall,
-                scope.clone(),
-            ));
-        };
-        match read_model(&models_dir().join("turbine_hall.obj").to_string_lossy()) {
-            Ok(model) => {
-                for (material, mesh) in
-                    model_parts(&model, &hall_corners(&model, &settings.tokamak()), 1.0)
-                {
-                    let look = &model.materials[material];
-                    let [red, green, blue] = look.colour;
-                    stand(
-                        mesh,
-                        StandardMaterial {
-                            base_color: Color::linear_rgb(red, green, blue),
-                            perceptual_roughness: look.roughness,
-                            metallic: look.metallic,
-                            ..default()
-                        },
-                    );
-                }
-            }
-            Err(why) => bevy::log::warn!("reactor: {why}"),
+    // The water that cools it.
+    let [water, salt] =
+        [false, true].map(|s| DrawnWater::new(&gpu, settings.machine, &settings.tokamak(), s));
+    let look_of = |circuit: Circuit| {
+        if circuit.is_salt(settings.machine) {
+            REACTOR_SALT_LOOK
+        } else {
+            REACTOR_WATER_LOOK
         }
-        for pipe in hall.pipes.iter().filter(|p| p.radius_m > 0.0) {
-            let ([red, green, blue, _], _) = REACTOR_HALL_LOOKS[pipe.stream as usize];
-            stand(
-                pipe_mesh(pipe.path.points(), pipe.radius_m),
-                StandardMaterial {
-                    base_color: Color::linear_rgba(red, green, blue, REACTOR_HALL_PIPE_HIDES),
+    };
+    for pipe in water_pipes(settings.machine, &settings.tokamak()) {
+        let (([red, green, blue, _], _), warm) = look_of(pipe.circuit);
+        // The vessel's goes as cool as it comes.
+        let warmed = pipe.back && pipe.circuit != Circuit::Vessel;
+        let [red, green, blue] = if warmed { warm } else { [red, green, blue] };
+        commands.spawn((
+            PbrBundle {
+                mesh: meshes.add(pipe_mesh(&pipe.points, pipe.radius_m)),
+                material: materials.add(StandardMaterial {
+                    base_color: Color::linear_rgba(red, green, blue, REACTOR_PIPE_HIDES),
                     alpha_mode: AlphaMode::Blend,
                     perceptual_roughness: 0.3,
                     ..default()
-                },
-            );
-        }
+                }),
+                visibility: shown(ReactorPart::Water.is_shown(&settings)),
+                ..default()
+            },
+            ReactorPart::Water,
+            scope.clone(),
+        ));
+    }
+
+    // Beside the opening, what it goes in inside the machine.
+    for channel in channels(settings.machine, &settings.tokamak()) {
+        let (([red, green, blue, _], _), _) = look_of(channel.circuit);
+        commands.spawn((
+            PbrBundle {
+                mesh: meshes.add(channel_mesh(&channel)),
+                material: materials.add(StandardMaterial {
+                    base_color: Color::linear_rgba(red, green, blue, REACTOR_PIPE_HIDES),
+                    alpha_mode: AlphaMode::Blend,
+                    perceptual_roughness: 0.6,
+                    double_sided: true,
+                    cull_mode: None,
+                    ..default()
+                }),
+                visibility: shown(ReactorPart::Water.is_shown(&settings)),
+                ..default()
+            },
+            ReactorPart::Water,
+            NotShadowCaster,
+            scope.clone(),
+        ));
     }
 
     // The trails and the field lines.
@@ -949,6 +957,7 @@ pub fn spawn_reactor_system(
         mapped_at_creation: false,
     });
     write_lines(&gpu, &lines, &held);
+    let magnets = DrawnMagnets::new(&settings.tokamak(), &mut meshes);
     let pieces = REACTOR_STREAK_PIECES as u32;
     let streak_buffers = REACTOR_STREAK_ROOM.map(|room| {
         gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -995,29 +1004,29 @@ pub fn spawn_reactor_system(
             REACTOR_LOOKS[LINES],
             1.0,
         );
-        let hall_flows = hall.iter().flat_map(|hall| {
-            hall.buffers
-                .iter()
-                .zip(REACTOR_HALL_LOOKS)
-                .map(|(buffer, look)| {
-                    let count = (REACTOR_HALL_ROOM * REACTOR_STREAK_PIECES) as u32;
-                    // Its widths are in the hall's own metres, whatever the machine's size.
-                    (buffer.clone(), count, ReactorPart::Hall, look, 1.0)
-                })
+        let cooling = [(&water, REACTOR_WATER_LOOK), (&salt, REACTOR_SALT_LOOK)];
+        let cooling = cooling.iter().flat_map(|(drawn, (look, warm))| {
+            let buffer = drawn.segments.iter();
+            buffer.map(|b| {
+                (
+                    b.clone(),
+                    drawn.count,
+                    ReactorPart::Water,
+                    *look,
+                    1.0,
+                    *warm,
+                )
+            })
         });
-        for (buffer, count, part, look, share) in trails
+        for (buffer, count, part, look, share, warm) in trails
             .into_iter()
             .chain(flows)
             .chain([field])
-            .chain(hall_flows)
+            .map(|(buffer, count, part, look, share)| (buffer, count, part, look, share, [0.0; 3]))
+            .chain(cooling)
         {
             let ([r, g, b, bright], [width, pixels]) = look;
             let cold = if part == ReactorPart::Fuel { 1.0 } else { 0.0 };
-            let scale = if part == ReactorPart::Hall {
-                1.0
-            } else {
-                scale
-            };
             commands.spawn((
                 MaterialMeshBundle {
                     mesh: meshes.add(segments_mesh(count)),
@@ -1025,6 +1034,11 @@ pub fn spawn_reactor_system(
                         look: SegmentLook {
                             size: Vec4::new(width * scale, pixels, cold, REACTOR_COLD_SHINES),
                             colour: Vec4::new(r, g, b, bright * share),
+                            warm: if part == ReactorPart::Water {
+                                Vec3::from_array(warm).extend(1.0)
+                            } else {
+                                Vec4::ZERO
+                            },
                         },
                         segments: buffer,
                     }),
@@ -1044,8 +1058,7 @@ pub fn spawn_reactor_system(
     let mut glow = Vec::new();
     let mut legs = Vec::new();
     if let Some(mut glow_materials) = glow_materials {
-        let mut shine = |mesh: Mesh, colour: [f32; 4]| {
-            let mesh = meshes.add(mesh);
+        let mut shine = |mesh: Handle<Mesh>, colour: [f32; 4], part: ReactorPart| {
             let material = glow_materials.add(ReactorGlowMaterial {
                 colour: Vec4::from_array(colour),
             });
@@ -1053,10 +1066,10 @@ pub fn spawn_reactor_system(
                 MaterialMeshBundle {
                     mesh: mesh.clone(),
                     material: material.clone(),
-                    visibility: shown(settings.show_glow),
+                    visibility: shown(part.is_shown(&settings)),
                     ..default()
                 },
-                ReactorPart::Glow,
+                part,
                 NoFrustumCulling,
                 NotShadowCaster,
                 scope.clone(),
@@ -1064,11 +1077,23 @@ pub fn spawn_reactor_system(
             (mesh, material)
         };
         for (surface, colour) in REACTOR_GLOW {
-            let (mesh, material) = shine(ring_mesh(&held.surfaces[surface - 1]), colour);
+            let (mesh, material) = shine(
+                meshes.add(ring_mesh(&held.surfaces[surface - 1])),
+                colour,
+                ReactorPart::Glow,
+            );
             glow.push((surface, mesh, material));
         }
         for leg in &held.legs {
-            legs.push(shine(swept_mesh(leg, false), REACTOR_LEG_GLOW));
+            let mesh = meshes.add(swept_mesh(leg, false));
+            legs.push(shine(mesh, REACTOR_LEG_GLOW, ReactorPart::Glow));
+        }
+        for (mesh, part) in magnets
+            .meshes
+            .iter()
+            .zip([ReactorPart::Magnets, ReactorPart::MagnetsLid])
+        {
+            shine(mesh.clone(), [1.0, 1.0, 1.0, REACTOR_FIELD_SHINES], part);
         }
     }
     let (lights, lumens) = REACTOR_LIGHTS;
@@ -1201,8 +1226,10 @@ pub fn spawn_reactor_system(
         beyond: false,
         paused: false,
         start_again: false,
-        hall,
+        water,
+        salt,
         strain: ReactorStrain::default(),
+        magnets,
         look: None,
         end_pulse: false,
         protection: Protection::default(),
@@ -1535,11 +1562,14 @@ pub fn run_reactor_system(
         streak_counts(&view.settings, &life, &leaving)
     };
     write_streaks(view, streaks);
-    if let Some(hall) = view.hall.as_ref().filter(|_| view.settings.show_hall) {
+    if view.settings.show_water {
         let made = view
             .burn
             .yields(view.settings.machine, view.settings.heating_mw * 1.0e6);
-        hall.write(&view.gpu, made.as_ref(), view.flow_s);
+        let salt = made.map_or(0.0, |made| salt_kg_s(made.heat_w));
+        for drawn in [&view.water, &view.salt] {
+            drawn.write(&view.gpu, &view.loads, salt, view.flow_s);
+        }
     }
 
     // The ions as many and as hot as the plasma's, and fusing as often.

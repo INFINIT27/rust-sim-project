@@ -27,7 +27,7 @@ use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::projects::fluids::creek::{CreekSettings, Step};
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
 use crate::projects::fluids::reactor::{
-    BurstChoice, EdgeChoice, ReactorMachine, ReactorSettings, Scenario, SectionQuantity,
+    BurstChoice, CutPage, EdgeChoice, ReactorMachine, ReactorSettings, Scenario, SectionQuantity,
 };
 use crate::projects::fluids::stream::{Rock, StreamSettings};
 use crate::projects::interstellar::binary_black_hole::BinarySettings;
@@ -1101,14 +1101,18 @@ pub struct ReactorFile {
     pub show_exhaust: bool,
     /// Whether field lines are drawn.
     pub show_field_lines: bool,
+    /// Whether the magnetic field of the coils is drawn.
+    pub show_magnetic_field: bool,
     /// Whether the plasma's glow is drawn.
     pub show_glow: bool,
     /// Whether the vessel and the coils are drawn.
     pub show_machine: bool,
     /// Whether the panel with the cut through the whole machine is shown.
     pub show_cutaway: bool,
-    /// Whether the turbine hall is drawn, of a machine that has one.
-    pub show_hall: bool,
+    /// Which of its pages: `temperature`, `pressure`, `stress` or `field`.
+    pub cut_page: String,
+    /// Whether the water that cools the machine is drawn.
+    pub show_water: bool,
     /// Whether a plasma past a limit is lost.
     pub disruptions: bool,
     /// Whether the machine is guarded against that.
@@ -1176,10 +1180,12 @@ impl ReactorFile {
             show_neutrons: settings.show_neutrons,
             show_exhaust: settings.show_exhaust,
             show_field_lines: settings.show_field_lines,
+            show_magnetic_field: settings.show_magnetic_field,
             show_glow: settings.show_glow,
             show_machine: settings.show_machine,
             show_cutaway: settings.show_cutaway,
-            show_hall: settings.show_hall,
+            cut_page: settings.cut_page.key().to_string(),
+            show_water: settings.show_water,
             disruptions: settings.disruptions,
             protection: settings.protection,
             cut_open: settings.cut_open,
@@ -1202,6 +1208,12 @@ impl ReactorFile {
             format!(
                 "`section` must be temperature, density or fusion, got \"{}\"",
                 self.section
+            )
+        })?;
+        let cut_page = CutPage::from_key(&self.cut_page).ok_or_else(|| {
+            format!(
+                "`cut_page` must be temperature, pressure, stress or field, got \"{}\"",
+                self.cut_page
             )
         })?;
         let edge = EdgeChoice::from_key(&self.edge)
@@ -1249,10 +1261,12 @@ impl ReactorFile {
             show_neutrons: self.show_neutrons,
             show_exhaust: self.show_exhaust,
             show_field_lines: self.show_field_lines,
+            show_magnetic_field: self.show_magnetic_field,
             show_glow: self.show_glow,
             show_machine: self.show_machine,
             show_cutaway: self.show_cutaway,
-            show_hall: self.show_hall,
+            cut_page,
+            show_water: self.show_water,
             disruptions: self.disruptions,
             protection: self.protection,
             cut_open: self.cut_open,

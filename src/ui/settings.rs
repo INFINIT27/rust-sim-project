@@ -42,7 +42,7 @@ use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::creek::CreekSettings;
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
 use crate::projects::fluids::reactor::{
-    BurstChoice, EdgeChoice, ReactorMachine, ReactorSettings, Scenario, SectionQuantity,
+    BurstChoice, CutPage, EdgeChoice, ReactorMachine, ReactorSettings, Scenario, SectionQuantity,
 };
 use crate::projects::fluids::stream::StreamSettings;
 use crate::projects::interstellar::binary_black_hole::BinarySettings;
@@ -2185,9 +2185,15 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                 ),
                 Field::<ReactorSettings>::toggle(
                     "Field lines",
-                    "Draw the magnetic field's lines",
+                    "Draw the magnetic field's lines round the plasma",
                     |g| g.show_field_lines,
                     |g, v| g.show_field_lines = v,
+                ),
+                Field::<ReactorSettings>::toggle(
+                    "Magnetic field",
+                    "Draw the magnetic field the coils make, through and round the whole machine, coloured by its strength. Of SPARC only that of the large coils: what its others carry is not known",
+                    |g| g.show_magnetic_field,
+                    |g, v| g.show_magnetic_field = v,
                 ),
                 Field::<ReactorSettings>::toggle(
                     "Glow",
@@ -2209,15 +2215,23 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                 ),
                 Field::<ReactorSettings>::toggle(
                     "Cut-through panel",
-                    "Show the machine cut through, by temperature and by pressure, at the lower right",
+                    "Show the machine cut through, at the lower right: by temperature, pressure, stress or magnetic field",
                     |g| g.show_cutaway,
                     |g, v| g.show_cutaway = v,
                 ),
+                Field::<ReactorSettings>::choice(
+                    "Panel shows",
+                    &CutPage::ALL,
+                    |page| page.label().to_string(),
+                    |g| g.cut_page,
+                    |g, page| g.cut_page = page,
+                )
+                .hint("The icons at the top of the panel turn its pages too."),
                 Field::<ReactorSettings>::toggle(
-                    "Turbine hall",
-                    "Draw what makes electricity of the heat, and what flows through it. Only our own machines have one",
-                    |g| g.show_hall,
-                    |g, v| g.show_hall = v,
+                    "Cooling water",
+                    "Draw the water that cools the machine, the molten salt in our own ones' blanket, and their pipes. SPARC's is not known",
+                    |g| g.show_water,
+                    |g, v| g.show_water = v,
                 ),
                 Field::<ReactorSettings>::toggle(
                     "Section",

@@ -2207,65 +2207,83 @@ pub const REACTOR_CAMERA: ([f32; 3], [f32; 3]) = ([19.5, 7.0, 10.5], [1.5, -0.4,
 
 /// Where the camera is taken to see the coils and their braces from outside, and what it looks at, as [`REACTOR_CAMERA`].
 ///
-/// **Why this value.** **Chosen**: on the side away from the turbine hall and clear of the opening, near enough to follow the arrows.
+/// **Why this value.** **Chosen**: clear of the opening, near enough to follow the braces.
 ///
 /// **Used by.** [`reactor_look_system`](crate::render::reactor::reactor_look_system).
 ///
 /// **If you change it.** Nearer than `16`, and it is among the rings.
 pub const REACTOR_OUTSIDE_CAMERA: ([f32; 3], [f32; 3]) = ([-9.0, 5.5, 21.0], [-1.5, -0.6, 5.0]);
 
-/// Where the camera stands to see the turbine hall, and what it looks at, in metres in the hall as `tools/blender/turbine_hall.py` has it, `z` up.
-///
-/// **Why this value.** From beside its pylon, with the way of the heat from the machine on the left to the wires on the right. **Chosen.**
-///
-/// **Used by.** [`crate::render::reactor::reactor_look_system`].
-///
-/// **If you change it.** Only where one is taken: the camera flies from there.
-pub const REACTOR_HALL_CAMERA: ([f64; 3], [f64; 3]) = ([52.0, -38.0, 24.0], [2.0, -4.0, 3.0]);
-
-/// Room for as many streaks of each of the hall's streams.
-///
-/// **Why this value.** The hot salt's at `600 MW` are some seventy, the gas's a hundred: room for twice our largest.
-///
-/// **Used by.** [`crate::render::reactor_hall::DrawnHall`].
-///
-/// **If you change it.** All are written every frame. With less, each stands for more sooner.
-pub const REACTOR_HALL_ROOM: usize = 320;
-
-/// How many sides a pipe of the hall is drawn with.
+/// How many sides a pipe is drawn with.
 ///
 /// **Why this value.** Round, from as near as the camera goes.
 ///
-/// **Used by.** [`crate::render::reactor_hall::pipe_mesh`].
+/// **Used by.** [`crate::render::reactor_water::pipe_mesh`].
 ///
 /// **If you change it.** Fewer show corners.
-pub const REACTOR_HALL_PIPE_SIDES: u32 = 20;
+pub const REACTOR_PIPE_SIDES: u32 = 20;
 
-/// How clear the hall's pipes are: how much of what is behind each hides.
+/// How the machine's cooling water looks: the coolest, as [`REACTOR_LOOKS`], and the linear colour of the warmest.
+///
+/// **Why this value.** **Chosen**: blue and red, as pipes are marked.
+///
+/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
+///
+/// **If you change it.** The panel's words for it too.
+pub const REACTOR_WATER_LOOK: (([f32; 4], [f32; 2]), [f32; 3]) =
+    (([0.05, 0.40, 1.00, 5.0], [0.050, 2.2]), [1.00, 0.10, 0.04]);
+
+/// How the salt of our own machines' blanket looks, as [`REACTOR_WATER_LOOK`]: as it goes in, and as it comes out.
+///
+/// **Why this value.** **Chosen**: green and orange, unlike the water.
+///
+/// **Used by.** As that.
+///
+/// **If you change it.** The panel's words for it too.
+pub const REACTOR_SALT_LOOK: (([f32; 4], [f32; 2]), [f32; 3]) =
+    (([0.10, 0.85, 0.25, 4.0], [0.050, 2.2]), [1.00, 0.36, 0.03]);
+
+/// The colours of a magnetic field from the weakest shown to the strongest, sRGB: in the scene and on the panel's map.
+///
+/// **Why this value.** **Chosen**: each lighter than the last, and unlike those of heat and of what flows.
+///
+/// **Used by.** [`crate::render::reactor_magnets::field_colour`].
+///
+/// **If you change it.** The panel's words for it too.
+pub const REACTOR_FIELD_SRGB: [[u8; 3]; 5] = [
+    [38, 22, 92],
+    [92, 48, 200],
+    [176, 58, 190],
+    [240, 90, 110],
+    [255, 176, 64],
+];
+
+/// How bright a surface of the coils' field shines, face on.
+///
+/// **Why this value.** **Chosen**: some layers of it, one behind another, still show what is behind them.
+///
+/// **Used by.** [`crate::render::reactor_magnets::DrawnMagnets`].
+///
+/// **If you change it.** Brighter hides the machine.
+pub const REACTOR_FIELD_SHINES: f32 = 0.08;
+
+/// How many degrees round the ring each flat piece of such a surface is.
+///
+/// **Why this value.** It is off a true circle by a centimetre at `10 m`. It goes into the opening and into what is left.
+///
+/// **Used by.** [`crate::render::reactor_magnets::field_meshes`].
+///
+/// **If you change it.** Coarser shows corners.
+pub const REACTOR_FIELD_PIECE_DEG: f64 = 5.0;
+
+/// How clear pipes are: how much of what is behind each hides.
 ///
 /// **Why this value.** **Chosen**: what flows shows, and so does the pipe.
 ///
 /// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
 ///
 /// **If you change it.** At `1` nothing is seen to flow.
-pub const REACTOR_HALL_PIPE_HIDES: f32 = 0.28;
-
-/// How each of [`Stream::ALL`](crate::projects::fluids::reactor_hall::Stream::ALL) looks, as [`REACTOR_LOOKS`].
-///
-/// **Why this value.** **Chosen**: from orange, the hottest, to blue, the coolest; electricity yellow.
-///
-/// **Used by.** [`crate::render::reactor::spawn_reactor_system`].
-///
-/// **If you change it.** The panel's words for them too.
-pub const REACTOR_HALL_LOOKS: [([f32; 4], [f32; 2]); 7] = [
-    ([1.00, 0.30, 0.03, 4.0], [0.11, 1.8]),
-    ([0.75, 0.10, 0.22, 3.0], [0.11, 1.8]),
-    ([1.00, 0.45, 0.10, 4.0], [0.09, 1.8]),
-    ([0.70, 0.30, 0.60, 3.0], [0.09, 1.8]),
-    ([0.15, 0.45, 1.00, 3.0], [0.09, 1.8]),
-    ([0.30, 0.80, 0.95, 2.0], [0.09, 1.8]),
-    ([1.00, 0.85, 0.20, 4.0], [0.06, 1.8]),
-];
+pub const REACTOR_PIPE_HIDES: f32 = 0.28;
 
 /// How much of the solenoid's flux is used before the forces are worked out again, in webers.
 ///

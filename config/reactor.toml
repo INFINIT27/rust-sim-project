@@ -84,15 +84,19 @@ show_alphas = true
 show_neutrons = true
 # The pellets, the gas, and what leaves the plasma for the divertor and the pumps.
 show_exhaust = true
+# The field's lines round the plasma.
 show_field_lines = true
+# The magnetic field the coils make, through and round the whole machine, coloured by its strength.
+show_magnetic_field = false
 show_glow = true
 show_machine = true
 # Whether the machine is cut open to see in, or whole.
 cut_open = true
-# The panel at the lower right: a cut through the whole machine, by temperature and by pressure.
+# The panel at the lower right: a cut through the whole machine, and the page it opens on: temperature, pressure, stress or field.
 show_cutaway = true
-# The turbine hall and what flows through it, of a machine of our own: ITER and SPARC have none.
-show_hall = true
+cut_page = "temperature"
+# The water that cools the machine, the salt in our own ones' blanket, and their pipes. SPARC's is not known, and is not drawn.
+show_water = true
 # The coloured cut through the plasma, where the machine is cut open, and what colours it: temperature, density or fusion.
 show_section = true
 section = "temperature"

@@ -84,9 +84,45 @@ impl Check {
 pub struct Held {
     /// From one of its ends to the other, `(R, Z)` in ITER's metres: the current goes through it that way.
     pub from_to: [(f64, f64); 2],
-    /// Its struts: the two edges of each one's foot, on the carrier, and how much of the cassette's share of the ring it and its twin take up.
-    pub struts: &'static [([(f64, f64); 2], f64)],
+    /// What it stands on.
+    pub struts: &'static [Strut],
 }
+
+/// A strut under such a part, or a pair of them, one to each side of the cassette: as modelled, its two edges run straight from its foot to its top.
+#[derive(Clone, Copy, Debug)]
+pub struct Strut {
+    /// The two edges of its foot, on the carrier, `(R, Z)` in ITER's metres.
+    pub foot: [(f64, f64); 2],
+    /// Those of its top, in the part, in the same order.
+    pub top: [(f64, f64); 2],
+    /// How much of the cassette's share of the ring it and its twin take up.
+    pub share: f64,
+}
+
+impl Strut {
+    /// `share` of the way from its foot up, in `vessel`: its middle there, the way up it, and its section.
+    fn cut(&self, share: f64, vessel: &Vessel) -> ((f64, f64), (f64, f64), Section) {
+        let edge = |k: usize| {
+            let (foot, top) = (self.foot[k], self.top[k]);
+            vessel.place((
+                foot.0 + share * (top.0 - foot.0),
+                foot.1 + share * (top.1 - foot.1),
+            ))
+        };
+        let (a, b) = (edge(0), edge(1));
+        let at = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
+        let deep_m = (b.0 - a.0).hypot(b.1 - a.1);
+        let up = (-(b.1 - a.1) / deep_m, (b.0 - a.0) / deep_m);
+        let section = Section {
+            wide_m: self.share * pitch_m(at.0),
+            deep_m,
+        };
+        (at, up, section)
+    }
+}
+
+/// At how many places up a strut its strain is looked at, but for its foot.
+const STRUT_PLACES: usize = 20; // ALGORITHM CONSTANT: the most is within a hundredth of that at ten times as many
 
 /// `(R, Z)` in ITER's metres and in `machine`'s: the toroidal coils' middle, from the top of the inner leg round the outside to its bottom; with the case's section for each stretch.
 pub fn coil(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>) {
@@ -114,11 +150,16 @@ pub fn coil(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>) {
                 [1.0, -1.0].map(|s| vessel.place((middle.0 + s * side.0, middle.1 + s * side.1)));
             Section {
                 wide_m: REACTOR_COIL_WIDE_M * out,
-                deep_m: (a.0 - b.0).hypot(a.1 - b.1),
+                deep_m: straight_through_m(a, b, (real[1].0 - real[0].0, real[1].1 - real[0].1)),
             }
         })
         .collect();
     (way, sections)
+}
+
+/// How thick what goes `along` is between `a` on one of its faces and `b` on the other: straight through, and not from the one to the other, which may be aslant and so further.
+fn straight_through_m(a: (f64, f64), b: (f64, f64), along: (f64, f64)) -> f64 {
+    ((a.0 - b.0) * along.1 - (a.1 - b.1) * along.0).abs() / along.0.hypot(along.1)
 }
 
 /// A coil's middle in ITER's metres, and how deep its case is there.
@@ -132,13 +173,18 @@ fn short_coil() -> CoilWay {
             0.5 * (inner + outer) + 0.5 * (outer - inner) * (turn + lean.asin() * turn.sin()).cos();
         (r, half_m * turn.sin())
     };
+    let step = TAU / count as f64;
+    let faces = |turn: f64| REACTOR_COIL_SHORT.map(|s| shape(s, turn));
+    let middle = |turn: f64| {
+        let [a, b] = faces(turn);
+        (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1))
+    };
     let point = |k: usize| {
-        let turn = PI - TAU * k as f64 / count as f64;
-        let [a, b] = REACTOR_COIL_SHORT.map(|s| shape(s, turn));
-        (
-            (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1)),
-            (a.0 - b.0).hypot(a.1 - b.1),
-        )
+        let turn = PI - step * k as f64;
+        let [a, b] = faces(turn);
+        let (p, q) = (middle(turn - 0.5 * step), middle(turn + 0.5 * step));
+        let along = (q.0 - p.0, q.1 - p.1);
+        (middle(turn), straight_through_m(a, b, along))
     };
     (0..=count)
         .map(point)
@@ -227,9 +273,20 @@ pub fn braced(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>, Vec<Brace>) 
             let ends = (nearest(from), nearest(to));
             let middle = (ends.0 + ends.1) / 2;
             let gap = TAU * joints[middle].0 / REACTOR_COILS as f64 - sections[middle].wide_m;
+            // Straight through where it is, as a coil's case: on the inner side the machine is not stretched evenly.
+            let along = (
+                joints[middle + 1].0 - joints[middle - 1].0,
+                joints[middle + 1].1 - joints[middle - 1].1,
+            );
+            let model = |k: usize| vessel.model(joints[k]);
+            let (at, from, to) = (model(middle), model(middle - 1), model(middle + 1));
+            let way = (to.0 - from.0, to.1 - from.1);
+            let long = way.0.hypot(way.1);
+            let side = (0.5 * thick * way.1 / long, -0.5 * thick * way.0 / long);
+            let [a, b] = [1.0, -1.0].map(|s| vessel.place((at.0 + s * side.0, at.1 + s * side.1)));
             Brace {
                 joints: ends,
-                thick_m: thick * vessel.across,
+                thick_m: straight_through_m(a, b, along),
                 clear_m: if leans { 0.0 } else { gap },
             }
         })
@@ -245,12 +302,12 @@ pub fn braced(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>, Vec<Brace>) 
 /// `machine`'s coils that go round the axis, where they are drawn: its six rings from the top down, then its solenoid's modules from the bottom up.
 pub fn windings(machine: &Tokamak) -> Vec<Winding> {
     let vessel = Vessel::of(machine);
-    let rings = if machine.leg == LONG_LEG {
-        REACTOR_RINGS_LONG_M
+    let (count, first, pitch, gap, short) = REACTOR_MODULES_M;
+    let (rings, [inner, outer]) = if machine.leg == LONG_LEG {
+        (REACTOR_RINGS_LONG_M, REACTOR_MODULES_LONG_M)
     } else {
-        REACTOR_RINGS_SHORT_M
+        (REACTOR_RINGS_SHORT_M, short)
     };
-    let (count, first, pitch, gap, [inner, outer]) = REACTOR_MODULES_M;
     let modules = (0..count).map(|k| {
         let up = first + (k as f64 + 0.5) * pitch;
         [0.5 * (inner + outer), up, outer - inner, pitch - gap]
@@ -261,7 +318,8 @@ pub fn windings(machine: &Tokamak) -> Vec<Winding> {
         .map(|[r, z, wide, high]| {
             let [a, b] = [-0.5, 0.5].map(|s| vessel.place((r + s * wide, z)).0);
             Winding {
-                at_m: vessel.place((r, z)),
+                // Between its two sides, and not where its middle in the model goes: the inner side of the machine is not stretched as the rest is.
+                at_m: (0.5 * (a + b), vessel.place((r, z)).1),
                 wide_m: b - a,
                 high_m: high * vessel.across,
             }
@@ -282,37 +340,34 @@ pub fn carrier_borne(machine: &Tokamak, ends: Ends) -> Borne {
     borne(&way, &sections, cassette_load_n(machine), ends)
 }
 
-/// The most strain in what holds `part`.
+/// The most strain in what holds `part`, anywhere from its foot to its top: it is turned most at its foot, but is thinnest further up.
 pub fn struts_pa(machine: &Tokamak, part: &Held) -> f64 {
     let vessel = Vessel::of(machine);
     let [from, to] = part.from_to.map(|p| vessel.place(p));
     let middle = (0.5 * (from.0 + to.0), 0.5 * (from.1 + to.1));
     let each = cassette_load_n(machine) / middle.0;
     let force = (-(to.1 - from.1) * each, (to.0 - from.0) * each);
-    let feet: Vec<_> = part
-        .struts
-        .iter()
-        .map(|&(foot, share)| {
-            let [a, b] = foot.map(|p| vessel.place(p));
-            let at = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
-            let deep_m = (b.0 - a.0).hypot(b.1 - a.1);
-            let up = (-(b.1 - a.1) / deep_m, (b.0 - a.0) / deep_m);
-            let section = Section {
-                wide_m: share * pitch_m(at.0),
-                deep_m,
-            };
-            (at, up, section)
-        })
-        .collect();
     let turning = |at: (f64, f64)| (middle.0 - at.0) * force.1 - (middle.1 - at.1) * force.0;
-    match feet[..] {
-        [(at, up, section)] => section.strained_pa(force.0 * up.0 + force.1 * up.1, turning(at)),
+    let all_up = |strut: &Strut, strained: &dyn Fn((f64, f64), (f64, f64), Section) -> f64| {
+        (0..=STRUT_PLACES)
+            .map(|k| {
+                let (at, up, section) = strut.cut(k as f64 / STRUT_PLACES as f64, &vessel);
+                strained(at, up, section)
+            })
+            .fold(0.0, f64::max)
+    };
+    match part.struts {
+        [strut] => all_up(strut, &|at, up, section| {
+            section.strained_pa(force.0 * up.0 + force.1 * up.1, turning(at))
+        }),
         // Two, one behind the other: one is pulled and one pushed, and at worst either bears all the rest.
-        [(a, _, one), (b, _, two)] => {
+        [one, two] => {
+            let (a, b) = (one.cut(0.0, &vessel).0, two.cut(0.0, &vessel).0);
             let between = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
             let apart = (a.0 - b.0).hypot(a.1 - b.1);
             let pull = turning(between).abs() / apart + force.0.hypot(force.1);
-            one.strained_pa(pull, 0.0).max(two.strained_pa(pull, 0.0))
+            let pulled = |strut| all_up(strut, &|_, _, section| section.strained_pa(pull, 0.0));
+            pulled(one).max(pulled(two))
         }
         _ => unreachable!("a part stands on one strut or two"),
     }
