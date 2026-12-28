@@ -35,3 +35,11 @@ newmtl pump_case
 Kd 0.46 0.5 0.54
 Pr 0.3
 Pm 0.85
+newmtl brace
+Kd 0.3 0.34 0.4
+Pr 0.4
+Pm 0.8
+newmtl strut
+Kd 0.47 0.5 0.53
+Pr 0.38
+Pm 0.85

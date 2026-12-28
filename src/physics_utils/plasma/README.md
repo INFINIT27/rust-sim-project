@@ -22,8 +22,12 @@ holds it, and this directory starts from the force on a charge.
 | `orbit.rs` | `Species`, `Particle` and Boris's step; the gyroradius and gyrofrequency. |
 | `collisions.rs` | How electrons, ions and a fast helium nucleus share their heat: the time between collisions, how long the nucleus takes to slow, and what share the ions get. |
 | `coils.rs` | How thick the toroidal coils' inner leg must be for a field, a current density and a stress (`CoilDesign::inner_leg`), what room that leaves, and the flux a solenoid gives. |
+| `structure.rs` | Whether what holds the machine together bears its loads: `borne`, a bent bar carrying a current across the coils' field, held at its ends (`Ends`), by least work; `unbent`, the shape of coil its own pull does not bend; the plasma's current that takes a way through the steel when it is lost (`halo_a`, `halo_pressure_pa`), and what a wall round the axis bears of it (`hoop_pa`). |
+| `sideways.rs` | How the toroidal coils bear being pushed out of their planes: `wrung`, a closed coil as a beam bent and twisted, with braces (`Brace`) between it and its neighbours; `twists`, how stiff a square bar is to twisting; `together_pa`, a pull and a shear at once. |
+| `rings.rs` | The coils round the axis: a ring's field (`ring_field`), what each has to carry to hold a plasma where it is (`Rings::holding`), the field of all of them, and what pushes on each. |
 | `endurance.rs` | What wears out over years of burning: `Wear`, the wall's years under neutrons, the plates' under the plasma, and how long until the tritium it began with is bred again. |
-| `edge.rs` | What streams along the field to the divertor's plates, and how much neon it would take to cool it, held against another machine's: the formula's own figures are far too high. |
+| `confinement.rs` | `Fit`, `Discharge::held_by_s`: how long the plasma would hold its heat by four other fits to experiments (Kaye et al. 2006; Butt et al. 2026). Only to see how far the one used can be trusted. |
+| `edge.rs` | `OuterLeg`: what a long leg to the divertor spares. What streams along the field to the divertor's plates, and how much neon it would take to cool it, held against another machine's: the formula's own figures are far too high. |
 | `conversion.rs` | What carries the heat out (water, helium or molten salt), what a turbine makes of it by its temperature, what the pumps take, and the room the blanket needs. |
 | `current.rs` | What drives the plasma's current: its resistance, the share its own pressure drives and the share beams and waves from outside do, the volts and so the coils' flux it takes, its inductance, and the heat it makes. |
 | `instabilities.rs` | What it lives through: `Sawteeth`, the core's crashes, and `Bursts`, the edge's (ELMs): how the core stands between two, and how much heat a burst takes. `Lifecycle::crashed` and `burst` apply them. |
@@ -43,6 +47,7 @@ holds it, and this directory starts from the force on a charge.
 | --- | --- | --- |
 | `ITER`, `SPARC` | `6.2 m`, `5.3 T`, `15 MA`; `1.85 m`, `12.2 T`, `8.7 MA` | Creely et al. (2020), Table 1. |
 | `MIN_REACTIVITY_KEV`, `MAX_REACTIVITY_KEV` | `0.2`, `100 keV` | The range of the D-T fit. |
+| `HALO_SHARE`, `HALO_SHAKES`; `CARRIER_MAY_PA`, `VESSEL_WALL_MAY_PA`, `COIL_CASE_MAY_PA` | `0.58`, `1.2`; `240`, `176`, `867 MPa` | ITER's loads and what its steel may bear: its *Plant Description Document* (2001), chapters 2.1, 2.2 and 2.4. |
 | `BREMSSTRAHLUNG_W_M3_KEV` | `5.34e-37` | Wurzel & Hsu (2022), after eq. (7). |
 | `HELIUM_HOLD`, `FUEL_HOLD` | `4.5`, `0.6` | Helium stays `4.5` times as long as heat, fuel `0.6` of that: Vitela (2004), arXiv:physics/0410118. |
 | `SOLID_FUEL_ATOMS_M3`, `PELLET_ABLATION_G_S` | `6.1e28`, `39` | Solid deuterium's `204 kg/m³` (arXiv:2412.15824); Parks's law as in arXiv:2009.02856, eq. (17). |
@@ -64,6 +69,7 @@ holds it, and this directory starts from the force on a charge.
 | `STEEL_DPA_MW_YEAR`, `STEEL_BEARS_DPA` | `10`; `20` and `50` | Stork et al. (2014): DEMO's first blanket and its second. |
 | `PLATES_LOSE_M_YEAR`, `PLATES_THICK_M` | `1` and `10 mm`; `3.5 mm` | Stork et al. (2014); Todd (2013) for the worse. |
 | `TRITIUM_TO_BEGIN_KG_W` | `1 kg` for `100 MW` | Abdou et al. (2021), abstract. |
+| `SHORT_LEG`, `LONG_LEG` | `0.6` and `0.3`; `1.33` and `0.71` | How long and how far out, in half widths of the plasma: ITER's in this sandbox's field; ARC's, Kuang et al. (2018). |
 | `EDGE_DENSITY` | `0.4` | Muraca et al. (2026) for ARC; that it is of the average is **chosen**. |
 | `ROUTE_WATER`, `ROUTE_HELIUM`, `ROUTE_SALT` | `299`, `480`, `607 °C`; pumps `1.5`, `4.7`, `1.5%`; `1.82`, `1.82`, `0.89 m` | Barucca et al. (2022), Kovari et al. (2016), ARC. What salt's pumps take was not found: water's is taken. |
 | `FIELD_TABLE_COLUMNS`, `FIELD_TABLE_ROWS` | `256`, `512` | The field between nodes to `1e-4`. |

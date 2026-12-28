@@ -1,6 +1,6 @@
 # `tools/blender/` — the gas experiment's shapes and the fusion reactor, modelled in Blender
 
-> **Purpose:** makes every built-in shape of `experiment_13`, and `experiment_14`'s reactor, written to
+> **Purpose:** makes every built-in shape of `experiment_13`, and `experiment_14`'s reactor and its turbine hall, written to
 > [`assets/models/`](../../assets/README.md).
 > **Edit here to:** change a shape, its materials, or add one.
 > **Not here:** reading the models (`src/fluid/gas_mesh.rs`) and placing them in the wind
@@ -47,6 +47,20 @@ plasma and up the inner wall; gas valves are at the top: ITER's arrangement (its
 generic sizes. Their places are also in `src/projects/fluids/constants.rs`, and a test holds the two together. The opening's angle is also in
 `src/render/reactor.rs` (`REACTOR_HALF_CUT_DEG`, in `src/projects/fluids/constants.rs`), and a test holds the model clear of the plasma and of the opening.
 SPARC is drawn with this model scaled down: its own vessel is not modelled.
+
+`build_reactor` also writes `reactor_long.*` and `reactor_long_lid.*`, for our second and third reactors: the same machine with a long outer leg to its divertor
+(`LONG_*`). Its vessel reaches `1.6 m` deeper there and `1.1 m` further out, in ITER's metres; where the leg ends is reckoned (`LONG_LEG`), and the walls round it are chosen.
+Its coils are not ITER's stretched, which would break, but the shape their own pull does not bend (`long_coil`, for the machine `COIL_FOR`), and the ring coils stand further out for them.
+
+Between each two coils stand keys, where they leave the inner leg, and four plates (`BRACES`, `LONG_BRACES`), clear of the ports, ducts and pipes. The same places are in `src/projects/fluids/constants.rs` (`REACTOR_BRACES_*`).
+
+Nothing in the vessel floats: the short divertor's blocks are on mounts on the wall, the blanket's on stubs, and the long one's on struts on a carrier (`CARRIER`) that stands on two rails, one carrier to a cassette. `src/projects/fluids/reactor_frame.rs` has the same shapes and
+reckons whether they bear their load; tests hold the two together, and that all of it touches. The pumps, the ring coils, the guide tube and the valves outside are drawn with nothing under them.
+
+## The turbine hall
+
+`turbine_hall.py` makes the hall that stands beside our own reactors: load it the same way, then `build_hall(root)` writes `turbine_hall.obj`, `.mtl` and `.blend`.
+All of it is generic. Its pipes and wires are made by the app, which knows what goes through them; `NOZZLES` says where each joins, and a test holds the two together.
 
 ## Editing one by hand
 

@@ -100,6 +100,19 @@ impl CoilDesign {
     }
 }
 
+/// How hard the steel of a coil's inner leg is strained, in pascals, if its face towards the plasma is at `face_m`, it is `deep_m` through with its winding of `winding_a_m2`, and the coil goes out to `outer_m`: [`CoilDesign::inner_leg`] the other way about. It is endless if all of it is winding.
+pub fn inner_leg_strained_pa(
+    machine: &Tokamak,
+    winding_a_m2: f64,
+    (face_m, deep_m, outer_m): (f64, f64, f64),
+) -> f64 {
+    let field_t = machine.field_t * machine.major_radius_m / face_m;
+    let winding_m = winding_m(field_t, winding_a_m2);
+    let steel_m = (deep_m - winding_m).max(0.0);
+    let pull = 1.0 + 0.5 * (outer_m / face_m).ln();
+    magnetic_pressure_pa(field_t) * (face_m - winding_m) / steel_m * pull
+}
+
 /// The flux a long solenoid gives, swung from `field_t` one way to as much the other, in webers: out to `outer_m`, with a
 /// winding `winding_m` thick across which its field falls off evenly.
 pub fn solenoid_wb(field_t: f64, outer_m: f64, winding_m: f64) -> f64 {

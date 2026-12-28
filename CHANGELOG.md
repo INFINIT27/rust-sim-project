@@ -11,17 +11,30 @@ one exists. The convention is specified in
 
 ### Added
 
+- **What pushes the reactor's coils sideways, and what holds them against it** (`plasma::sideways`, `plasma::rings`, `reactor_frame::sway`). Nothing did: the model now has keys and plates between each two coils, after ITER's, and the panel says what coils and braces bear at the moment. The third
+  reactor's coils are at `87%` of what they may bear, the first's at `94%`; it was `60%` and `75%` by their own pull alone. ITER's plates bear about half to two thirds of what is published by this sum, its keys as much. That a closed coil is wrung but not turned is proved (`proofs/Reactor/Sideways.lean`).
+- **The panel with the cut through the reactor has a third picture, by stress** (`fluids::reactor_strain`), beside temperature and pressure: how much of what its steel may bear each place of the coils, the vessel's inner wall and the divertor's carriers does, and in the table in megapascals. It follows the plasma as it runs. It shows the inner legs of our
+  later two reactors' coils, which had not been checked, to be drawn too thin: `802 MPa` in the third, of `667`.
+- **Our third reactor** (`machine = "own_largest"`; "Our own, 12 m" in the menu): `12 m` by `2.5`, `8 T`. It burns without end and gives the grid some `136 MW`, where the second gives `33`, and would still give a little if it held its heat a fifth less long. The other two are unchanged;
+  what the second came to is kept (`REACTOR_SECOND`), and the panel shows the third against both.
+- **Whether the reactor's steel bears its load** (`plasma::structure`, `fluids::reactor_frame`; "What holds it together" in the panel): the coils, the vessel's inner wall, and what carries the divertor, each against what ITER's may bear. The formulas are proved (`proofs/Reactor/Structure.lean`).
+- **A turbine hall beside our own reactors** (`show_hall`; "See the turbine hall" in the panel): hot salt from the machine, carbon dioxide round a turbine, water to the cooling towers, electricity to the grid and back to the machine. The more power a pipe carries, the more flows in it. The hall is a generic Blender model
+  (`tools/blender/turbine_hall.py`). The panel says how much salt it takes.
+- **What a plant takes itself goes by its size** (`own_needs_w`), from ITER's own figures; it was `42 MW` for all. Our second reactor gives the grid `33 MW` by it, not `67`; our first takes `57`, not `48`. What follows from it is proved (`proofs/Reactor/Needs.lean`).
+- **The reactor's charts can be enlarged over the whole window** ("Enlarge the charts" in the panel, or a click on one): all of them or one alone, with scales, one line at the same moment through all, a tooltip with every figure of that moment, and what each means on its title.
+- **Our second reactor's divertor has a long leg**, after ARC's (Kuang et al. 2018): `8.1 MW/m²` on its plates where it was `8.6`, and `2.2` times the neon ITER's takes where it was `2.9`. It is drawn, in a vessel and coils that reach deeper for it, and the exhaust goes down it.
+- **The panel says how long other fits would have the plasma hold its heat** (`plasma::confinement`). By the worst of them our second reactor still burns without end, but gives the grid nothing.
 - **A reactor of our own** (`machine = "own"`, Settings > Reactor > Machine), designed to burn without end: `7 m`, `6 T`, `11 MA`. Waves and the plasma's own pressure drive all its
   current, so its solenoid's flux is not used once it is up; its cooling and its divertor keep up with its heat; its coils are at no more field than ITER's. It was chosen from `4500` machines by
   `fluids::reactor_design`, with a new model of how thick coils must be (`plasma::coils`, Auclair et al. 2026). It fuses some `250 MW` for `90` put in, and would take power from the grid.
 - **How well lower hybrid waves drive a current is reckoned** from the field, the density and how clean the plasma is (Sorbom et al. 2015, eqs. (11) and (21)), for our own reactor, where ARC's figure was borrowed. It comes to as much.
-- **Our second reactor** (`machine = "own_large"`; "Our own, 10 m" in the menu): `10 m` by `2.4`, `7.5 T`, molten salt. It burns without end and gives the grid some `67 MW`. The first, of `7 m`, stays as it was; what it came to is kept (`REACTOR_FIRST`),
+- **Our second reactor** (`machine = "own_large"`; "Our own, 10 m" in the menu): `10 m` by `2.4`, `7.5 T`, molten salt. It burns without end and gives the grid some `33 MW`. The first, of `7 m`, stays as it was; what it came to is kept (`REACTOR_FIRST`),
   and the panel shows the new one against it.
 - **The machine is drawn round its own plasma**: moved out and slimmed with it, not only made larger.
 - **From heat to electricity** (`plasma::conversion`): water, helium or molten salt to carry the heat, a turbine for each, what the pumps take and the room the blanket needs, held to the EU's DEMO as published. Our own
   reactor's is molten salt, the one that fits in the room its coils leave. The panel says what goes to the pumps and what is thrown away as heat.
 - **What it takes to cool the divertor's plates** (`plasma::edge`), over what ITER's take, in the panel.
-- **A wider search for our own reactor**: slimmer plasmas, stronger coils, each blanket, and what it gives the grid. The best within every margin is `10 m` large and gives `57 MW`.
+- **A wider search for our own reactor**: slimmer plasmas, stronger coils, each blanket, and what it gives the grid. The best within every margin gives `23 MW`.
 - **How long a reactor would last** (`plasma::endurance`; in the panel, under "If it were a power plant"): years until neutrons make the wall too brittle and the divertor's plates are worn through, and until the tritium
   it began with is bred again. Ours: `7` years, `3.5` at best, and `2`.
 - **Proofs in Lean** (`proofs/`) of what that design rests on: that a burn whose current is all driven uses no flux however long it lasts, that a basin the towers keep up with never fills, what a coil's margin is,
@@ -90,6 +103,13 @@ one exists. The convention is specified in
   its parts is worked out once a frame, where it was twice; nothing else was worth changing.
 - **The current's own heat is worked out**, for both machines, where SPARC had its published `1.7 MW` and ITER none: `2.1` and `1.0 MW`. SPARC
   settles at `120 MW` for `116`. With its heating off a plasma now stays near `2 keV`, and does not go cold.
+
+### Fixed
+
+- **The steel check left out the lower inner curve of ITER's coils and our first reactor's.** With it their own pull strains them as before within `4%` (`474 MPa` and `648`), and there is something for the lower keys to hold.
+- **The divertor and the blanket no longer float.** What was drawn for the long leg stood `5` to `30 cm` clear of anything, as did every block of the blanket. Each cassette now has a carrier on two rails on the vessel, as ITER's, with struts to its blocks; the short divertor has mounts and the blanket stubs.
+- **The long leg's coils would have broken.** They were ITER's stretched down, and bent by their own pull to between `2.6` and `3.2` times what their steel may bear. They now have the shape that pull does not bend, clear of the vessel.
+- **The reactor's coils stand where its design has them.** They were drawn, and their field reckoned, further in: `12.0 T` in our second and not `11.6`, `24` in SPARC and not `20.5`.
 
 ## 2026-12-26
 

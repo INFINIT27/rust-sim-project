@@ -20,13 +20,14 @@
 //! many there are is the discharge's, how fast is not. What has become gas is drawn slower than what is still
 //! plasma ([`REACTOR_GAS_SLOWER`]), so as many a second sit closer together, as the real ones do. [`streaks`] are not simulated particles.
 
-use crate::physics_utils::plasma::constants::ITER;
+use crate::physics_utils::plasma::constants::{ITER, LONG_LEG};
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::pellet;
 use crate::physics_utils::plasma::power::Discharge;
 use crate::projects::fluids::constants::*;
 use crate::projects::fluids::reactor::HeldPlasma;
+use bevy::math::DVec3;
 
 /// Numbers a segment is drawn from: its start and brightness, its end and a spare.
 pub const SEGMENT_FLOATS: usize = 8; // ALGORITHM CONSTANT: the shader's `Segment`
@@ -40,38 +41,102 @@ pub fn vessel_scale(machine: &Tokamak) -> f64 {
 ///
 /// Its middle moves to the plasma's, and all that goes round the plasma is as much larger or smaller across as the plasma is. A plasma slim for its size so has a slim vessel, close to it, and not
 /// one with room to spare. One that is taller for its size than ITER's, as SPARC's is by a fiftieth, has ITER's proportions.
+///
+/// What is between the plasma and the coils on the inner side is as thick as the machine has it ([`Tokamak::gap_m`]), so that the coils stand where they are reckoned to; what is further in keeps its thickness.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vessel {
     /// The plasma's major radius, in metres.
     pub major_m: f64,
     /// How much larger it is across than ITER's.
     pub across: f64,
+    /// Where the coils' inner leg ends towards the plasma, in metres.
+    pub face_m: f64,
 }
 
 impl Vessel {
+    /// Where the plasma's inner side is in the model.
+    const INNER_M: f64 = ITER.major_radius_m - ITER.minor_radius_m;
+
     /// `machine`'s.
     pub fn of(machine: &Tokamak) -> Self {
         let tall = |m: &Tokamak| m.elongation * m.minor_radius_m;
         Self {
             major_m: machine.major_radius_m,
             across: vessel_scale(machine).min(tall(machine) / tall(&ITER)),
+            face_m: machine.coil_face_m(),
         }
+    }
+
+    /// Where the plasma's inner side is.
+    fn inner_m(&self) -> f64 {
+        self.major_m - self.across * ITER.minor_radius_m
     }
 
     /// Where `(R, Z)` of the model is.
     pub fn place(&self, (r, z): (f64, f64)) -> (f64, f64) {
-        (
-            self.major_m + self.across * (r - ITER.major_radius_m),
-            self.across * z,
-        )
+        let r = if r >= Self::INNER_M {
+            self.major_m + self.across * (r - ITER.major_radius_m)
+        } else if r >= REACTOR_COIL_FACE_M {
+            let along = (r - REACTOR_COIL_FACE_M) / (Self::INNER_M - REACTOR_COIL_FACE_M);
+            self.face_m + along * (self.inner_m() - self.face_m)
+        } else {
+            (self.face_m + self.across * (r - REACTOR_COIL_FACE_M)).max(0.0)
+        };
+        (r, self.across * z)
     }
 
     /// Where in the model `(R, Z)` is.
     pub fn model(&self, (r, z): (f64, f64)) -> (f64, f64) {
-        (
-            ITER.major_radius_m + (r - self.major_m) / self.across,
-            z / self.across,
-        )
+        let r = if r >= self.inner_m() {
+            ITER.major_radius_m + (r - self.major_m) / self.across
+        } else if r >= self.face_m {
+            let along = (r - self.face_m) / (self.inner_m() - self.face_m);
+            REACTOR_COIL_FACE_M + along * (Self::INNER_M - REACTOR_COIL_FACE_M)
+        } else {
+            REACTOR_COIL_FACE_M + (r - self.face_m) / self.across
+        };
+        (r, z / self.across)
+    }
+}
+
+/// A place on the way of gas from a plate to a pump: after how many of [`REACTOR_TURN_POINTS`] it is there, and where, `(R, Z)` in the model's metres.
+pub type Stage = (usize, (f64, f64));
+
+/// Where a machine's divertor is, in the metres of the model it is drawn by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Divertor {
+    /// The model's files: the machine cut open, and what is cut out of it.
+    pub models: [&'static str; 2],
+    /// How far out the ends of the model's ports are, in ITER's metres: past its coils.
+    pub port_m: f64,
+    /// Its two plates, the inner first: each from its lower end up.
+    pub plates: [((f64, f64), (f64, f64)); 2],
+    /// How high the outer leg stands where it leaves the plasma's own field, to be led on by coils that field does not have. `None`: it does not.
+    pub led_from_m: Option<f64>,
+    /// The way of the gas from each plate to the duct's mouth.
+    pub ways: [&'static [Stage]; 2],
+    /// The duct, from its mouth to a pump.
+    pub duct_m: [(f64, f64); 7],
+}
+
+impl Divertor {
+    /// `machine`'s.
+    pub fn of(machine: &Tokamak) -> &'static Self {
+        if machine.leg == LONG_LEG {
+            &REACTOR_LONG_DIVERTOR
+        } else {
+            &REACTOR_SHORT_DIVERTOR
+        }
+    }
+
+    /// Whether `(R, Z)` has met a plate: it is under the line of one, or on the inner side under both.
+    pub fn is_at_plate(&self, r: f64, z: f64) -> bool {
+        let under = |((r0, z0), (r1, z1)): ((f64, f64), (f64, f64))| {
+            let t = (r - r0) / (r1 - r0);
+            (0.0..=1.0).contains(&t) && z <= z0 + t * (z1 - z0)
+        };
+        self.plates.into_iter().any(under)
+            || z <= self.plates[usize::from(r >= REACTOR_DOME_M.0)].0 .1
     }
 }
 
@@ -152,14 +217,6 @@ fn placed((r, z): (f64, f64), around: f64) -> [f64; 3] {
     [r * around.cos(), z, r * around.sin()]
 }
 
-/// Whether `(R, Z)`, in ITER's metres, has met a divertor plate: it is under the line of one, or under both.
-pub fn is_at_plate(r: f64, z: f64) -> bool {
-    REACTOR_PLATES.iter().any(|&((r0, z0), (r1, z1))| {
-        let t = (r - r0) / (r1 - r0);
-        (0.0..=1.0).contains(&t) && z <= z0 + t * (z1 - z0)
-    }) || z <= REACTOR_PLATES[0].0 .1
-}
-
 /// The angle of the first pump on from `around`, the way `sense` (`1` or `-1`) says, and at least
 /// [`REACTOR_PUMP_AHEAD_DEG`] on: up to a turn and that away.
 fn pump_ahead(around: f64, sense: f64) -> f64 {
@@ -183,8 +240,8 @@ fn way_out(
     forward: bool,
 ) -> Option<(Vec<[f64; 3]>, usize)> {
     let machine = equilibrium.machine();
-    let vessel = Vessel::of(machine);
-    let line = equilibrium.open_line_m(
+    let (vessel, divertor) = (Vessel::of(machine), Divertor::of(machine));
+    let mut line = equilibrium.open_line_m(
         start,
         around,
         forward,
@@ -192,9 +249,13 @@ fn way_out(
         REACTOR_OPEN_LINE_MOST,
         |r, z| {
             let (r, z) = vessel.model((r, z));
-            is_at_plate(r, z)
+            let led = divertor.led_from_m.is_some_and(|from| z <= from);
+            divertor.is_at_plate(r, z) || (led && r >= REACTOR_DOME_M.0)
         },
     )?;
+    if divertor.led_from_m.is_some() {
+        led_on(equilibrium, &mut line);
+    }
     let last = line.len() - 1;
     // One point in a few is as smooth to the eye, but the plate's.
     let mut way: Vec<[f64; 3]> = line[..last]
@@ -214,23 +275,16 @@ fn way_out(
     let here = vessel.model(Equilibrium::cylindrical(here));
     let side = usize::from(here.0 >= REACTOR_DOME_M.0);
     // Square off the plate, towards the dome.
-    let ((r0, z0), (r1, z1)) = REACTOR_PLATES[side];
+    let ((r0, z0), (r1, z1)) = divertor.plates[side];
     let off = REACTOR_OFF_PLATE_M / (r1 - r0).hypot(z1 - z0);
     let lifted = (
         here.0 - off * (z1 - z0) * (r1 - r0).signum(),
         here.1 + off * (r1 - r0).abs(),
     );
     // Where it is by which share of the way: most of it goes round the ring in the room under the plates.
-    let knots = [
-        (0, here),
-        (2, lifted),
-        (6, REACTOR_LIPS_M[side]),
-        (9, REACTOR_GAPS_M[side]),
-        (15, REACTOR_PLENUM_M),
-        (32, REACTOR_PLENUM_M),
-        (44, REACTOR_THROAT_M),
-        (REACTOR_TURN_POINTS, REACTOR_DUCT_M[0]),
-    ];
+    let mut knots = vec![(0, here), (2, lifted)];
+    knots.extend(divertor.ways[side]);
+    knots.push((REACTOR_TURN_POINTS, divertor.duct_m[0]));
     let mut flat = vec![here];
     for pair in knots.windows(2) {
         let ((first, from), (last, to)) = (pair[0], pair[1]);
@@ -252,9 +306,111 @@ fn way_out(
         let around = strike + t * (2.0 - t) * (pump - strike);
         way.push(placed(vessel.place(at), around));
     }
-    let duct = REACTOR_DUCT_M[1..].iter();
+    let duct = divertor.duct_m[1..].iter();
     way.extend(duct.map(|&at| placed(vessel.place(at), pump)));
     Some((way, plate))
+}
+
+/// Take `line`, an open field line that has come some way down the outer side, on beside the long leg to its plate. It winds on round the ring as it did: how the coils that lead it there would have it wind is not worked out.
+fn led_on(equilibrium: &Equilibrium, line: &mut Vec<DVec3>) {
+    let machine = equilibrium.machine();
+    let (vessel, divertor) = (Vessel::of(machine), Divertor::of(machine));
+    let [Some(&before), Some(&last)] =
+        [line.len().wrapping_sub(2), line.len() - 1].map(|k| line.get(k))
+    else {
+        return;
+    };
+    let flat = Equilibrium::cylindrical;
+    let (model_r, model_z) = vessel.model(flat(last));
+    if model_r < REACTOR_DOME_M.0 || divertor.is_at_plate(model_r, model_z) {
+        return;
+    }
+    let (from, here) = (flat(before), flat(last));
+    let turned =
+        (before.x * last.z - before.z * last.x).atan2(before.x * last.x + before.z * last.z);
+    let winds = turned / (here.0 - from.0).hypot(here.1 - from.1);
+    let leg = long_leg_m(equilibrium);
+    let k = leg
+        .partition_point(|p| p.1 > here.1)
+        .clamp(1, leg.len() - 1);
+    let (above, under) = (leg[k - 1], leg[k]);
+    let t = (above.1 - here.1) / (above.1 - under.1);
+    let beside = here.0 - (above.0 + t * (under.0 - above.0));
+    let (mut at, mut around) = (here, last.z.atan2(last.x));
+    // On past the leg's own end too, for what goes beside it may meet the plate a little lower.
+    let end = leg[leg.len() - 1];
+    let past = (
+        2.0 * end.0 - leg[leg.len() - 4].0,
+        2.0 * end.1 - leg[leg.len() - 4].1,
+    );
+    for &(r, z) in leg[k..].iter().chain([&past]) {
+        let next = (r + beside, z);
+        around += winds * (next.0 - at.0).hypot(next.1 - at.1);
+        at = next;
+        line.push(DVec3::from_array(placed(at, around)));
+        let (r, z) = vessel.model(at);
+        if divertor.is_at_plate(r, z) {
+            break;
+        }
+    }
+}
+
+/// The middle of the long outer leg as `(R, Z)`, from the X-point to its plate: it leaves along the plasma's own edge, and bends to end as far out, and to be as long, as [`OuterLeg`](crate::physics_utils::plasma::edge::OuterLeg) says.
+fn long_leg_m(equilibrium: &Equilibrium) -> Vec<(f64, f64)> {
+    let machine = equilibrium.machine();
+    let (x_r, x_z) = equilibrium.x_point_m();
+    let half_m = machine.minor_radius_m;
+    let (long_m, out_m) = (machine.leg.length * half_m, machine.leg.outwards * half_m);
+    let first_m = 0.06 * half_m;
+    let side_m = separatrix_beside_m(equilibrium, 1.0, x_z - first_m);
+    let (sin, cos) = side_m.atan2(first_m).sin_cos();
+    let bend_m = REACTOR_LEG_BENDS * long_m;
+    let turn = (x_r + bend_m * sin, x_z - bend_m * cos);
+    let curve = |down_m: f64| -> Vec<(f64, f64)> {
+        (0..=REACTOR_LEG_POINTS)
+            .map(|k| {
+                let t = k as f64 / REACTOR_LEG_POINTS as f64;
+                let (a, b, c) = ((1.0 - t).powi(2), 2.0 * t * (1.0 - t), t * t);
+                (
+                    a * x_r + b * turn.0 + c * (x_r + out_m),
+                    a * x_z + b * turn.1 + c * (x_z - down_m),
+                )
+            })
+            .collect()
+    };
+    let (mut short, mut deep) = (0.0, long_m);
+    for _ in 0..50 {
+        let middle = 0.5 * (short + deep);
+        let length: f64 = curve(middle)
+            .windows(2)
+            .map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1))
+            .sum();
+        if length < long_m {
+            short = middle;
+        } else {
+            deep = middle;
+        }
+    }
+    curve(short)
+}
+
+/// How far to `side` (`-1` inwards, `1` outwards) of the X-point the plasma's edge is where it has gone on down to height `z`.
+fn separatrix_beside_m(equilibrium: &Equilibrium, side: f64, z: f64) -> f64 {
+    let (x_r, x_z) = equilibrium.x_point_m();
+    // Between the legs the flux is the plasma's kind, over nothing; past them it is under.
+    let (mut near, mut far) = (
+        0.0,
+        2.0 * (x_z - z) + 0.02 * equilibrium.machine().minor_radius_m,
+    );
+    for _ in 0..40 {
+        let middle = 0.5 * (near + far);
+        if equilibrium.flux(x_r + side * middle, z) > 0.0 {
+            near = middle;
+        } else {
+            far = middle;
+        }
+    }
+    near
 }
 
 /// Ways out of the plasma, from its outer side just past its edge: half with the field, to one plate, and
@@ -298,27 +454,21 @@ pub fn gas_paths(equilibrium: &Equilibrium) -> Vec<Path> {
 /// The plasma's edge past the X-point: each leg as `(R, Z)` from there to its plate, the inner first.
 pub fn legs_m(equilibrium: &Equilibrium) -> [Vec<(f64, f64)>; 2] {
     let (x_r, x_z) = equilibrium.x_point_m();
-    let vessel = Vessel::of(equilibrium.machine());
+    let machine = equilibrium.machine();
+    let (vessel, divertor) = (Vessel::of(machine), Divertor::of(machine));
     let step = 0.02 * vessel.across;
     [-1.0, 1.0].map(|side| {
+        if side > 0.0 && divertor.led_from_m.is_some() {
+            return long_leg_m(equilibrium);
+        }
         let mut leg = vec![(x_r, x_z)];
         let mut z = x_z;
         while leg.len() < 200 {
             z -= step;
-            // Between the legs the flux is the plasma's kind, over nothing; past them it is under.
-            let (mut near, mut far) = (0.0, 2.0 * (x_z - z) + step);
-            for _ in 0..40 {
-                let middle = 0.5 * (near + far);
-                if equilibrium.flux(x_r + side * middle, z) > 0.0 {
-                    near = middle;
-                } else {
-                    far = middle;
-                }
-            }
-            let r = x_r + side * near;
+            let r = x_r + side * separatrix_beside_m(equilibrium, side, z);
             leg.push((r, z));
             let (r, z) = vessel.model((r, z));
-            if is_at_plate(r, z) {
+            if divertor.is_at_plate(r, z) {
                 break;
             }
         }

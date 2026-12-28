@@ -939,6 +939,7 @@ fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
     saved.show_glow = false;
     saved.show_exhaust = false;
     saved.show_cutaway = false;
+    saved.show_hall = false;
     saved.cut_open = false;
     saved.disruptions = false;
     saved.protection = false;

@@ -29,7 +29,13 @@ def rows : List (String × Rat) :=
     ("wall_years", Wear.years 20 (Wear.rate 10 (6 / 5) (236 / 1000))),
     ("pairs", Energy.pairs (3 / 10)),
     ("overlap", Energy.overlap (133 / 100) (5 / 2)),
-    ("left", Energy.left (44 / 100) (147 / 10000) 404) ]
+    ("left", Energy.left (44 / 100) (147 / 10000) 404),
+    ("leg_spreads", Leg.spreads (7 / 10) (24 / 10) (884 / 100)),
+    ("leg_room", Leg.room 40 (84 / 100) 150),
+    ("needs", Needs.needs (267 / 10) (55 / 10) (99 / 10) 2 2),
+    ("strained", Structure.strained (25 / 10) (3 / 10) (8 / 10) (3 / 10)),
+    ("bending", Structure.bending 3 4 (7 / 2) 1 (-1 / 2)),
+    ("halo_pressure", Structure.haloPressure (58 / 100) 15 (53 / 10) (62 / 10) (34 / 10)) ]
 
 def main : IO Unit := do
   IO.println "name,value"

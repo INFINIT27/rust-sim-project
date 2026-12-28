@@ -4,6 +4,7 @@
 //! 2026-12-26 at <https://physics.nist.gov/cuu/Constants/ArchiveASCII/allascii_2018.txt>.
 
 use super::conversion::{Cycle, Route};
+use super::edge::OuterLeg;
 use super::machine::Tokamak;
 use super::orbit::Species;
 
@@ -316,7 +317,8 @@ pub const WATER_FILM_W_M2_K: f64 = 5.0e4;
 /// ITER, at its full `15 MA`.
 ///
 /// **Why this value.** Creely et al. (2020), J. Plasma Phys. 86, 865860502,
-/// doi:10.1017/S0022377820001257, Table 1 (its elongation and triangularity at the plasma's edge).
+/// doi:10.1017/S0022377820001257, Table 1 (its elongation and triangularity at the plasma's edge). The room before its coils is that of the model it is drawn with; `1.10 m` in T. Auclair et al. (2026), arXiv:2606.07201,
+/// Table 2 (read 2026-12-27).
 ///
 /// **Used by.** Nothing yet but the tests: the reactor to be drawn.
 ///
@@ -326,13 +328,15 @@ pub const ITER: Tokamak = Tokamak {
     minor_radius_m: 2.0,
     elongation: 1.85,
     triangularity: 0.48,
+    gap_m: 1.08,
+    leg: SHORT_LEG,
     field_t: 5.3,
     current_a: 15.0e6,
 };
 
 /// SPARC, the version 2 design.
 ///
-/// **Why this value.** As [`ITER`], the same table.
+/// **Why this value.** As [`ITER`], the same table; the room before its coils from Auclair et al. as there.
 ///
 /// **Used by.** The tests, which hold [`super::power`] to its published performance.
 ///
@@ -342,6 +346,8 @@ pub const SPARC: Tokamak = Tokamak {
     minor_radius_m: 0.57,
     elongation: 1.97,
     triangularity: 0.54,
+    gap_m: 0.18,
+    leg: SHORT_LEG,
     field_t: 12.2,
     current_a: 8.7e6,
 };
@@ -669,3 +675,119 @@ pub const ROUTE_SALT: Route = Route {
     pumps: 33.2 / 2260.4,
     blanket_m: 0.89,
 };
+
+/// A short outer leg to the divertor, as ITER's.
+///
+/// **Why this value.** ITER's in this sandbox's own field of it: a test holds it.
+///
+/// **Used by.** [`OuterLeg::relief`], and every machine but our second and third.
+///
+/// **If you change it.** Longer or further out, and a long leg gains less over it.
+pub const SHORT_LEG: OuterLeg = OuterLeg {
+    length: 0.6,
+    outwards: 0.3,
+};
+
+/// A long outer leg to the divertor, as ARC's.
+///
+/// **Why this value.** A. Q. Kuang et al. (2018), "Conceptual design study for heat exhaust management in the ARC fusion pilot plant", arXiv:1809.10555, §2 and §5 (read 2026-12-27): it is some `1.5 m` long and goes
+/// from `2.9 m` out to `3.7`, for a plasma `1.13 m` in half width (Sorbom et al. (2015), arXiv:1409.3540). It was carved out of the salt round the vessel, with no larger coils. Here over that half width.
+///
+/// **Used by.** `fluids::reactor`.
+///
+/// **If you change it.** Further out does more than longer.
+pub const LONG_LEG: OuterLeg = OuterLeg {
+    length: 1.5 / 1.13,
+    outwards: (3.7 - 2.9) / 1.13,
+};
+
+/// The halo current where it is strongest round the ring, over the plasma's: what goes through the vessel and the divertor when a lost plasma drifts into them.
+///
+/// **Why this value.** What ITER's divertor and vessel were designed for: `0.29` of the plasma's current, twice as strong at its worst as on the average. ITER, *Plant Description Document*, G A0 FDR 1 01-07-13 R1.0 (2001),
+/// ch. 2.4, §2.4.6, and ch. 2.2, Table 2.2-7 (`0.435` is three quarters of it); read 2026-12-27.
+///
+/// **Used by.** [`halo_a`](super::structure::halo_a).
+///
+/// **If you change it.** Every load but the coils' goes with it. ARC's designers take `0.4` twice as strong: Sorbom et al. (2015), arXiv:1409.3540, §5.5.1.
+pub const HALO_SHARE: f64 = 0.29 * 2.0;
+
+/// How much harder that is to bear for coming all at once.
+///
+/// **Why this value.** The "dynamic loading factor" of ITER's cassettes: as [`HALO_SHARE`], ch. 2.4, Table 2.4-1.
+///
+/// **Used by.** `fluids::reactor_frame`.
+///
+/// **If you change it.** ITER's vessel has `1.4` for the push sideways on its feet: ch. 2.2, §2.2.7.3.3.
+pub const HALO_SHAKES: f64 = 1.2;
+
+/// The most strain there may be in what carries the divertor, pulled and bent together, in pascals.
+///
+/// **Why this value.** That of ITER's cassettes, forged 316L(N) steel at `200 °C`, in an event that is not likely: as [`HALO_SHARE`], ch. 2.4, Table 2.4-1. Ours are **taken** to be of the same steel, and cooled by water as ITER's are.
+///
+/// **Used by.** `fluids::reactor_frame`.
+///
+/// **If you change it.** Hotter steel bears less.
+pub const CARRIER_MAY_PA: f64 = 240.0e6;
+
+/// The most there may be of what bears no load but only keeps a part from growing or being moved, with all the rest, in pascals.
+///
+/// **Why this value.** As [`CARRIER_MAY_PA`]: "primary + secondary", at `350 °C`.
+///
+/// **Used by.** `fluids::reactor_frame`'s tests: how far a carrier's rails may be moved apart.
+///
+/// **If you change it.** They may be moved further, or less far.
+pub const CARRIER_MOVED_MAY_PA: f64 = 340.0e6;
+
+/// The most strain there may be right through the vessel's wall, in pascals.
+///
+/// **Why this value.** That of ITER's, 316L(N) steel at `150 °C`, in an event that is not likely: as [`HALO_SHARE`], ch. 2.2, Table 2.2-10.
+///
+/// **Used by.** `fluids::reactor_frame`.
+///
+/// **If you change it.** `147 MPa` is what it may be every day.
+pub const VESSEL_WALL_MAY_PA: f64 = 176.0e6;
+
+/// The most strain there may be right through a toroidal coil's inner leg, in pascals.
+///
+/// **Why this value.** That of ITER's case where it is not bent ("Pm"): as [`COIL_CASE_MAY_PA`]. ITER's own bears `520 MPa` of it.
+///
+/// **Used by.** `fluids::reactor_frame`.
+///
+/// **If you change it.** As [`COIL_CASE_MAY_PA`].
+pub const COIL_LEG_MAY_PA: f64 = 667.0e6;
+
+/// How hard the case of ITER's inner legs is strained right through, at the field it was made for, in pascals.
+///
+/// **Why this value.** As published: as [`COIL_LEG_MAY_PA`].
+///
+/// **Used by.** `fluids::reactor_frame`.
+///
+/// **If you change it.** The formula our own are reckoned by ([`inner_leg_strained_pa`](super::coils::inner_leg_strained_pa)) gives `265 MPa` for it, half of this: it takes ITER's winding for thinner than it is.
+pub const ITER_COIL_LEG_PA: f64 = 520.0e6;
+
+/// The most strain there may be in a toroidal coil's case, pulled and bent together, in pascals.
+///
+/// **Why this value.** That of ITER's, of strengthened stainless steel at `4 K`: as [`HALO_SHARE`], ch. 2.1, Table 2.1.2-2. Pulled alone, `667 MPa`.
+///
+/// **Used by.** `fluids::reactor_frame`.
+///
+/// **If you change it.** Our coils may be warmer, and their steel then a little weaker: that is not reckoned.
+pub const COIL_CASE_MAY_PA: f64 = 867.0e6;
+
+/// How stiff stainless steel is: its Young's modulus, in pascals.
+///
+/// **Why this value.** As T. Auclair et al. (2026), arXiv:2606.07201, take it for 316L (read 2026-12-27).
+///
+/// **Used by.** `fluids::reactor_frame`'s tests, with [`moved_apart_pa_m`](super::structure::moved_apart_pa_m).
+///
+/// **If you change it.** Stiffer, a carrier bears less being moved.
+pub const STEEL_YOUNGS_PA: f64 = 200.0e9;
+
+/// How much it narrows for being drawn out: its Poisson's ratio.
+///
+/// **Why this value.** As [`STEEL_YOUNGS_PA`]: the usual for steel, **taken**, not looked up.
+///
+/// **Used by.** `fluids::reactor_frame`: how stiff steel is against shear.
+///
+/// **If you change it.** Between `0.25` and `0.35` nothing changes by a twentieth.
+pub const STEEL_POISSON: f64 = 0.3;

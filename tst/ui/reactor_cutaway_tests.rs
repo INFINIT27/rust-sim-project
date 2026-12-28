@@ -5,6 +5,7 @@ use super::*;
 use crate::fluid::gas_mesh::read_model;
 use crate::physics_utils::plasma::constants::ITER;
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
+use crate::projects::fluids::constants::REACTOR_CUT_M;
 use crate::projects::fluids::gas::models_dir;
 use crate::projects::fluids::reactor::hold;
 use crate::projects::fluids::reactor_parts::loads;
@@ -54,7 +55,7 @@ fn the_picture_has_the_plasma_in_both_halves_and_the_machine_round_it() {
     // At a place in ITER's metres, by temperature and by pressure.
     let at = |r: f64, z: f64| {
         let column = (r / 0.04) as usize;
-        let row = ((8.8 - z) / 0.04) as usize;
+        let row = ((REACTOR_CUT_M.1 - z) / 0.04) as usize;
         let k = row * image.size[0] + cut.wide;
         [image.pixels[k - 1 - column], image.pixels[k + column]]
     };
@@ -75,10 +76,31 @@ fn the_picture_has_the_plasma_in_both_halves_and_the_machine_round_it() {
     let [cooler, _] = at(6.38, -4.27);
     assert!(hot.r() > cooler.r(), "{hot:?} {cooler:?}");
     // And the table has a row a part.
-    let rows = cut_rows(&burn, &loads, &[Harm::Plates]);
+    let rows = cut_rows(&burn, &loads, &[Harm::Plates], &checks(&ITER, None));
     println!("cut rows {rows:?}");
-    assert_eq!(rows.len(), 1 + Part::NAMED.len());
+    // The coils' inner legs have one of their own.
+    assert_eq!(rows.len(), 2 + Part::NAMED.len());
     let harmed: Vec<_> = rows.iter().filter(|r| r[0].contains("harmed")).collect();
     assert_eq!(harmed.len(), 1);
     assert!(harmed[0][0].starts_with(Part::Target.label()));
+    // What bears a load says how much of what it may.
+    let strained: Vec<_> = rows.iter().filter(|r| r[3] != "—").collect();
+    assert_eq!(strained.len(), 3, "{strained:?}");
+    assert!(strained.iter().all(|r| r[3].ends_with("MPa")));
+}
+
+#[test]
+fn stress_is_blank_where_nothing_is_and_grey_where_it_is_not_known() {
+    let cut = VesselCut {
+        wide: 3,
+        high: 1,
+        parts: vec![None, Some(Part::Solenoid), Some(Part::ToroidalCoil)],
+    };
+    let image = stress_image(&cut, &[f32::NAN, f32::NAN, 1.0]);
+    let [blank, unknown] = [REACTOR_CUT_BLANK_SRGB, REACTOR_CUT_UNKNOWN_SRGB].map(grey);
+    assert_eq!(image.pixels, [blank, unknown, machine_colour(1.0)]);
+    let over = stress_image(&cut, &[f32::NAN, f32::NAN, 1.1]);
+    assert_eq!(over.pixels[2], grey(REACTOR_CUT_OVER_SRGB));
+    // Before anything is known, all of it is grey.
+    assert_eq!(stress_image(&cut, &[]).pixels, [blank, unknown, unknown]);
 }

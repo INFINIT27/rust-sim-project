@@ -4,6 +4,7 @@
 //! the plasma itself makes the weaker poloidal field, round its cross-section. Together they twist,
 //! which is what holds the particles ([`super::orbit`]).
 
+use super::edge::OuterLeg;
 use std::f64::consts::PI;
 
 /// A tokamak's size, shape, field and current.
@@ -17,6 +18,10 @@ pub struct Tokamak {
     pub elongation: f64,
     /// `δ`: how far its top leans towards the axis, over `a`. A D has `δ > 0`.
     pub triangularity: f64,
+    /// The room between the plasma's inner side and the coils, at its middle: for its wall, its blanket and its vessel.
+    pub gap_m: f64,
+    /// The outer of its two ways to the divertor's plates.
+    pub leg: OuterLeg,
     /// `B₀`: the coils' field at `R₀`.
     pub field_t: f64,
     /// `I_p`: the current through the plasma.
@@ -24,6 +29,11 @@ pub struct Tokamak {
 }
 
 impl Tokamak {
+    /// Where the coils' inner leg ends towards the plasma: where their field is most.
+    pub fn coil_face_m(&self) -> f64 {
+        self.major_radius_m - self.minor_radius_m - self.gap_m
+    }
+
     /// `ε = a/R₀`.
     pub fn inverse_aspect_ratio(&self) -> f64 {
         self.minor_radius_m / self.major_radius_m
@@ -41,6 +51,8 @@ impl Tokamak {
         ];
         positive.iter().all(|v| v.is_finite() && *v > 0.0)
             && self.inverse_aspect_ratio() < 1.0
+            && self.gap_m >= 0.0
+            && self.coil_face_m() > 0.0
             && (0.0..1.0).contains(&self.triangularity)
     }
 

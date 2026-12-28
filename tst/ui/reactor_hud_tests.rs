@@ -77,50 +77,6 @@ fn the_flow_rows_say_what_goes_in_and_what_the_pumps_take() {
 }
 
 #[test]
-fn the_chart_fills_its_square() {
-    let (settings, _, mut burn) = iter(8.0);
-    let mut history = History::default();
-    let masses: [&dyn Fn(&Moment) -> f64; 3] = [&|m| m.masses_kg[0], &|m| m.masses_kg[1], &|m| {
-        m.masses_kg[2]
-    }];
-    let (none, _) = chart_lines(&history, &masses, f64::INFINITY);
-    assert!(moment_at(&history, 0.5).is_none());
-    assert!(none.iter().all(Vec::is_empty));
-    for _ in 0..10 {
-        history.note(Moment::of(&burn, 50.0e6));
-        burn.advance(&settings.lifecycle(840.0), 50.0e6, 1.0);
-    }
-    let (lines, most) = chart_lines(&history, &masses, f64::INFINITY);
-    let points: Vec<[f32; 2]> = lines.concat();
-    assert_eq!(points.len(), 30);
-    assert!(points.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
-    assert!(
-        points.iter().any(|p| p[1] == 1.0),
-        "the most touches the top"
-    );
-    assert_eq!((lines[0][0][0], lines[0][9][0]), (0.0, 1.0));
-    assert!(most > 1.0e-5);
-    // Held to a top, what is over it runs along it.
-    let (held, top) = chart_lines(&history, &masses, 0.5 * most);
-    assert_eq!(top, 0.5 * most);
-    assert!(held.concat().iter().all(|p| p[1] <= 1.0));
-    // Under the pointer is the moment nearest to it.
-    for (along, seconds) in [
-        (-1.0, 0.0),
-        (0.0, 0.0),
-        (0.54, 5.0),
-        (0.57, 5.0),
-        (2.0, 9.0),
-    ] {
-        assert_eq!(
-            moment_at(&history, along).unwrap().time_s,
-            seconds,
-            "{along}"
-        );
-    }
-}
-
-#[test]
 fn a_disruption_is_told_with_its_numbers() {
     let (_, d, burn) = iter(10.0);
     let mut end = Disruption::new(Limit::Kink, &d.machine, d.volume_m3, burn.plasma);
@@ -207,7 +163,7 @@ fn the_rows_say_which_way_the_temperature_goes() {
 }
 
 #[test]
-fn only_our_second_is_shown_against_our_first() {
+fn our_later_ones_are_shown_against_our_earlier() {
     let (settings, _, burn) = iter(9.0);
     assert!(compared_rows(&settings, &burn).is_empty());
     let large = ReactorSettings::default().with_machine(ReactorMachine::Large);
@@ -215,10 +171,40 @@ fn only_our_second_is_shown_against_our_first() {
     let mut burn = Burn::new(&life, 1.0, 8.0).unwrap();
     burn.advance(&life, large.heating_mw * 1.0e6, 60.0);
     let rows = compared_rows(&large, &burn);
-    assert_eq!(rows.len(), 9);
-    assert_eq!(rows[0], ["Size", "10 by 2.4 m", "7 by 2.3 m"]);
+    assert_eq!(rows.len(), 10);
+    assert_eq!(rows[0], ["", "This, now", "The first"]);
+    assert_eq!(rows[1], ["Size", "10 by 2.4 m", "7 by 2.3 m"]);
     let grid = rows.iter().find(|r| r[0] == "To the grid").unwrap();
-    assert!(grid[1].starts_with('+') && grid[2] == "−48 MW", "{grid:?}");
+    assert!(grid[1].starts_with('+') && grid[2] == "−57 MW", "{grid:?}");
+    let largest = ReactorSettings::default().with_machine(ReactorMachine::Largest);
+    let life = largest.lifecycle(2150.0);
+    let mut burn = Burn::new(&life, 1.0, 8.0).unwrap();
+    burn.advance(&life, largest.heating_mw * 1.0e6, 60.0);
+    let rows = compared_rows(&largest, &burn);
+    assert_eq!(rows[0], ["", "This, now", "The second", "The first"]);
+    assert_eq!(rows[1][1..], ["12 by 2.5 m", "10 by 2.4 m", "7 by 2.3 m"]);
+    assert!(rows.iter().all(|r| r.len() == 4));
+}
+
+#[test]
+fn what_holds_it_together_goes_with_the_field_that_is_set() {
+    let settings = ReactorSettings::default().with_machine(ReactorMachine::Largest);
+    let rows = frame_rows(&settings, None);
+    assert_eq!(rows.len(), 5);
+    // All of it bears its load but the inner legs, which are drawn too thin.
+    for row in &rows {
+        let over = row.value.contains("more than its steel may bear");
+        assert_eq!(over, row.label == "coils' inner legs", "{}", row.value);
+    }
+    let stronger = ReactorSettings {
+        field_t: 1.6 * settings.field_t,
+        ..settings
+    };
+    assert!(frame_rows(&stronger, None)[0]
+        .value
+        .contains("more than its steel may bear"));
+    let sparc = ReactorSettings::default().with_machine(ReactorMachine::Sparc);
+    assert!(frame_rows(&sparc, None).is_empty());
 }
 
 #[test]
@@ -291,4 +277,16 @@ fn a_plasma_ended_on_purpose_is_not_said_to_have_disrupted() {
     let said = disruption_text(&burn.disruption.unwrap());
     assert!(said.starts_with("Ended by the protection"), "{said}");
     assert!(said.contains("100 ms"), "{said}");
+}
+
+#[test]
+fn how_long_it_holds_its_heat_is_said_with_what_other_fits_say_in_their_mode_only() {
+    let (_, mut discharge, burn) = iter(10.0);
+    let said = held_text(&discharge, &burn.flow);
+    assert!(
+        said.contains(" s; ") && said.contains("by other fits"),
+        "{said}"
+    );
+    discharge.mode = Mode::Low;
+    assert!(!held_text(&discharge, &burn.flow).contains("other"));
 }

@@ -3,4 +3,8 @@ import Reactor.Coils
 import Reactor.Burn
 import Reactor.Cooling
 import Reactor.Energy
+import Reactor.Leg
+import Reactor.Needs
+import Reactor.Sideways
+import Reactor.Structure
 import Reactor.Wear

@@ -108,7 +108,7 @@ fn sparcs_plates_go_on_warming_and_what_is_not_known_of_it_is_not_said() {
         assert_eq!(shot.state(part), PartState::default(), "{part:?}");
     }
     assert_eq!(shot.state(Part::Solenoid).pressure_pa, None);
-    assert!(shot.state(Part::ToroidalCoil).pressure_pa.unwrap() > 2.0e8);
+    assert!(shot.state(Part::ToroidalCoil).pressure_pa.unwrap() > 1.6e8);
 }
 
 #[test]
@@ -302,4 +302,133 @@ fn a_disruptions_heat_strikes_the_wall_and_soaks_in() {
 /// How long the heat of `machine`'s plasma takes to go.
 fn burn_quench_s(machine: ReactorMachine) -> f64 {
     crate::physics_utils::plasma::constants::THERMAL_QUENCH_S_M * machine.tokamak().minor_radius_m
+}
+
+/// The least distance between the pieces of two outlines; nought if they cross.
+fn apart_m(a: &[[(f64, f64); 2]], b: &[[(f64, f64); 2]]) -> f64 {
+    let off = |p: (f64, f64), [u, v]: [(f64, f64); 2]| {
+        let along = (v.0 - u.0, v.1 - u.1);
+        let long = along.0 * along.0 + along.1 * along.1;
+        let t = ((p.0 - u.0) * along.0 + (p.1 - u.1) * along.1) / long.max(1.0e-12);
+        let t = t.clamp(0.0, 1.0);
+        (p.0 - u.0 - t * along.0).hypot(p.1 - u.1 - t * along.1)
+    };
+    let side = |p: (f64, f64), [u, v]: [(f64, f64); 2]| {
+        (v.0 - u.0) * (p.1 - u.1) - (v.1 - u.1) * (p.0 - u.0)
+    };
+    let mut least = f64::INFINITY;
+    for &s in a {
+        for &t in b {
+            let crossed =
+                side(s[0], t) * side(s[1], t) < 0.0 && side(t[0], s) * side(t[1], s) < 0.0;
+            if crossed {
+                return 0.0;
+            }
+            least = least
+                .min(off(s[0], t))
+                .min(off(s[1], t))
+                .min(off(t[0], s))
+                .min(off(t[1], s));
+        }
+    }
+    least
+}
+
+/// Of the shells of `file` cut at `degrees`, those wanted: whether each is held by the vessel, through whatever it touches.
+fn held_by_the_vessel(file: &str, degrees: f64, without: &str) -> Vec<(String, f64, f64, bool)> {
+    let model = read_model(&models_dir().join(file).to_string_lossy()).unwrap();
+    let all = outlines(&model, &shells(&model), degrees);
+    let name = |material: u16| model.materials[material as usize].name.as_str();
+    let mut held: Vec<bool> = all.iter().map(|o| name(o.0) == "vessel_steel").collect();
+    let mut new: Vec<usize> = (0..all.len()).filter(|&k| held[k]).collect();
+    while let Some(k) = new.pop() {
+        for (j, other) in all.iter().enumerate() {
+            let is_part = matches!(
+                name(other.0),
+                "tungsten" | "tungsten_dark" | "strut" | "carrier"
+            );
+            let touches = !held[j] && is_part && name(other.0) != without;
+            if touches && apart_m(&all[k].1, &other.1) < 1.0e-3 {
+                held[j] = true;
+                new.push(j);
+            }
+        }
+    }
+    all.iter()
+        .zip(held)
+        .filter(|(o, _)| name(o.0).starts_with("tungsten"))
+        .map(|((material, outline), held)| {
+            let points: Vec<_> = outline.iter().flatten().collect();
+            let mean = |of: fn(&(f64, f64)) -> f64| {
+                points.iter().map(|p| of(p)).sum::<f64>() / points.len() as f64
+            };
+            (
+                name(*material).to_string(),
+                mean(|p| p.0),
+                mean(|p| p.1),
+                held,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn nothing_in_the_vessel_floats() {
+    for file in ["reactor.obj", "reactor_long.obj"] {
+        // Where a cassette's pairs of struts are, its middle ones, and the blanket's stubs.
+        let cuts = [141.0, 143.33, 142.0].map(|degrees| held_by_the_vessel(file, degrees, ""));
+        let mut parts = 0;
+        for (_, r, z, _) in &cuts[0] {
+            let somewhere = cuts
+                .iter()
+                .flatten()
+                .any(|(_, r1, z1, held)| *held && (r - r1).abs() < 0.05 && (z - z1).abs() < 0.05);
+            assert!(somewhere, "{file}: what is at ({r:.2}, {z:.2}) floats");
+            parts += 1;
+        }
+        println!("{file}: {parts} parts held");
+        assert!(parts >= 11 + 3, "{parts}");
+    }
+    // As the long leg's were before they had a carrier: the check can fail.
+    let bare = held_by_the_vessel("reactor_long.obj", 143.33, "strut");
+    assert!(bare.iter().any(|(_, _, z, held)| *z < -5.0 && !held));
+}
+
+#[test]
+fn the_coils_clear_the_vessel_and_the_rings() {
+    for file in ["reactor.obj", "reactor_long.obj"] {
+        let model = read_model(&models_dir().join(file).to_string_lossy()).unwrap();
+        let all = outlines(&model, &shells(&model), 150.0);
+        let of = |wanted: &str, corners: std::ops::Range<usize>| {
+            all.iter()
+                .filter(|o| model.materials[o.0 as usize].name == wanted)
+                .filter(|o| corners.contains(&o.1.len()) && o.1.iter().any(|p| p[0].0 > 3.4))
+                .map(|o| &o.1)
+                .collect::<Vec<_>>()
+        };
+        // A coil's case is cut into many pieces, a ring's section into few.
+        let coil = of("coil_case", 30..usize::MAX);
+        let (vessel, rings) = (of("vessel_steel", 30..usize::MAX), of("winding", 1..30));
+        assert_eq!((coil.len(), vessel.len(), rings.len()), (1, 2, 6), "{file}");
+        for (near, least) in [(vessel, 0.1), (rings, 0.05)] {
+            for other in near {
+                let apart = apart_m(coil[0], other);
+                println!("{file}: {apart:.2} m");
+                assert!(apart > least, "{file}: {apart}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_long_legs_carrier_is_in_the_cut() {
+    let path = models_dir().join("reactor_long.obj");
+    let cut = VesselCut::new(&read_model(&path.to_string_lossy()).unwrap());
+    // Its middle, where it is wide and where it is narrow, and the coil outside it.
+    for (r, z) in [(4.82, -6.25), (6.35, -6.66), (7.92, -5.55)] {
+        assert_eq!(cut.at(r, z), Some(Part::Carrier), "({r}, {z})");
+    }
+    assert_eq!(cut.at(12.5, -4.15), Some(Part::ToroidalCoil));
+    assert_eq!(cut.at(2.7, -4.0), Some(Part::ToroidalCoil));
+    assert_eq!(cut.at(13.75, -4.6), Some(Part::PoloidalCoil));
 }

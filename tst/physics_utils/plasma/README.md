@@ -16,9 +16,13 @@
 | `power_tests.rs` | SPARC's published power balance and limits (Creely et al. 2020, Table 2); the confinement fit solved; its L-mode, whose heat is held a quarter less long than theirs; what H-mode takes in SPARC (Hughes et al. 2020) and what keeps it; an even mix of the fuels burns best; the pressure from place to place averages to the mean. |
 | `particles_tests.rs` | Every nucleus and gram accounted for, in the plasma, the tube, the divertor and the pumps; a reaction's lost mass is its `17.6 MeV`; Vitela's ITER held steady within his limits; a cold plasma drains at its rate, slower with less pumping and not at all with none; a pellet cools, and is shot only when half of one is missing; the divertor's pressure is the gas flow over the pumps' speed; heating holds the heat; no helium from one fuel alone. |
 | `collisions_tests.rs` | The ions' share against its definition summed; an alpha slows in Vitela's ITER in about the time he gives. |
+| `structure_tests.rs` | 11 tests: a bar is stretched on the side it is pushed to; a straight bar bends as the textbooks have it, a hoop is only pulled, an unbent coil is not bent; finer steps change nothing; ITER's published loads; the formulas are the ones proved of. |
+| `sideways_tests.rs` | 4 tests: how a square bar twists; a coil between stiff braces bends as a clamped beam; braced all round, the braces bear the torque; a pull and a shear together. |
+| `rings_tests.rs` | 4 tests: a ring's field is Biot and Savart's; the fit gives the plasma's edge back, with currents ITER's coils can carry; what pushes on them. |
 | `coils_tests.rs` | Published coils (ITER, EU-DEMO, ARC) are up to two fifths thicker than the simple model; ITER's solenoid gives its flux; the steel is at just the stress allowed. |
 | `endurance_tests.rs` | DEMO's wall wears as published; a gentler burn spares the wall and not the plates; the first tritium comes back only if enough is left over. |
-| `edge_tests.rs` | ITER's edge is as thin as reckoned elsewhere; the neon goes as the simulations do. |
+| `confinement_tests.rs` | 2 tests: SPARC's time by Butt et al. is theirs; all the fits have ITER hold its heat for some seconds. |
+| `edge_tests.rs` | ARC's leg spreads its heat as published; what a long leg spares, and that it is what is proved in Lean. ITER's edge is as thin as reckoned elsewhere; the neon goes as the simulations do. |
 | `conversion_tests.rs` | The EU's DEMO makes what is published, with water and with helium; helium gives back at its pumps what it gains at the turbine. |
 | `proved.rs` | No tests: `holds` compares a value with what Lean makes of the same formula (`proofs/values.csv`). |
 | `current_tests.rs` | Lower hybrid waves drive in ARC what its paper says; SPARC's own heat against Table 2, a quarter to a third over; the flux ITER's rise and burn take against the published; beams and waves drive what they should, and spare the coil. |

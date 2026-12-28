@@ -513,10 +513,19 @@ pub const WORMHOLE_MAP_CAPTION: &str = "one slice: the sheet is space, the gaps 
 ///
 /// **Why this value.** As wide as the panel's text, and low enough to leave the plasma in view.
 ///
-/// **Used by.** [`crate::ui::reactor_hud`].
+/// **Used by.** [`crate::ui::reactor_charts`].
 ///
 /// **If you change it.** Wider widens the panel.
 pub const REACTOR_CHART_PX: [f32; 2] = [420.0, 64.0];
+
+/// The reactor's charts enlarged: the room for the figures up a chart's side and under it, what is left clear round them all, and between two, in logical pixels.
+///
+/// **Why this value.** "600 million °C" in the font of [`REACTOR_SCALE_TEXT`] fits up the side.
+///
+/// **Used by.** [`crate::ui::reactor_charts`].
+///
+/// **If you change it.** Less up the side, and the figures run out of the chart.
+pub const REACTOR_BIG_CHARTS_PX: [f32; 4] = [112.0, 26.0, 16.0, 16.0];
 
 /// How wide the reactor's banner is at most and at least, and what each panel beside it takes, in logical pixels.
 ///
@@ -620,6 +629,15 @@ pub const REACTOR_CUT_MACHINE_SRGB: [[u8; 3]; 7] = [
 /// **If you change it.** Only the look.
 pub const REACTOR_CUT_UNKNOWN_SRGB: [u8; 3] = [62, 64, 68];
 
+/// What is strained by more than its steel may bear, in the reactor's cut.
+///
+/// **Why this value.** **Chosen**: a red that is on neither of the panel's scales.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Near the scale's own colours it would not be seen.
+pub const REACTOR_CUT_OVER_SRGB: [u8; 3] = [255, 30, 60];
+
 /// Where there is nothing, sRGB.
 ///
 /// **Why this value.** Nearly black, as the scene is.
@@ -677,3 +695,12 @@ pub const REACTOR_LINE_SRGB: [[u8; 3]; 4] = [
 ///
 /// **If you change it.** What is above runs along the top.
 pub const REACTOR_GAIN_TOP: f64 = 20.0;
+
+/// How much larger the scales of an enlarged chart are written than small text.
+///
+/// **Why this value.** Chosen: read from where the charts are.
+///
+/// **Used by.** [`crate::ui::reactor_charts`].
+///
+/// **If you change it.** Much larger, and `200 million °C` no longer fits in the margin of [`REACTOR_BIG_CHARTS_PX`].
+pub const REACTOR_SCALE_TEXT: f32 = 1.25;

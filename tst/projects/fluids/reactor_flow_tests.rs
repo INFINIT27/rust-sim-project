@@ -85,6 +85,7 @@ fn what_leaves_goes_round_the_plasma_to_both_plates_and_ends_at_a_pump() {
         (&iter().0, ITER),
         (&made(ReactorMachine::Sparc, 7.0).0, SPARC),
         (&made(ReactorMachine::Large, 12.0).0, REACTOR_LARGE),
+        (&made(ReactorMachine::Largest, 12.0).0, REACTOR_LARGEST),
     ] {
         let vessel = Vessel::of(&machine);
         let e = &held.equilibrium;
@@ -98,7 +99,7 @@ fn what_leaves_goes_round_the_plasma_to_both_plates_and_ends_at_a_pump() {
                 assert!(!e.contains(r, z), "({r}, {z}) is in the plasma");
             }
             let (r, z, around) = polar(*path.points().last().unwrap());
-            let (to_r, to_z) = vessel.place(REACTOR_DUCT_M[REACTOR_DUCT_M.len() - 1]);
+            let (to_r, to_z) = vessel.place(Divertor::of(&machine).duct_m[6]);
             assert!((r - to_r).abs() < 1e-9 && (z - to_z).abs() < 1e-9);
             assert!(REACTOR_PUMPS_DEG.iter().any(|d| {
                 let off = (around - d.to_radians()).rem_euclid(TAU);
@@ -108,7 +109,7 @@ fn what_leaves_goes_round_the_plasma_to_both_plates_and_ends_at_a_pump() {
             let ways = path.points().len() - REACTOR_TURN_POINTS - (REACTOR_DUCT_M.len() - 1);
             let (r, z, _) = polar(path.points()[ways - 1]);
             let (r, z) = vessel.model((r, z));
-            assert!(is_at_plate(r, z));
+            assert!(Divertor::of(&machine).is_at_plate(r, z), "({r}, {z})");
             sides[usize::from(r > REACTOR_DOME_M.0)] += 1;
         }
         assert!(sides[0] >= 12 && sides[1] >= 12, "{sides:?}");
@@ -118,7 +119,9 @@ fn what_leaves_goes_round_the_plasma_to_both_plates_and_ends_at_a_pump() {
 #[test]
 fn what_leaves_never_turns_back_on_its_way_round_to_a_pump() {
     let sparc = made(ReactorMachine::Sparc, 7.0).0;
-    for held in [&iter().0, &sparc] {
+    let large = made(ReactorMachine::Large, 12.0).0;
+    let largest = made(ReactorMachine::Largest, 12.0).0;
+    for held in [&iter().0, &sparc, &large, &largest] {
         let (mut back, mut most) = (0, 0.0_f64);
         for path in held.exhaust.iter().chain(&held.gas) {
             // The way round between each two points, short of half a turn.
@@ -166,7 +169,7 @@ fn the_legs_run_from_the_x_point_to_a_plate_each_along_the_edges_flux() {
     for (leg, side) in held.legs.iter().zip([-1.0, 1.0]) {
         assert_eq!(leg[0], e.x_point_m());
         let &(r, z) = leg.last().unwrap();
-        assert!(is_at_plate(r, z) && leg.len() < 200);
+        assert!(REACTOR_SHORT_DIVERTOR.is_at_plate(r, z) && leg.len() < 200);
         assert!((r - leg[0].0) * side > 0.2, "to its own side");
         for &(r, z) in &leg[1..] {
             assert!((e.normalised_flux(r, z) - 1.0).abs() < 1e-3);
@@ -273,4 +276,59 @@ fn the_pump_ahead_is_the_first_one_that_way_with_room_to_turn() {
         let got = degrees(around, sense);
         assert!((got - pump).abs() < 1e-9, "{around} {sense}: {got}");
     }
+}
+
+#[test]
+fn a_vessels_places_go_back_to_where_they_were_and_its_coils_stand_where_they_should() {
+    use crate::projects::fluids::constants::REACTOR_OWN;
+    for machine in [ITER, SPARC, REACTOR_OWN, REACTOR_LARGE, REACTOR_LARGEST] {
+        let vessel = Vessel::of(&machine);
+        for r in [1.5, 3.0, 3.12, 3.7, 4.2, 6.2, 9.0, 13.0] {
+            let (back, up) = vessel.model(vessel.place((r, -2.0)));
+            assert!(
+                (back - r).abs() < 1e-9 && (up + 2.0).abs() < 1e-9,
+                "{r} {back}"
+            );
+        }
+        let (face, _) = vessel.place((REACTOR_COIL_FACE_M, 0.0));
+        assert!((face - machine.coil_face_m()).abs() < 1e-9);
+    }
+    // ITER is as modelled, and in the second the coils' field is what it was chosen by.
+    assert!((Vessel::of(&ITER).place((2.0, 1.0)).0 - 2.0).abs() < 1e-9);
+    let face_t = REACTOR_LARGE.field_t * REACTOR_LARGE.major_radius_m / REACTOR_LARGE.coil_face_m();
+    assert!((11.5..11.65).contains(&face_t), "{face_t}");
+}
+
+#[test]
+fn iters_outer_leg_is_as_short_as_a_short_one() {
+    use crate::physics_utils::plasma::constants::SHORT_LEG;
+    let [_, outer] = legs_m(&iter().0.equilibrium);
+    let long_m: f64 = outer
+        .windows(2)
+        .map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1))
+        .sum();
+    let over = long_m / ITER.minor_radius_m;
+    let out = (outer[outer.len() - 1].0 - outer[0].0) / ITER.minor_radius_m;
+    println!("leg {over} {out}");
+    assert!((out - SHORT_LEG.outwards).abs() < 0.02, "{out}");
+    assert!((over / SHORT_LEG.length - 1.0).abs() < 0.05, "{over}");
+}
+
+#[test]
+fn a_long_leg_is_as_long_and_ends_as_far_out_as_it_is_reckoned_with() {
+    let held = made(ReactorMachine::Large, 12.0).0;
+    let [_, outer] = &held.legs;
+    let long_m: f64 = outer
+        .windows(2)
+        .map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1))
+        .sum();
+    let half_m = REACTOR_LARGE.minor_radius_m;
+    let end = outer[outer.len() - 1];
+    assert!((long_m / half_m - LONG_LEG.length).abs() < 1e-3);
+    assert!(((end.0 - outer[0].0) / half_m - LONG_LEG.outwards).abs() < 1e-9);
+    // On its plate, within a finger's breadth.
+    let (r, z) = Vessel::of(&REACTOR_LARGE).model(end);
+    let ((r0, z0), (r1, z1)) = REACTOR_LONG_DIVERTOR.plates[1];
+    let off = z - (z0 + (r - r0) / (r1 - r0) * (z1 - z0));
+    assert!((r0..r1).contains(&r) && off.abs() < 0.02, "{r} {off}");
 }

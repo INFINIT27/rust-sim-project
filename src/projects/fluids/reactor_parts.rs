@@ -26,7 +26,6 @@ use crate::projects::fluids::constants::*;
 use crate::projects::fluids::reactor::{
     limits_passed, Burn, HeldPlasma, ReactorMachine, ReactorSettings, Scenario,
 };
-use crate::projects::fluids::reactor_flow::Vessel;
 
 /// A part of the machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -39,6 +38,8 @@ pub enum Part {
     Target,
     /// The divertor behind it.
     Divertor,
+    /// What carries that, on the vessel's wall: its water comes and goes through it, and it is as warm.
+    Carrier,
     /// The vacuum vessel's two shells.
     Vessel,
     /// The coils that stand round the plasma, and their cases.
@@ -71,9 +72,10 @@ impl Part {
     pub fn label(self) -> &'static str {
         match self {
             Self::FirstWall => "First wall",
-            Self::Blanket => "Blanket's water",
+            Self::Blanket => "Blanket's coolant",
             Self::Target => "Divertor's plates",
             Self::Divertor => "Divertor's water",
+            Self::Carrier => "Divertor's carriers",
             Self::Vessel => "Vessel's water",
             Self::ToroidalCoil => "Toroidal coils",
             Self::PoloidalCoil => "Poloidal coils",
@@ -138,6 +140,11 @@ pub fn burst_j_m2(machine: ReactorMachine, heat_j: f64) -> f64 {
 impl Loads {
     /// How `part` is.
     pub fn state(&self, part: Part) -> PartState {
+        let part = if part == Part::Carrier {
+            Part::Divertor
+        } else {
+            part
+        };
         let k = Part::NAMED.iter().position(|&p| p == part);
         k.map_or(PartState::default(), |k| self.states[k])
     }
@@ -308,7 +315,10 @@ pub fn criticals(
     let pushed = pushed(settings);
     if pushed > REACTOR_COIL_MARGIN {
         let detail = match settings.machine {
-            ReactorMachine::Iter | ReactorMachine::Own | ReactorMachine::Large => format!(
+            ReactorMachine::Iter
+            | ReactorMachine::Own
+            | ReactorMachine::Large
+            | ReactorMachine::Largest => format!(
                 "About {:.0} MPa in their steel at {:.1} T: it yields at some {:.0} MPa.",
                 pushed * REACTOR_ITER_COIL_PA * 1.0e-6,
                 settings.field_t,
@@ -377,8 +387,7 @@ pub fn loads(
 
     // The coils: by the field at the plasma's side of the inner leg, and by ITER's own most in the others,
     // which follow the plasma's current as they shape and drive it.
-    let (face_m, _) = Vessel::of(machine).place((REACTOR_COIL_FACE_M, 0.0));
-    let inner_t = settings.field_t * machine.major_radius_m / face_m;
+    let inner_t = settings.field_t * machine.major_radius_m / machine.coil_face_m();
     let of_current = settings.current_ma * 1.0e6 / ITER.current_a;
     let coil = |kelvin: f64, field_t: Option<f64>| PartState {
         temperature_c: Some(kelvin - 273.15),
@@ -418,11 +427,16 @@ pub fn loads(
         ];
         (states, tile(wall_w_m2))
     } else {
-        let blanket = water(
-            REACTOR_BLANKET_WATER,
-            neutrons_w + flow.radiated_w,
-            REACTOR_WATER_LOADS_W.0,
-        );
+        let blanket = if settings.machine.is_ours() {
+            // As much of it is pumped as keeps to these. What presses on it was not found.
+            face(0.5 * (REACTOR_SALT_C.0 + REACTOR_SALT_C.1))
+        } else {
+            water(
+                REACTOR_BLANKET_WATER,
+                neutrons_w + flow.radiated_w,
+                REACTOR_WATER_LOADS_W.0,
+            )
+        };
         let divertor = water(
             REACTOR_DIVERTOR_WATER,
             flow.leaked_w,
@@ -568,7 +582,8 @@ fn part_of(material: &str, coils: bool, r: f64, z: f64) -> Part {
     match material {
         "vessel_steel" => Part::Vessel,
         "tungsten" | "tungsten_dark" if z < REACTOR_DIVERTOR_TOP_M => Part::Divertor,
-        "tungsten" | "tungsten_dark" => Part::Blanket,
+        "carrier" | "strut" if z < REACTOR_DIVERTOR_TOP_M => Part::Carrier,
+        "tungsten" | "tungsten_dark" | "strut" => Part::Blanket,
         "winding" | "coil_case" if coils => Part::ToroidalCoil,
         "winding" => Part::PoloidalCoil,
         "solenoid" => Part::Solenoid,
@@ -617,7 +632,8 @@ impl VesselCut {
                             && farthest < REACTOR_RINGS_FROM_M
                             && outline.len() > 8
                     }
-                    "" => true,
+                    // The braces between the coils would hide them.
+                    "" => name != "brace",
                     only => name == only,
                 };
                 if !wanted {

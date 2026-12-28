@@ -26,6 +26,8 @@ pub mod mission;
 pub mod placement;
 pub mod plugin;
 pub mod reactor;
+pub mod reactor_hall;
+pub mod reactor_strain;
 pub mod showing;
 pub mod sky;
 pub mod stream;

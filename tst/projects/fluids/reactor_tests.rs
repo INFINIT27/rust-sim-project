@@ -45,6 +45,7 @@ fn settings(machine: ReactorMachine, density_e20: f64) -> ReactorSettings {
         show_glow: true,
         show_machine: true,
         show_cutaway: true,
+        show_hall: true,
         disruptions: false,
         protection: false,
         cut_open: true,
@@ -627,7 +628,7 @@ fn every_machine_as_shipped_stays_within_their_limits_from_the_start() {
             ReactorMachine::Iter => 1.0e4..2.2e4,
             ReactorMachine::Sparc => 1.0e4..1.0e5,
             // As large as ITER, and without its beams to push it round.
-            ReactorMachine::Own | ReactorMachine::Large => 1.0e3..1.0e4,
+            ReactorMachine::Own | ReactorMachine::Large | ReactorMachine::Largest => 1.0e3..1.0e4,
         };
         assert!(expected.contains(&burn.turning_rad_s()));
         let end = hold(&burn.discharge, burn.heat).unwrap();
@@ -767,7 +768,7 @@ fn a_scenario_sets_its_run_and_the_heating_it_has() {
     }
     // As built: Creely et al. (2020), Table 1.
     let built = ReactorMachine::ALL.map(|m| m.installed_mw(Scenario::Power));
-    assert_eq!(built, [73.0, 25.0, 100.0, 100.0]);
+    assert_eq!(built, [73.0, 25.0, 100.0, 100.0, 125.0]);
 }
 
 #[test]

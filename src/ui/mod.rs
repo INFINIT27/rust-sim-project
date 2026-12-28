@@ -28,6 +28,7 @@ pub mod overlay;
 pub mod picker;
 pub mod placement;
 pub mod reactor_banner;
+pub mod reactor_charts;
 pub mod reactor_cutaway;
 pub mod reactor_hud;
 pub mod settings;

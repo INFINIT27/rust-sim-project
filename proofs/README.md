@@ -22,6 +22,10 @@ theorems about steps in time (`never_fills`, `burns_without_end`) are of the sam
 | `Reactor/Burn.lean` | If the plasma and the waves drive all the current, the solenoid gives no volts, and only then; **so no flux is ever used, however long it burns**. Any other burn lasts what is left over the volts. |
 | `Reactor/Cooling.lean` | The towers keep up just while fusion is under `Cooling::steady_w`; **the basin then never gets warmer**, for any steps. Otherwise it is full when `lasts_s` says. Turning the plasma down as `Protection::ease` does is enough. |
 | `Reactor/Energy.lean` | An even mix of fuels fuses most. A peaked plasma holds no less heat than its averages say. Sharing heat makes none, and closes the gap in temperature by just the share it should. A gain of `2.5` is helium heating half as much as we do. The gain past which a plant gives power to the grid. Of two ways to take the heat out, the better is the one with more left between turbine and pumps. All of the heat goes somewhere. |
+| `Reactor/Leg.lean` | A divertor leg that ends further out ends in a weaker field, over a longer ring that bears less on each metre. A longer leg has more way to cool in. The weaker field takes some of that back, but less than it helps. |
+| `Reactor/Needs.lean` | A larger plant takes more electricity itself, but a smaller share of what it makes, if its needs grow as `own_needs_w` has them. That they do is chosen. |
+| `Reactor/Sideways.lean` | What turns any part of a coil round the axis depends only on the flux at its two ends; round the whole closed coil it comes to nothing. A pull and a shear together are no less than either. |
+| `Reactor/Structure.lean` | A bar pulled and bent is strained most at a face, and by no more than the two together; thicker steel is strained less. The pressure of a plasma's current in the wall. |
 | `Reactor/Wear.lean` | A wall lasts just until its damage is what it bears, and gives the same energy however gently it is burned. A stock of tritium never falls while more is bred than decays. Waves drive more in a cleaner plasma. |
 | `Values.lean` | Writes `values.csv`. |
 

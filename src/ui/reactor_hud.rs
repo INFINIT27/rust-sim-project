@@ -7,30 +7,35 @@ use bevy_egui::{egui, EguiContexts, EguiPlugin};
 
 use crate::bindings::{keymap_or_default, KeyMap};
 use crate::input::panel::PanelFocus;
+use crate::physics_utils::plasma::confinement::Fit;
 use crate::physics_utils::plasma::constants::{BOLTZMANN_J_K, JOULES_PER_KEV};
 use crate::physics_utils::plasma::disruption::{Disruption, Limit};
 use crate::physics_utils::plasma::endurance::Wear;
 use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::particles::{Contents, Lifecycle};
-use crate::physics_utils::plasma::power::{Discharge, Mode};
+use crate::physics_utils::plasma::power::{Discharge, Mode, PowerFlow};
 use crate::projects::fluids::constants::{
-    REACTOR_DISRUPTION_SLOWED, REACTOR_FIRST, REACTOR_ITER_NEON, REACTOR_OWN,
+    REACTOR_DISRUPTION_SLOWED, REACTOR_FIRST, REACTOR_LARGE, REACTOR_OWN, REACTOR_SALT_C,
+    REACTOR_SECOND,
 };
 use crate::projects::fluids::protection::{nearest, nearness, Protection};
 use crate::projects::fluids::pulse::{Ending, Pulse, Stage};
 use crate::projects::fluids::reactor::{
-    choked, normalised_beta, starved, Burn, BurstChoice, Cooling, HeldPlasma, History, Moment,
-    ReactorMachine, ReactorSettings,
+    choked, normalised_beta, starved, Burn, BurstChoice, Cooling, HeldPlasma, ReactorMachine,
+    ReactorSettings,
 };
 use crate::projects::fluids::reactor_compare::Figures;
+use crate::projects::fluids::reactor_design::neon_over_iter;
+use crate::projects::fluids::reactor_frame::{checks, Sway};
+use crate::projects::fluids::reactor_hall::salt_kg_s;
 use crate::projects::fluids::reactor_parts::{Harm, Loads};
-use crate::render::reactor::{ReactorProblem, ReactorView};
-use crate::ui::constants::{
-    MENU_SECTION_GAP_PX, REACTOR_CHART_PX, REACTOR_GAIN_TOP, REACTOR_KEY_SRGB, REACTOR_LINE_SRGB,
-    REACTOR_PANEL_HIGH,
-};
+use crate::render::reactor::{Look, ReactorProblem, ReactorView};
+use crate::ui::constants::{MENU_SECTION_GAP_PX, REACTOR_KEY_SRGB, REACTOR_PANEL_HIGH};
 use crate::ui::menu::SettingsRow;
 use crate::ui::reactor_banner::reactor_banner_system;
+use crate::ui::reactor_charts::{
+    reactor_charts_system, small_chart, Enlarged, ReactorCharts, CHARTS, MASS,
+};
 use crate::ui::reactor_cutaway::reactor_cutaway_system;
 use crate::ui::settings::{draw_controls, reactor_groups, Applies};
 use crate::ui::stream_hud::key_hint;
@@ -392,7 +397,7 @@ pub fn plasma_rows(
                 power_text(flow.radiated_w)
             ),
         ),
-        row("Holds its heat", format!("{:.1} s", flow.confinement_s)),
+        row("Holds its heat", held_text(discharge, flow)),
         row("Mode", mode_text(discharge, burn, heating)),
         row("Its core", core_text(settings, burn)),
         row("Its edge", edge_text(settings, burn)),
@@ -507,6 +512,19 @@ pub fn plant_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<SettingsRow> {
             ),
         ),
     ];
+    if settings.machine.is_ours() {
+        let (cool_c, hot_c) = REACTOR_SALT_C;
+        rows.insert(
+            1,
+            row(
+                "Its salt",
+                format!(
+                    "{:.1} t a second, in at {cool_c:.0} °C and out at {hot_c:.0} °C",
+                    1.0e-3 * salt_kg_s(made.heat_w)
+                ),
+            ),
+        );
+    }
     // Its tiles are not water-cooled ones of tungsten.
     if settings.machine != ReactorMachine::Sparc {
         rows.push(row(
@@ -522,31 +540,72 @@ pub fn plant_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<SettingsRow> {
             "Cooling them",
             format!(
                 "takes {:.1} times the neon ITER's do",
-                burn.discharge.neon_asked(crossing_w) / REACTOR_ITER_NEON
+                neon_over_iter(&burn.discharge, crossing_w)
             ),
         ));
     }
     rows
 }
 
-/// Our second reactor as it is now beside the first as it was kept: what each row is of, the one and the other. Nothing of any other machine, or of a plasma that is lost.
-pub fn compared_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<[String; 3]> {
-    if settings.machine != ReactorMachine::Large {
+/// How hard what holds it together is strained at its worst, a row a part: of ITER and of ours, whose parts are drawn as they are reckoned. Nothing of SPARC, which is drawn in ITER's.
+pub fn frame_rows(settings: &ReactorSettings, sway: Option<&Sway>) -> Vec<SettingsRow> {
+    if settings.machine == ReactorMachine::Sparc {
+        return Vec::new();
+    }
+    checks(&settings.tokamak(), sway)
+        .iter()
+        .map(|check| SettingsRow {
+            label: check.member.label(),
+            value: format!(
+                "{:.0} of {:.0} MPa{}",
+                check.most_pa * 1.0e-6,
+                check.may_pa * 1.0e-6,
+                if check.used() > 1.0 {
+                    ": more than its steel may bear"
+                } else {
+                    ""
+                }
+            ),
+        })
+        .collect()
+}
+
+/// The reactors a later one of ours is shown beside, as they were kept: what each is called, how large it is and what it came to.
+fn earlier(machine: ReactorMachine) -> Vec<(&'static str, Tokamak, Figures)> {
+    let first = ("The first", REACTOR_OWN, REACTOR_FIRST);
+    match machine {
+        ReactorMachine::Large => vec![first],
+        ReactorMachine::Largest => vec![("The second", REACTOR_LARGE, REACTOR_SECOND), first],
+        _ => Vec::new(),
+    }
+}
+
+/// One of our later reactors as it is now beside those before it as they were kept: the first row is what each column is of. Nothing of any other machine, or of a plasma that is lost.
+pub fn compared_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<Vec<String>> {
+    let before = earlier(settings.machine);
+    if before.is_empty() {
         return Vec::new();
     }
     let Some(now) = Figures::of(settings, burn) else {
         return Vec::new();
     };
     let of = |label: &str, text: &dyn Fn(&Figures) -> String| {
-        [label.to_string(), text(&now), text(&REACTOR_FIRST)]
+        let kept = before.iter().map(|(_, _, figures)| text(figures));
+        [label.to_string(), text(&now)]
+            .into_iter()
+            .chain(kept)
+            .collect::<Vec<_>>()
     };
     let size = |m: Tokamak| format!("{:.0} by {:.1} m", m.major_radius_m, m.minor_radius_m);
     vec![
-        [
-            "Size".into(),
-            size(burn.discharge.machine),
-            size(REACTOR_OWN),
-        ],
+        [String::new(), "This, now".into()]
+            .into_iter()
+            .chain(before.iter().map(|(name, ..)| name.to_string()))
+            .collect(),
+        ["Size".into(), size(burn.discharge.machine)]
+            .into_iter()
+            .chain(before.iter().map(|(_, machine, _)| size(*machine)))
+            .collect(),
         of("Fusion", &|f| power_text(f.fusion_w)),
         of("Gain", &|f| format!("{:.1}", f.gain)),
         of("To the grid", &|f| {
@@ -561,6 +620,19 @@ pub fn compared_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<[String; 3]
         of("Its wall lasts", &|f| years_text(f.wall_years)),
         of("Its plates last", &|f| years_text(f.plates_years)),
     ]
+}
+
+/// How long it holds its heat, and how long it would by other fits to the experiments, where those are of its mode.
+fn held_text(discharge: &Discharge, flow: &PowerFlow) -> String {
+    let held = format!("{:.1} s", flow.confinement_s);
+    if discharge.mode != Mode::High || flow.leaked_w <= 0.0 {
+        return held;
+    }
+    let others =
+        Fit::ALL.map(|fit| discharge.confinement_factor * discharge.held_by_s(fit, flow.leaked_w));
+    let least = others.into_iter().fold(f64::INFINITY, f64::min);
+    let most = others.into_iter().fold(0.0, f64::max);
+    format!("{held}; {least:.1} to {most:.1} s by other fits to experiments")
 }
 
 /// The tritium it takes to begin, and how long until that is made again.
@@ -679,161 +751,6 @@ pub fn flow_rows(life: &Lifecycle, burn: &Burn, depth_m: Option<f64>) -> Vec<Set
     ]
 }
 
-/// One line of a chart: its name, its colour, and its height at a moment.
-type Line<'a> = (&'a str, [u8; 3], &'a dyn Fn(&Moment) -> f64);
-
-/// `history` as lines in a unit square, time to the right and each of `heights` up from nothing, all by one scale. And the
-/// height at the top: the highest there is, or `most` if that is less, which what is above is held to.
-pub fn chart_lines(
-    history: &History,
-    heights: &[&dyn Fn(&Moment) -> f64],
-    most: f64,
-) -> (Vec<Vec<[f32; 2]>>, f64) {
-    let points = history.points();
-    let top = points
-        .iter()
-        .flat_map(|p| heights.iter().map(move |height| height(p)))
-        .fold(f64::MIN_POSITIVE, f64::max)
-        .min(most);
-    let first = points.first().map_or(0.0, |p| p.time_s);
-    let last = points.last().map_or(0.0, |p| p.time_s);
-    let span = (last - first).max(f64::MIN_POSITIVE);
-    let lines = heights
-        .iter()
-        .map(|height| {
-            points
-                .iter()
-                .map(|p| {
-                    let up = (height(p) / top).clamp(0.0, 1.0);
-                    [((p.time_s - first) / span) as f32, up as f32]
-                })
-                .collect()
-        })
-        .collect();
-    (lines, top)
-}
-
-/// The moment of `history` nearest to `along` of its time, from `0` to `1`.
-pub fn moment_at(history: &History, along: f64) -> Option<&Moment> {
-    let points = history.points();
-    let (first, last) = (points.first()?.time_s, points.last()?.time_s);
-    let time_s = first + along.clamp(0.0, 1.0) * (last - first);
-    let k = points.partition_point(|p| p.time_s < time_s);
-    let before = &points[k.saturating_sub(1)];
-    let after = &points[k.min(points.len() - 1)];
-    Some(if time_s - before.time_s < after.time_s - time_s {
-        before
-    } else {
-        after
-    })
-}
-
-/// A chart of `lines` since the start, under its `title` and their names, no higher than `most`. `text` writes a height: the top's,
-/// and under the pointer each line's.
-fn chart(
-    ui: &mut egui::Ui,
-    history: &History,
-    title: &str,
-    lines: &[Line],
-    most: f64,
-    text: &dyn Fn(f64) -> String,
-) {
-    let heights: Vec<_> = lines.iter().map(|line| line.2).collect();
-    let (drawn, top) = chart_lines(history, &heights, most);
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).small());
-        // One line is what the title says.
-        if lines.len() > 1 {
-            for (name, [r, g, b], _) in lines {
-                let (dot, painter) =
-                    ui.allocate_painter(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                painter.circle_filled(dot.rect.center(), 4.0, egui::Color32::from_rgb(*r, *g, *b));
-                ui.label(egui::RichText::new(*name).small());
-            }
-        }
-        // Beside the title, as in the chart a line would run through it.
-        let said = format!("{} at the top", text(top));
-        ui.label(egui::RichText::new(said).small().weak());
-    });
-    let [wide, high] = REACTOR_CHART_PX;
-    let (response, painter) = ui.allocate_painter(egui::vec2(wide, high), egui::Sense::hover());
-    let area = response.rect.shrink(3.0);
-    painter.rect_filled(response.rect, 3.0, egui::Color32::from_black_alpha(90));
-    let at = |p: &[f32; 2]| {
-        egui::pos2(
-            area.left() + p[0] * area.width(),
-            area.bottom() - p[1] * area.height(),
-        )
-    };
-    for (line, (_, [r, g, b], _)) in drawn.iter().zip(lines) {
-        painter.add(egui::Shape::line(
-            line.iter().map(at).collect(),
-            egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(*r, *g, *b)),
-        ));
-    }
-    let faint = ui.visuals().weak_text_color();
-    let Some(pointer) = response.hover_pos() else {
-        return;
-    };
-    let along = f64::from((pointer.x - area.left()) / area.width());
-    let Some(moment) = moment_at(history, along) else {
-        return;
-    };
-    painter.vline(pointer.x, area.y_range(), egui::Stroke::new(1.0_f32, faint));
-    response.on_hover_ui_at_pointer(|ui| {
-        ui.label(format!("{:.1} s", moment.time_s));
-        for (name, _, height) in lines {
-            ui.label(format!("{name}: {}", text(height(moment))));
-        }
-    });
-}
-
-/// The mass in the plasma since it started.
-fn mass_chart(ui: &mut egui::Ui, history: &History) {
-    let [deuterium, tritium, helium, ..] = REACTOR_KEY_SRGB;
-    let lines: [Line; 3] = [
-        ("Deuterium", deuterium, &|m| m.masses_kg[0]),
-        ("Tritium", tritium, &|m| m.masses_kg[1]),
-        ("Helium", helium, &|m| m.masses_kg[2]),
-    ];
-    chart(ui, history, "Mass", &lines, f64::INFINITY, &mass_text);
-}
-
-/// Its power, its temperature, its gain and its current since it started, each by its own scale.
-fn run_charts(ui: &mut egui::Ui, history: &History) {
-    let [fusion, put_in, ions, plain] = REACTOR_LINE_SRGB;
-    let power: [Line; 2] = [
-        ("from fusion", fusion, &|m| m.fusion_w),
-        ("put in", put_in, &|m| m.put_in_w),
-    ];
-    chart(ui, history, "Power", &power, f64::INFINITY, &power_text);
-    let warmth: [Line; 2] = [
-        ("ions", ions, &|m| m.ions_kev),
-        ("electrons", plain, &|m| m.electrons_kev),
-    ];
-    chart(
-        ui,
-        history,
-        "Temperature in the middle",
-        &warmth,
-        f64::INFINITY,
-        &|kev| format!("{:.0} million °C", million_degrees(kev)),
-    );
-    let gain: [Line; 1] = [("Q", plain, &Moment::gain)];
-    chart(ui, history, "Gain Q", &gain, REACTOR_GAIN_TOP, &|q| {
-        format!("{q:.1}")
-    });
-    let current: [Line; 1] = [("Current", plain, &|m| m.current_a)];
-    chart(
-        ui,
-        history,
-        "Current in the plasma",
-        &current,
-        f64::INFINITY,
-        &|amperes| format!("{:.1} MA", amperes * 1.0e-6),
-    );
-}
-
 /// The two clocks, and what the ions drawn stand for.
 pub fn clock_rows(view: &ReactorView) -> Vec<SettingsRow> {
     let row = |label: &'static str, value: String| SettingsRow { label, value };
@@ -878,16 +795,19 @@ impl Plugin for ReactorHudPlugin {
         if !app.is_plugin_added::<EguiPlugin>() {
             app.add_plugins(EguiPlugin);
         }
-        app.init_resource::<PanelFocus>().add_systems(
-            Update,
-            (
-                reactor_focus_system,
-                reactor_hud_system,
-                reactor_cutaway_system,
-                reactor_banner_system,
-            )
-                .chain(),
-        );
+        app.init_resource::<PanelFocus>()
+            .init_resource::<ReactorCharts>()
+            .add_systems(
+                Update,
+                (
+                    reactor_focus_system,
+                    reactor_hud_system,
+                    reactor_cutaway_system,
+                    reactor_banner_system,
+                    reactor_charts_system,
+                )
+                    .chain(),
+            );
     }
 }
 
@@ -914,6 +834,7 @@ pub fn reactor_hud_system(
     problem: Option<Res<ReactorProblem>>,
     keymap: Option<Res<KeyMap>>,
     mut settings: Option<ResMut<ReactorSettings>>,
+    mut charts: ResMut<ReactorCharts>,
 ) {
     if view.is_none() && problem.is_none() {
         return;
@@ -935,11 +856,14 @@ pub fn reactor_hud_system(
                 .max_height(high)
                 // The window alone would stop it at some four hundred.
                 .min_scrolled_height(high)
-                .show(ui, |ui| readings(ui, view, settings.as_mut(), &keymap))
+                .show(ui, |ui| {
+                    readings(ui, view, settings.as_mut(), &keymap, &mut charts)
+                })
                 .inner;
             match pressed {
                 Some(Pressed::Again) => view.start_again = true,
                 Some(Pressed::End) => view.end_pulse = true,
+                Some(Pressed::Look(look)) => view.look = Some(look),
                 None => {}
             }
         });
@@ -962,6 +886,8 @@ enum Pressed {
     Again,
     /// The end of this one's pulse.
     End,
+    /// To be taken to see something.
+    Look(Look),
 }
 
 /// All that is in the panel of a running reactor, and which of its buttons was pressed.
@@ -970,6 +896,7 @@ fn readings(
     view: &ReactorView,
     controls: Option<&mut ResMut<ReactorSettings>>,
     keymap: &Option<Res<KeyMap>>,
+    charts: &mut ReactorCharts,
 ) -> Option<Pressed> {
     let mut pressed = None;
     if let Some(disruption) = &view.burn.disruption {
@@ -1015,7 +942,18 @@ fn readings(
     egui::CollapsingHeader::new("Over time")
         .default_open(true)
         .show(ui, |ui| {
-            run_charts(ui, &view.history);
+            if ui
+                .button("Enlarge the charts")
+                .on_hover_text("Over the whole window, with their scales")
+                .clicked()
+            {
+                charts.open = Some(Enlarged::All);
+            }
+            for (k, chart) in CHARTS.iter().enumerate().filter(|(k, _)| *k != MASS) {
+                if small_chart(ui, &view.history, chart) {
+                    charts.open = Some(Enlarged::One(k));
+                }
+            }
         });
     // What is critical is the banner's to say.
     let mut said = Vec::new();
@@ -1042,6 +980,22 @@ fn readings(
                 .show(ui, |ui| draw_controls(ui, controls, group));
         }
     }
+    if settings.machine != ReactorMachine::Sparc {
+        egui::CollapsingHeader::new("What holds it together").show(ui, |ui| {
+ let sway = view.strain.found.as_deref().map(|found| &found.sway);
+            grid(ui, "reactor_frame", frame_rows(settings, sway));
+            ui.weak(
+                "The most each bears, of what its steel may: the coils and their braces as they are pushed now, the rest for the moment in which a plasma that is lost touches the wall.",
+            );
+            if ui
+                .button("See it from outside")
+                .on_hover_text("Go to where the coils and what braces them are seen")
+                .clicked()
+            {
+                pressed = Some(Pressed::Look(Look::Outside));
+            }
+        });
+    }
     egui::CollapsingHeader::new("In and out")
         .default_open(true)
         .show(ui, |ui| {
@@ -1053,39 +1007,57 @@ fn readings(
         });
     let plant = plant_rows(settings, &view.burn);
     if !plant.is_empty() {
-        egui::CollapsingHeader::new("If it were a power plant")
+        egui::CollapsingHeader::new("As a power plant")
             .default_open(true)
             .show(ui, |ui| {
+                if view.hall.is_some() {
+                ui.horizontal(|ui| {
+                    if view.asked.show_hall && ui.button("See the turbine hall").clicked() {
+                        pressed = Some(Pressed::Look(Look::Hall));
+                    }
+                    if ui.button("See the reactor").clicked() {
+                        pressed = Some(Pressed::Look(Look::Machine));
+                    }
+                });
+                }
                 grid(ui, "reactor_plant", plant);
+                if view.hall.is_none() {
+                    ui.weak(
+                        "It has no turbine and breeds no tritium: this is one round the same plasma.",
+                    );
+                    return;
+                }
                 ui.weak(
-                    "It has no turbine and breeds no tritium: this is one round the same plasma.",
+                    "In the hall, the more flows in a pipe the more power it carries. Orange: hot salt and gas. Red: salt going back. Purple: gas the turbine has used, or warmed by it. Blue: cooled gas. Pale: water. Yellow: electricity.",
                 );
             });
     }
     let compared = compared_rows(settings, &view.burn);
     if !compared.is_empty() {
-        egui::CollapsingHeader::new("Against our first, of 7 m")
+        egui::CollapsingHeader::new("Against our earlier ones")
             .default_open(true)
             .show(ui, |ui| {
                 egui::Grid::new("reactor_compared")
-                    .num_columns(3)
+                    .num_columns(compared[0].len())
                     .show(ui, |ui| {
-                        for head in ["", "This, now", "The first"] {
-                            ui.weak(head);
-                        }
-                        ui.end_row();
-                        for row in compared {
+                        for (k, row) in compared.into_iter().enumerate() {
                             for text in row {
-                                ui.label(text);
+                                if k == 0 {
+                                    ui.weak(text);
+                                } else {
+                                    ui.label(text);
+                                }
                             }
                             ui.end_row();
                         }
                     });
-                ui.weak("The first is as it was on 2026-12-27, settled.");
+                ui.weak("The earlier ones are as they were on 2026-12-27, settled.");
             });
     }
     egui::CollapsingHeader::new("In the plasma").show(ui, |ui| {
-        mass_chart(ui, &view.history);
+        if small_chart(ui, &view.history, &CHARTS[MASS]) {
+            charts.open = Some(Enlarged::One(MASS));
+        }
         grid(ui, "reactor_mass", mass_rows(&view.burn));
     });
     egui::CollapsingHeader::new("Clocks and colours").show(ui, |ui| {

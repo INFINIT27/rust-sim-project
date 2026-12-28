@@ -9,6 +9,7 @@
 //!
 //! - [`fusion`]: how often two nuclei fuse at a temperature, and the energy each reaction gives.
 //! - [`machine`]: a tokamak's size, shape, field and current, and the limits it runs under.
+//! - [`confinement`]: how long it would hold its heat by fits other than the one used.
 //! - [`edge`]: what streams to the divertor's plates, and what it would take to cool it.
 //! - [`endurance`]: what wears out over years: the wall, the divertor's plates, and how long until the tritium it began with is made again.
 //! - [`equilibrium`]: the magnetic field that holds the plasma: nested surfaces on which the
@@ -22,6 +23,7 @@
 //! - [`current`]: the current through the plasma: the flux it takes, and the heat it makes.
 //! - [`pellet`]: the fuel, shot in as ice, and how deep it gets.
 //! - [`vessel`]: how hot the surfaces round it get, and how hard the field pushes on its coils.
+//! - [`structure`]: how a coil, or what holds the divertor, bears the push of the field on the current in it.
 //! - [`plant`]: what a plant round it would give and use up: electricity and tritium.
 //! - [`superconductor`]: when the coils stop superconducting.
 //! - [`particles`]: what the plasma is made of as it changes: fuel put in and burned, helium made, both
@@ -49,6 +51,7 @@
 
 pub mod coils;
 pub mod collisions;
+pub mod confinement;
 pub mod constants;
 pub mod conversion;
 pub mod current;
@@ -64,6 +67,9 @@ pub mod particles;
 pub mod pellet;
 pub mod plant;
 pub mod power;
+pub mod rings;
+pub mod sideways;
+pub mod structure;
 pub mod superconductor;
 pub mod tables;
 pub mod vessel;
