@@ -415,7 +415,7 @@ fn births(shape: &Shape, discharge: &Discharge, kev: f64) -> Births {
 /// The stellarator being worked out.
 #[derive(Resource)]
 pub struct StellaratorStarting {
-    working: Task<Option<Shape>>,
+    working: Task<Option<Arc<Shape>>>,
     run: Run,
     gpu: GpuDevice,
     scope: StateScoped<Showing>,
@@ -507,7 +507,7 @@ pub fn begin_stellarator(
         .discharge(run.volume_m3);
     commands.insert_resource(StellaratorStarting {
         working: AsyncComputeTaskPool::get()
-            .spawn(async move { Shape::new(&machine, &discharge, REACTOR_STELLARATOR_KEV) }),
+            .spawn(async move { Shape::kept(&machine, &discharge, REACTOR_STELLARATOR_KEV) }),
         run,
         gpu,
         scope,
@@ -547,7 +547,6 @@ pub fn finish_stellarator_system(
         starting.scope.clone(),
     );
     let settings = &run.asked;
-    let shape = Arc::new(shape);
     let machine = settings.machine.tokamak();
     let scale = vessel_scale(&machine) as f32;
     let kev = run.burn.kev;

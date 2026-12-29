@@ -134,3 +134,28 @@ fn a_cut_has_the_plasma_the_blanket_and_the_steel_each_in_its_place() {
         }
     }
 }
+
+#[test]
+fn what_is_asked_for_twice_is_worked_out_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (latest, made) = (Latest(Mutex::new(None)), AtomicUsize::new(0));
+    let get = |of: i32| {
+        latest.get(of, || {
+            // Long enough that the others ask before it is done.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            made.fetch_add(1, Ordering::SeqCst);
+            Some(10 * of)
+        })
+    };
+    std::thread::scope(|s| {
+        for _ in 0..3 {
+            s.spawn(|| assert_eq!(get(1).as_deref(), Some(&10)));
+        }
+    });
+    assert_eq!(made.load(Ordering::SeqCst), 1);
+    // Another is, and one that cannot be made is not kept.
+    assert_eq!(get(2).as_deref(), Some(&20));
+    assert!(latest.get(3, || None).is_none());
+    assert_eq!(get(2).as_deref(), Some(&20));
+    assert_eq!(made.load(Ordering::SeqCst), 2);
+}

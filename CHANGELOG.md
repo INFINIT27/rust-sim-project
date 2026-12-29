@@ -24,6 +24,7 @@ one exists. The convention is specified in
 ### Fixed
 
 - The stellarator said for a frame now and then that its divertor was given too much heat: a pellet makes its helium slow down at once, and its heating was turned down only at the next step. The test ran it in longer steps than the app does.
+- The stellarator was worked out twice if it was left before it was done and come back to, the one behind the other. It is worked out once now (`Shape::kept`). On CI's few cores the two took over the minute its GPU test waited, which failed; that waits five now.
 
 ## 2026-12-28
 

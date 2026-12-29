@@ -32,11 +32,14 @@ fn app(settings: ReactorSettings) -> App {
     app
 }
 
-/// Frames until `done`, or a failure after a minute.
+/// How long to wait before it is taken to be stuck. Working out its shape takes some twenty seconds on four cores in a debug build, and CI's have the graphics to do as well.
+const STUCK: Duration = Duration::from_secs(300);
+
+/// Frames until `done`, or a failure once it is stuck.
 fn until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
     let start = Instant::now();
     while !done(app) {
-        assert!(start.elapsed() < Duration::from_secs(60), "{what}");
+        assert!(start.elapsed() < STUCK, "{what}");
         if let Some(problem) = app.world().get_resource::<ReactorProblem>() {
             panic!("{}", problem.0);
         }

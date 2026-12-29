@@ -21,6 +21,7 @@ use crate::physics_utils::plasma::strikes::Landed;
 use crate::physics_utils::plasma::traced::Traced;
 use crate::projects::fluids::reactor::fusion_at;
 use std::f64::consts::TAU;
+use std::sync::{Arc, Mutex, PoisonError};
 
 type Place = [f64; 3];
 
@@ -200,7 +201,32 @@ pub fn square_m(machine: &Tokamak, column: usize, row: usize) -> (f64, f64) {
     (machine.major_radius_m + from(column), from(row))
 }
 
+/// The last thing worked out and what it was worked out for, so that it is not done twice.
+struct Latest<K, V>(Mutex<Option<(K, Arc<V>)>>);
+
+impl<K: PartialEq, V> Latest<K, V> {
+    /// What `make` gives for `of`: the last one if it was for the same. Whoever asks while it is being made waits for it.
+    fn get(&self, of: K, make: impl FnOnce() -> Option<V>) -> Option<Arc<V>> {
+        // One that panicked left what was there before.
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, made)) = last.as_ref().filter(|(was, _)| *was == of) {
+            return Some(made.clone());
+        }
+        let made = Arc::new(make()?);
+        *last = Some((of, made.clone()));
+        Some(made)
+    }
+}
+
 impl Shape {
+    /// As [`Shape::new`], but the last one is kept: a scene left before it was worked out, and come back to, does not begin anew.
+    pub fn kept(machine: &Tokamak, discharge: &Discharge, kev: f64) -> Option<Arc<Self>> {
+        static LAST: Latest<(Tokamak, Discharge, f64), Shape> = Latest(Mutex::new(None));
+        LAST.get((*machine, *discharge, kev), || {
+            Self::new(machine, discharge, kev)
+        })
+    }
+
     /// That of `machine`, as it is run in `discharge` at `kev`. `None` if its field does not close on surfaces, or its steel does not hold it.
     pub fn new(machine: &Tokamak, discharge: &Discharge, kev: f64) -> Option<Self> {
         let coils = windings(machine);
