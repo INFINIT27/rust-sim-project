@@ -495,7 +495,7 @@ fn the_reactors_sliders_keep_within_what_may_be_typed_and_hold_what_is_shipped()
         .iter()
         .filter(|f| matches!(f.kind, Kind::Number { .. }))
         .collect();
-    assert_eq!(numbers.len(), 12);
+    assert_eq!(numbers.len(), 13);
     assert!(numbers.iter().all(|f| f.slide.is_some()));
     let runs = ReactorMachine::ALL
         .into_iter()
@@ -514,6 +514,35 @@ fn the_reactors_sliders_keep_within_what_may_be_typed_and_hold_what_is_shipped()
             assert!(usual.contains(&get(&settings)), "{}", field.label);
         }
     }
+}
+
+#[test]
+fn what_is_about_a_tokamaks_current_is_greyed_for_the_stellarator_and_for_it_alone() {
+    use crate::projects::fluids::reactor::{ReactorMachine, ReactorSettings};
+    let greyed = |machine: ReactorMachine| -> Vec<&str> {
+        let settings = ReactorSettings::default().with_machine(machine);
+        let groups = reactor_groups();
+        groups
+            .iter()
+            .flat_map(|group| &group.fields)
+            .filter(|field| field.enabled.is_some_and(|enabled| !enabled(&settings)))
+            .map(|field| field.label)
+            .collect()
+    };
+    for machine in ReactorMachine::TOKAMAKS {
+        assert!(greyed(machine).is_empty(), "{}", machine.label());
+    }
+    let expected = [
+        "Plasma current (MA)",
+        "Drive the current",
+        "How well it drives it",
+        "Confinement mode",
+        "Bursts of its edge",
+        "Sawteeth",
+        "Run for",
+        "Run as a pulse",
+    ];
+    assert_eq!(greyed(ReactorMachine::Stellarator), expected);
 }
 
 #[test]

@@ -33,6 +33,11 @@ impl DrawnWater {
     pub fn new(gpu: &GpuDevice, machine: ReactorMachine, tokamak: &Tokamak, salt: bool) -> Self {
         let mut courses = courses(machine, tokamak);
         courses.retain(|c| c.salt == salt);
+        Self::of(gpu, machine, courses)
+    }
+
+    /// What goes along `courses` of `machine`, with nothing written yet.
+    pub fn of(gpu: &GpuDevice, machine: ReactorMachine, courses: Vec<Course>) -> Self {
         let streaks: usize = courses.iter().map(Course::streaks).sum();
         let count = (streaks * REACTOR_WATER_PIECES) as u32;
         let segments = (count > 0).then(|| {

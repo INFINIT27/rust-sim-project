@@ -86,6 +86,7 @@ fn what_leaves_goes_round_the_plasma_to_both_plates_and_ends_at_a_pump() {
         (&made(ReactorMachine::Sparc, 7.0).0, SPARC),
         (&made(ReactorMachine::Large, 12.0).0, REACTOR_LARGE),
         (&made(ReactorMachine::Largest, 12.0).0, REACTOR_LARGEST),
+        (&made(ReactorMachine::Slim, 12.0).0, REACTOR_SLIM),
     ] {
         let vessel = Vessel::of(&machine);
         let e = &held.equilibrium;
@@ -121,7 +122,8 @@ fn what_leaves_never_turns_back_on_its_way_round_to_a_pump() {
     let sparc = made(ReactorMachine::Sparc, 7.0).0;
     let large = made(ReactorMachine::Large, 12.0).0;
     let largest = made(ReactorMachine::Largest, 12.0).0;
-    for held in [&iter().0, &sparc, &large, &largest] {
+    let slim = made(ReactorMachine::Slim, 12.0).0;
+    for held in [&iter().0, &sparc, &large, &largest, &slim] {
         let (mut back, mut most) = (0, 0.0_f64);
         for path in held.exhaust.iter().chain(&held.gas) {
             // The way round between each two points, short of half a turn.
@@ -262,7 +264,9 @@ fn as_many_streaks_are_lit_as_asked_and_they_move_on_at_their_speed() {
 
 #[test]
 fn the_pump_ahead_is_the_first_one_that_way_with_room_to_turn() {
-    let degrees = |around: f64, sense| pump_ahead(around.to_radians(), sense).to_degrees();
+    use crate::projects::fluids::constants::REACTOR_SLIM;
+    let degrees =
+        |around: f64, sense| pump_ahead(&REACTOR_SLIM, around.to_radians(), sense).to_degrees();
     for (around, sense, pump) in [
         (70.0, 1.0, 100.0),
         (85.0, -1.0, 60.0),
@@ -281,7 +285,14 @@ fn the_pump_ahead_is_the_first_one_that_way_with_room_to_turn() {
 #[test]
 fn a_vessels_places_go_back_to_where_they_were_and_its_coils_stand_where_they_should() {
     use crate::projects::fluids::constants::REACTOR_OWN;
-    for machine in [ITER, SPARC, REACTOR_OWN, REACTOR_LARGE, REACTOR_LARGEST] {
+    for machine in [
+        ITER,
+        SPARC,
+        REACTOR_OWN,
+        REACTOR_LARGE,
+        REACTOR_LARGEST,
+        REACTOR_SLIM,
+    ] {
         let vessel = Vessel::of(&machine);
         for r in [1.5, 3.0, 3.12, 3.7, 4.2, 6.2, 9.0, 13.0] {
             let (back, up) = vessel.model(vessel.place((r, -2.0)));

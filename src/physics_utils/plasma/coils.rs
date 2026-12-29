@@ -121,6 +121,19 @@ pub fn solenoid_wb(field_t: f64, outer_m: f64, winding_m: f64) -> f64 {
     2.0 * PI * field_t / 3.0 * (outer_m * outer_m + outer_m * inner_m + inner_m * inner_m)
 }
 
+/// How hard a long solenoid's winding is pulled round the axis by its own field, in pascals, that being `field_t` in its bore: spread over all of its winding, `winding_m` thick and out to
+/// `outer_m`. Its current is even through it, so that its field falls off evenly to nought at its outside:
+///
+/// ```text
+/// σ = 1/w ∫ j B r dr = B² / μ₀w · (r₁/2 + w/6)        j = B / μ₀w
+/// ```
+///
+/// Steel is only some of a winding, and bears that much more than this.
+pub fn solenoid_hoop_pa(field_t: f64, outer_m: f64, winding_m: f64) -> f64 {
+    let inner_m = outer_m - winding_m;
+    field_t * field_t / (VACUUM_PERMEABILITY * winding_m) * (0.5 * inner_m + winding_m / 6.0)
+}
+
 #[cfg(test)]
 #[path = "../../../tst/physics_utils/plasma/coils_tests.rs"]
 mod tests;

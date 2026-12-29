@@ -20,8 +20,10 @@ use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::plant::Plant;
 use crate::physics_utils::plasma::power::{Discharge, PowerFlow};
 use crate::projects::fluids::constants::*;
+use crate::projects::fluids::hybrid;
 use crate::projects::fluids::reactor::{Burn, BurstChoice, EdgeChoice, ReactorSettings};
 use crate::projects::fluids::reactor_flow::{vessel_scale, Vessel};
+use crate::projects::fluids::stellarator::cold_w;
 
 /// What a machine's toroidal coils are, and the field they are known to hold at.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +70,8 @@ pub struct Candidate {
     pub leg: OuterLeg,
     /// How long it holds its heat, over the fit used.
     pub confinement: f64,
+    /// The most its waves are taken to drive, in `A/(W m²)`, however well they are reckoned to.
+    pub waves_most_a_w_m2: f64,
 }
 
 /// What a [`Candidate`] comes to once settled.
@@ -155,7 +159,13 @@ pub fn neon_over_iter(discharge: &Discharge, crossing_w: f64) -> f64 {
 pub fn own_needs_w(machine: &Tokamak) -> f64 {
     let [cold, buildings, rest] = REACTOR_NEEDS_W;
     let round = vessel_scale(machine);
-    cold * round * Vessel::of(machine).across + buildings * round * round + rest
+    let cold_w = if machine.is_hybrid() {
+        // Its coils are not ITER's made larger.
+        cold_w(&hybrid::mains(machine).coils(), REACTOR_HYBRID_HOLDING)
+    } else {
+        cold * round * Vessel::of(machine).across
+    };
+    cold_w + buildings * round * round + rest
 }
 
 /// `candidate`, settled. `volume_m3` is ITER's plasma's. `None` if it does not come to anything the reactivity is known for, or its coils have no room at all.
@@ -188,7 +198,8 @@ pub fn appraise(candidate: &Candidate, volume_m3: f64) -> Option<Appraisal> {
     life.supply.pellet.volume_m3 *= size * density_m3 / life.supply.wanted_m3;
     life.supply.wanted_m3 = density_m3;
     life.discharge.electron_density_m3 = density_m3;
-    life.discharge.pushed_a_m2 = heating_w * life.discharge.waves_drive_a_w_m2(REACTOR_WAVES_HZ);
+    let reckoned = life.discharge.waves_drive_a_w_m2(REACTOR_WAVES_HZ);
+    life.discharge.pushed_a_m2 = heating_w * reckoned.min(candidate.waves_most_a_w_m2);
     life.exhaust.speed_m3_s *= scale * scale;
     life.exhaust.usual_m3_s *= scale * scale;
 

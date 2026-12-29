@@ -2,8 +2,10 @@
 # config/README.md. The machine and the second group apply when it next starts; the rest at once from
 # the menu. Needs a GPU: the ions are followed there and nowhere else.
 
-# The tokamak: iter, sparc, or a design of ours that is to burn without end: own, of 7 m; own_large, of 10 m, and
-# own_largest, of 12 m, which would feed the grid too. Left out, field_t, current_ma, density_e20, heating_mw, pellet_mm3,
+# The tokamak: iter, sparc, or a design of ours that is to burn without end: own (Perenna 7, of 7 m); own_large (Perenna 10);
+# own_largest (Perenna 12); and own_slim (Perenna 13-T, slimmer), which would feed the grid too; own_hybrid (Perenna 13-H): that one with its main coils
+# bent, so that they twist its field a little beside its current. Or own_stellarator (Perenna 13-S): bent coils that
+# hold a plasma without a current; it takes no notice of what is about that, nor of scenario and pulse. Left out, field_t, current_ma, density_e20, heating_mw, pellet_mm3,
 # pellets_per_s and gas_pa_m3_s are the machine's own; choosing a machine in the menu sets them too.
 machine = "iter"
 # What it is run for: power (the most fusion, until the coils' flux is used up: some 8 minutes in ITER, 15 seconds in SPARC);
@@ -34,6 +36,8 @@ tritium_share = 0.5
 # How hard the divertor's pumps pull, over what it was designed for. Less, and more of what leaves the
 # plasma comes back, helium with it, which crowds out the fuel; at 0 they are off.
 pumping = 1.0
+# How well the heating drives the current, over what is reckoned. 0: it only heats.
+wave_drive = 1.0
 # How well the plasma holds its heat, over the usual by experiments.
 # confinement = 1.0
 # Whether the beams and waves that heat the plasma drive its current too, which spares the coils' flux.

@@ -30,6 +30,7 @@ use std::f64::consts::{FRAC_PI_4, PI, TAU};
 use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::water::boils_c;
 use crate::projects::fluids::constants::*;
+use crate::projects::fluids::hybrid::gap_at;
 use crate::projects::fluids::reactor::ReactorMachine;
 use crate::projects::fluids::reactor_flow::{placed, Divertor, Path, Vessel, SEGMENT_FLOATS};
 use crate::projects::fluids::reactor_parts::{Loads, Part};
@@ -50,10 +51,13 @@ impl Circuit {
     pub fn of(machine: ReactorMachine) -> &'static [Self] {
         match machine {
             ReactorMachine::Iter => &[Self::Vessel, Self::Divertor, Self::Blanket],
-            ReactorMachine::Sparc => &[],
-            ReactorMachine::Own | ReactorMachine::Large | ReactorMachine::Largest => {
-                &[Self::Vessel, Self::Divertor, Self::Blanket]
-            }
+            // The stellarator's salt has ways of its own (`stellarator_parts`); how its plates are cooled has not been designed.
+            ReactorMachine::Sparc | ReactorMachine::Stellarator => &[],
+            ReactorMachine::Own
+            | ReactorMachine::Large
+            | ReactorMachine::Largest
+            | ReactorMachine::Slim
+            | ReactorMachine::Hybrid => &[Self::Vessel, Self::Divertor, Self::Blanket],
         }
     }
 
@@ -278,9 +282,13 @@ fn inside(circuit: Circuit, long: bool) -> Vec<(f64, Vec<Warmed>)> {
 }
 
 /// The pipe a circuit's water comes by, or goes back by, in the gap at `gap_rad`: from where it is through the vessel's wall out to its manifold.
-fn branch(circuit: Circuit, back: bool, long: bool, gap_rad: f64) -> Vec<Turned> {
+fn branch(circuit: Circuit, back: bool, tokamak: &Tokamak, gap_rad: f64) -> Vec<Turned> {
     let above = is_above(circuit, back);
-    let by = if long && !above {
+    let long = Divertor::of(tokamak).led_from_m.is_some();
+    let by = if above && tokamak.is_hybrid() {
+        // Its thicker cases reach higher.
+        (0.0, REACTOR_HYBRID_MANIFOLDS_UP_M)
+    } else if long && !above {
         let [long, short] = [&REACTOR_LONG_DIVERTOR, &REACTOR_SHORT_DIVERTOR].map(|d| d.duct_m[6]);
         (long.0 - short.0, long.1 - short.1)
     } else {
@@ -317,8 +325,33 @@ fn manifold(circuit: Circuit, back: bool) -> ((f64, f64), f64, f64) {
     REACTOR_MANIFOLDS[2 * circuit as usize + usize::from(back)]
 }
 
-/// The middles of the gaps between two coils that are not in the opening, in radians.
-fn gaps() -> impl Iterator<Item = f64> {
+/// Each way `machine`'s pipes come and go between its coils, out of the opening: how far round the ring, in radians, the middle of the gap is that they go through under the plasma, and of the one they go through over it. Between flat coils the two are one.
+///
+/// Bent ones leave room in some gaps and not in others, and not in the same ones above and below: each wide one below goes with the next above, and the water goes round the ring between them in the wall.
+fn gaps(machine: &Tokamak) -> Vec<[f64; 2]> {
+    if !machine.is_hybrid() {
+        return flat_gaps().map(|gap| [gap; 2]).collect();
+    }
+    let vessel = Vessel::of(machine);
+    let front = REACTOR_HALF_CUT_DEG.to_radians();
+    let count = REACTOR_HYBRID_MAINS.count();
+    let [under, over] = REACTOR_HYBRID_PIPES_THROUGH_M.map(|through| {
+        let through = through.map(|at| vessel.place(at));
+        let mut wide: Vec<f64> = (0..count)
+            .map(|k| gap_at(TAU * k as f64 / count as f64, through))
+            .filter(|&(gap, clear_m)| {
+                clear_m > REACTOR_HYBRID_PIPE_M && gap > front && gap < TAU - front
+            })
+            .map(|(gap, _)| gap)
+            .collect();
+        wide.sort_by(f64::total_cmp);
+        wide
+    });
+    under.into_iter().zip(over).map(|(a, b)| [a, b]).collect()
+}
+
+/// The middles of the gaps between two flat coils that are not in the opening, in radians.
+fn flat_gaps() -> impl Iterator<Item = f64> {
     let each = TAU / REACTOR_COILS as f64;
     (0..REACTOR_COILS)
         .map(move |k| k as f64 * each)
@@ -346,8 +379,8 @@ fn in_world(vessel: &Vessel, places: &[Turned]) -> Vec<[f64; 3]> {
 }
 
 /// The main from the back of a manifold to where its water comes from, or goes: up or down off it, and away.
-fn main_of(circuit: Circuit, back: bool, long: bool) -> Vec<Turned> {
-    let pipe = branch(circuit, back, long, PI);
+fn main_of(circuit: Circuit, back: bool, tokamak: &Tokamak) -> Vec<Turned> {
+    let pipe = branch(circuit, back, tokamak, PI);
     let ring = pipe[pipe.len() - 1].0;
     let from_m = manifold(circuit, back).0 .0;
     let up = if is_above(circuit, back) { 1.0 } else { -1.0 };
@@ -364,13 +397,20 @@ fn main_of(circuit: Circuit, back: bool, long: bool) -> Vec<Turned> {
 pub fn courses(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<Course> {
     let vessel = Vessel::of(tokamak);
     let long = Divertor::of(tokamak).led_from_m.is_some();
+    let ways = gaps(tokamak);
+    // As many as there would be with none in the opening, which has its share.
+    let share_of_all = if tokamak.is_hybrid() {
+        (1.0 - REACTOR_HALF_CUT_DEG / 180.0) / ways.len() as f64
+    } else {
+        1.0 / REACTOR_COILS as f64
+    };
     let mut all = Vec::new();
     for &circuit in Circuit::of(machine) {
         let within = inside(circuit, long);
-        for gap in gaps() {
-            let there = branch(circuit, false, long, gap);
-            let back = branch(circuit, true, long, gap);
-            let turn = circuit.turn(gap);
+        for gap in &ways {
+            let [there, back] = [false, true]
+                .map(|b| branch(circuit, b, tokamak, gap[usize::from(is_above(circuit, b))]));
+            let turn = circuit.turn(gap[0]);
             for (share, places) in &within {
                 let mut points = Vec::new();
                 let mut warmed = Vec::new();
@@ -379,7 +419,7 @@ pub fn courses(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<Course> {
                     // What `in_world` puts between two places is as warm as the first.
                     warmed.resize(points.len(), shares(places.len() - 1));
                 };
-                let mut come = main_of(circuit, false, long);
+                let mut come = main_of(circuit, false, tokamak);
                 come.reverse();
                 come.extend(there.iter().rev());
                 add(&come, &|_| 0.0);
@@ -387,12 +427,12 @@ pub fn courses(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<Course> {
                     add(&[(place, turn)], &|_| share);
                 }
                 let mut go = back.clone();
-                go.extend(main_of(circuit, true, long));
+                go.extend(main_of(circuit, true, tokamak));
                 add(&go, &|_| 1.0);
                 all.push(Course {
                     circuit,
                     salt: circuit.is_salt(machine),
-                    kg_s: share * circuit.kg_s(machine) / REACTOR_COILS as f64,
+                    kg_s: share * circuit.kg_s(machine) * share_of_all,
                     path: Path::new(points),
                     warmed,
                 });
@@ -406,7 +446,7 @@ pub fn courses(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<Course> {
 pub fn channels(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<Channel> {
     let vessel = Vessel::of(tokamak);
     let long = Divertor::of(tokamak).led_from_m.is_some();
-    let first = gaps().fold(TAU, f64::min);
+    let first = gaps(tokamak).iter().map(|gap| gap[0]).fold(TAU, f64::min);
     let mut all = Vec::new();
     for &circuit in Circuit::of(machine) {
         let wide_m = vessel.across
@@ -435,7 +475,6 @@ pub fn channels(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<Channel> {
 /// The pipes outside `machine`, which is `tokamak`: each circuit's manifolds, the mains to them, and a pipe to and from each gap between two coils.
 pub fn water_pipes(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<WaterPipe> {
     let vessel = Vessel::of(tokamak);
-    let long = Divertor::of(tokamak).led_from_m.is_some();
     let mut all = Vec::new();
     for &circuit in Circuit::of(machine) {
         let wide = REACTOR_MANIFOLD_WIDE_M[circuit as usize];
@@ -448,15 +487,17 @@ pub fn water_pipes(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<WaterPipe>
                     radius_m: 0.5 * wide_m * vessel.across,
                 });
             };
-            let ends: Vec<Turned> = gaps()
+            let ends: Vec<Turned> = gaps(tokamak)
+                .into_iter()
+                .map(|gap| gap[usize::from(is_above(circuit, back))])
                 .map(|gap| {
-                    let pipe = branch(circuit, back, long, gap);
+                    let pipe = branch(circuit, back, tokamak, gap);
                     add(&pipe, REACTOR_WATER_BRANCH_M);
                     pipe[pipe.len() - 1]
                 })
                 .collect();
             add(&[ends[0], ends[ends.len() - 1]], wide);
-            let main = main_of(circuit, back, long);
+            let main = main_of(circuit, back, tokamak);
             add(&main, wide);
             if circuit.is_salt(machine) {
                 // The flange a power plant would be joined to.

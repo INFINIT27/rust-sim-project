@@ -638,42 +638,6 @@ pub const REACTOR_CUT_PRESSURES_PA: (f64, f64) = (1.0, 1.0e8);
 pub const REACTOR_CUT_PLASMA_MOST: [(f64, f64); 2] =
     [(REACTOR_HOTTEST_C, 1.0e6), (REACTOR_HOTTEST_C, 3.0e6)];
 
-/// The machine's colours from the least to the most, sRGB.
-///
-/// **Why this value.** From blue through grey to orange. The water, at `100 °C`, is two thirds of the way up and dull, so a plate
-/// that glows stands out from it.
-///
-/// **Used by.** [`crate::ui::reactor_cutaway`].
-///
-/// **If you change it.** Only the look.
-pub const REACTOR_CUT_MACHINE_SRGB: [[u8; 3]; 7] = [
-    [28, 60, 150],
-    [50, 105, 190],
-    [95, 150, 200],
-    [135, 145, 155],
-    [140, 115, 95],
-    [230, 95, 40],
-    [255, 235, 150],
-];
-
-/// A part whose figure is not known, sRGB.
-///
-/// **Why this value.** Darker than any of the scale's.
-///
-/// **Used by.** [`crate::ui::reactor_cutaway`].
-///
-/// **If you change it.** Only the look.
-pub const REACTOR_CUT_UNKNOWN_SRGB: [u8; 3] = [62, 64, 68];
-
-/// What is strained by more than its steel may bear, in the reactor's cut.
-///
-/// **Why this value.** **Chosen**: a red that is on neither of the panel's scales.
-///
-/// **Used by.** [`crate::ui::reactor_cutaway`].
-///
-/// **If you change it.** Near the scale's own colours it would not be seen.
-pub const REACTOR_CUT_OVER_SRGB: [u8; 3] = [255, 30, 60];
-
 /// Where there is nothing, sRGB.
 ///
 /// **Why this value.** Nearly black, as the scene is.
@@ -750,3 +714,12 @@ pub const REACTOR_SCALE_TEXT: f32 = 1.25;
 ///
 /// **If you change it.** Lower, and shapes with no thin parts are warned of; higher, and some that are thickened are not.
 pub const GAS_FRONT_GROWN_SHOWN: f64 = 1.05;
+
+/// How high each page of our stellarator's cuts is, at least, in logical pixels.
+///
+/// **Why this value.** As [`REACTOR_CUT_PAGE_PX`], for its shorter pages.
+///
+/// **Used by.** [`crate::ui::stellarator_hud`].
+///
+/// **If you change it.** Lower, and the icons move as a page is turned.
+pub const REACTOR_STELLARATOR_PAGE_PX: f32 = 430.0;

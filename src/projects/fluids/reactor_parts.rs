@@ -18,6 +18,7 @@ use crate::fluid::gas_mesh::Model;
 use crate::physics_utils::plasma::constants::ITER;
 use crate::physics_utils::plasma::disruption::Limit;
 use crate::physics_utils::plasma::fusion::Reaction;
+use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::particles::Lifecycle;
 use crate::physics_utils::plasma::vessel::{
     cooled_surface_c, flashed_rise_c, magnetic_pressure_pa, soaking_surface_c,
@@ -26,7 +27,7 @@ use crate::projects::fluids::constants::*;
 use crate::projects::fluids::reactor::{
     limits_passed, Burn, HeldPlasma, ReactorMachine, ReactorSettings, Scenario,
 };
-use crate::projects::fluids::reactor_magnets::winding_face_m;
+use crate::projects::fluids::reactor_magnets::winding_most_t;
 
 /// A part of the machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -316,18 +317,15 @@ pub fn criticals(
     let pushed = pushed(settings);
     if pushed > REACTOR_COIL_MARGIN {
         let detail = match settings.machine {
-            ReactorMachine::Iter
-            | ReactorMachine::Own
-            | ReactorMachine::Large
-            | ReactorMachine::Largest => format!(
+            ReactorMachine::Sparc => format!(
+                "{pushed:.1} times the force they have at {designed_t:.1} T: ITER's yield at \
+                 {REACTOR_COIL_MARGIN} times, and SPARC's own margin is not known."
+            ),
+            _ => format!(
                 "About {:.0} MPa in their steel at {:.1} T: it yields at some {:.0} MPa.",
                 pushed * REACTOR_ITER_COIL_PA * 1.0e-6,
                 settings.field_t,
                 REACTOR_COIL_MARGIN * REACTOR_ITER_COIL_PA * 1.0e-6
-            ),
-            ReactorMachine::Sparc => format!(
-                "{pushed:.1} times the force they have at {designed_t:.1} T: ITER's yield at \
-                 {REACTOR_COIL_MARGIN} times, and SPARC's own margin is not known."
             ),
         };
         add(Limit::Steel.threatens().into(), detail);
@@ -388,7 +386,10 @@ pub fn loads(
 
     // The coils: by the field at the plasma's side of the inner leg, and by ITER's own most in the others,
     // which follow the plasma's current as they shape and drive it.
-    let inner_t = settings.field_t * machine.major_radius_m / winding_face_m(machine);
+    let inner_t = winding_most_t(&Tokamak {
+        field_t: settings.field_t,
+        ..*machine
+    });
     let of_current = settings.current_ma * 1.0e6 / ITER.current_a;
     let coil = |kelvin: f64, field_t: Option<f64>| PartState {
         temperature_c: Some(kelvin - 273.15),
@@ -515,7 +516,7 @@ pub struct VesselCut {
 type Outline = (u16, Vec<[(f64, f64); 2]>);
 
 /// The shells of `model` that the plane through its axis at `degrees` cuts.
-fn outlines(model: &Model, shell_of: &[u32], degrees: f64) -> Vec<Outline> {
+fn outlines(model: &Model, shell_of: &[u32], degrees: f64) -> Vec<(u32, Outline)> {
     let (sin, cos) = degrees.to_radians().sin_cos();
     let mut cut = std::collections::BTreeMap::<u32, Outline>::new();
     for (triangle, &material) in model.triangles.iter().zip(&model.material_of) {
@@ -536,7 +537,32 @@ fn outlines(model: &Model, shell_of: &[u32], degrees: f64) -> Vec<Outline> {
             entry.1.push([from, to]);
         }
     }
-    cut.into_values().collect()
+    cut.into_iter().collect()
+}
+
+/// Which of `model`'s shells are a toroidal coil's case or winding: they go from near the axis to beyond the plasma.
+fn whole_coils(model: &Model, shell_of: &[u32]) -> std::collections::BTreeSet<u32> {
+    let mut across = std::collections::BTreeMap::<u32, (f64, f64)>::new();
+    for (triangle, &material) in model.triangles.iter().zip(&model.material_of) {
+        let name = model.materials[material as usize].name.as_str();
+        if !matches!(name, "winding" | "coil_case") {
+            continue;
+        }
+        for &k in triangle {
+            let [x, y, _] = model.corners[k as usize];
+            let (near, far) = across
+                .entry(shell_of[k as usize])
+                .or_insert((f64::INFINITY, 0.0));
+            (*near, *far) = (near.min(x.hypot(y)), far.max(x.hypot(y)));
+        }
+    }
+    across
+        .into_iter()
+        .filter(|(_, (near, far))| {
+            *near < ITER.major_radius_m && *far > ITER.major_radius_m + ITER.minor_radius_m
+        })
+        .map(|(shell, _)| shell)
+        .collect()
 }
 
 /// How low `outline` goes.
@@ -560,7 +586,7 @@ fn reach(outline: &[[(f64, f64); 2]], r: f64) -> (f64, f64) {
 }
 
 /// Which shell each corner of `model` is of: the least corner its triangles join it to.
-fn shells(model: &Model) -> Vec<u32> {
+pub(super) fn shells(model: &Model) -> Vec<u32> {
     fn root(of: &mut [u32], mut k: u32) -> u32 {
         while of[k as usize] != k {
             of[k as usize] = of[of[k as usize] as usize];
@@ -621,10 +647,15 @@ impl VesselCut {
         let high = (2.0 * REACTOR_CUT_M.1 / REACTOR_CUT_CELL_M).round() as usize;
         let mut parts = vec![None; wide * high];
         let shell_of = shells(model);
+        let mains = whole_coils(model, &shell_of);
         for (degrees, only) in REACTOR_CUT_DEG {
             let coils = only == "coils";
-            for (material, outline) in outlines(model, &shell_of, degrees) {
+            for (shell, (material, outline)) in outlines(model, &shell_of, degrees) {
                 let name = model.materials[material as usize].name.as_str();
+                // The edge of the next coil is not to be taken for a duct.
+                if !coils && mains.contains(&shell) {
+                    continue;
+                }
                 let farthest = outline.iter().flatten().map(|p| p.0).fold(0.0, f64::max);
                 let wanted = match only {
                     "coils" => {

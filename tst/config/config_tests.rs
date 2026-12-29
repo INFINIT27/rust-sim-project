@@ -929,6 +929,7 @@ fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
         ("density_e20 = 0.0", "density_e20"),
         ("start_kev = 90.0", "start_kev"),
         ("pumping = -1.0", "pumping"),
+        ("wave_drive = 2.5", "wave_drive"),
         ("pellet_mm3 = 0.0", "pellet_mm3"),
         ("heat = 1.0", "heat"),
     ] {
@@ -951,6 +952,7 @@ fn a_reactor_file_that_names_a_machine_runs_it_as_it_is_run() {
     saved.sawteeth = false;
     saved.pulse = false;
     saved.pumping = 0.5;
+    saved.wave_drive = 0.8;
     saved.scenario = Scenario::Longest;
     saved.drives_current = true;
     saved.cooling = 1.5;

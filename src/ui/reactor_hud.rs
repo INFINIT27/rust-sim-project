@@ -15,9 +15,10 @@ use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::particles::{Contents, Lifecycle};
 use crate::physics_utils::plasma::power::{Discharge, Mode, PowerFlow};
 use crate::physics_utils::plasma::rings::Rings;
+use crate::physics_utils::plasma::twisters::safety_with;
 use crate::projects::fluids::constants::{
-    REACTOR_DISRUPTION_SLOWED, REACTOR_FIRST, REACTOR_LARGE, REACTOR_OWN, REACTOR_SALT_C,
-    REACTOR_SECOND,
+    REACTOR_DISRUPTION_SLOWED, REACTOR_FIRST, REACTOR_FOURTH, REACTOR_HYBRID_CLOSED_M2,
+    REACTOR_HYBRID_GUARDS, REACTOR_LEGS_RADIATE, REACTOR_SALT_C, REACTOR_SECOND, REACTOR_THIRD,
 };
 use crate::projects::fluids::protection::{nearest, nearness, Protection};
 use crate::projects::fluids::pulse::{Ending, Pulse, Stage};
@@ -27,12 +28,14 @@ use crate::projects::fluids::reactor::{
 };
 use crate::projects::fluids::reactor_compare::Figures;
 use crate::projects::fluids::reactor_design::neon_over_iter;
-use crate::projects::fluids::reactor_frame::{checks, coil_a, Sway};
-use crate::projects::fluids::reactor_magnets::{poloidal_t, toroidal_t, winding_face_m};
+use crate::projects::fluids::reactor_frame::{checks, coil_a, solenoid_bears, Sway};
+use crate::projects::fluids::reactor_magnets::{poloidal_t, toroidal_t, winding_most_t};
 use crate::projects::fluids::reactor_parts::{Harm, Loads};
 use crate::projects::fluids::reactor_water::{salt_kg_s, Circuit};
+use crate::projects::fluids::stellarator_parts::must_radiate;
 use crate::render::reactor::{Look, ReactorProblem, ReactorView};
 use crate::render::reactor_magnets::carried;
+use crate::render::stellarator::StellaratorView;
 use crate::ui::constants::{MENU_SECTION_GAP_PX, REACTOR_KEY_SRGB, REACTOR_PANEL_HIGH};
 use crate::ui::menu::SettingsRow;
 use crate::ui::reactor_banner::reactor_banner_system;
@@ -41,6 +44,9 @@ use crate::ui::reactor_charts::{
 };
 use crate::ui::reactor_cutaway::reactor_cutaway_system;
 use crate::ui::settings::{draw_controls, reactor_groups, Applies};
+use crate::ui::stellarator_hud::{
+    stellarator_banner_system, stellarator_cuts_system, stellarator_hud_system,
+};
 use crate::ui::stream_hud::key_hint;
 
 /// `kev` in millions of degrees.
@@ -481,14 +487,18 @@ pub fn water_rows(machine: ReactorMachine, loads: &Loads) -> Vec<SettingsRow> {
 pub fn magnet_rows(machine: &Tokamak, rings: Option<&Rings>) -> Vec<SettingsRow> {
     let row = |label: &'static str, value: String| SettingsRow { label, value };
     let middle_m = machine.major_radius_m;
-    let face_m = winding_face_m(machine);
     let mut rows = vec![
         row(
             "Large coils",
             format!(
-                "{:.1} T in the plasma's middle, {:.1} T where their winding begins",
+                "{:.1} T in the plasma's middle, {:.1} T {}",
                 toroidal_t(machine, middle_m),
-                toroidal_t(machine, face_m)
+                winding_most_t(machine),
+                if machine.is_hybrid() {
+                    "at most in their winding"
+                } else {
+                    "where their winding begins"
+                }
             ),
         ),
         row(
@@ -503,6 +513,14 @@ pub fn magnet_rows(machine: &Tokamak, rings: Option<&Rings>) -> Vec<SettingsRow>
             rows.push(row(
                 "Solenoid",
                 format!("{bore:.1} T in the middle of its bore"),
+            ));
+            let (winding_t, pulled_pa) = solenoid_bears(rings);
+            rows.push(row(
+                "Its winding",
+                format!(
+                    "in up to {winding_t:.1} T; pulled round by {:.0} MPa, spread over all of it",
+                    1.0e-6 * pulled_pa
+                ),
             ));
             rows.push(row(
                 "Rings and solenoid",
@@ -609,6 +627,17 @@ pub fn plant_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<SettingsRow> {
                 years_text(wear.plates_years[1])
             ),
         ));
+        if settings.machine.is_stellarator() {
+            rows.push(row(
+                "Sparing them",
+                format!(
+                    "takes {:.0}% of what leaks out radiated first; {:.0}% is taken",
+                    100.0 * must_radiate(&burn.flow),
+                    100.0 * REACTOR_LEGS_RADIATE
+                ),
+            ));
+            return rows;
+        }
         let crossing_w = burn.flow.crossing_w(settings.heating_mw * 1.0e6);
         rows.push(row(
             "Cooling them",
@@ -619,6 +648,46 @@ pub fn plant_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<SettingsRow> {
         ));
     }
     rows
+}
+
+/// What the hybrid's bent coils do to its plasma, whose edge has the safety factor `q95` by its current alone. Nothing of any other machine.
+pub fn bent_rows(machine: &Tokamak, q95: f64) -> Vec<SettingsRow> {
+    if !machine.is_hybrid() {
+        return Vec::new();
+    }
+    let row = |label: &'static str, value: String| SettingsRow { label, value };
+    let (closed_m2, all_m2) = REACTOR_HYBRID_CLOSED_M2;
+    vec![
+        row(
+            "Twist they add",
+            format!(
+                "{:.3} turns; {REACTOR_HYBRID_GUARDS:.2} is said to guard it from a sudden end",
+                machine.coils_twist
+            ),
+        ),
+        row(
+            "Left if its current fails",
+            format!(
+                "{:.0}% of the twist at its edge",
+                100.0 * machine.coils_twist * safety_with(q95, machine.coils_twist)
+            ),
+        ),
+        row(
+            "Edge's safety factor",
+            format!(
+                "{:.1} with it, {q95:.1} without",
+                safety_with(q95, machine.coils_twist)
+            ),
+        ),
+        row(
+            "Field lines close in",
+            format!("{closed_m2:.0} of its {all_m2:.0} m² across"),
+        ),
+        row(
+            "Helium's heat they let out",
+            format!("{:.0}%", 100.0 * machine.loses_helium),
+        ),
+    ]
 }
 
 /// How hard what holds it together is strained at its worst, a row a part: of ITER and of ours, whose parts are drawn as they are reckoned. Nothing of SPARC, which is drawn in ITER's.
@@ -644,12 +713,15 @@ pub fn frame_rows(settings: &ReactorSettings, sway: Option<&Sway>) -> Vec<Settin
         .collect()
 }
 
-/// The reactors a later one of ours is shown beside, as they were kept: what each is called, how large it is and what it came to.
-fn earlier(machine: ReactorMachine) -> Vec<(&'static str, Tokamak, Figures)> {
-    let first = ("The first", REACTOR_OWN, REACTOR_FIRST);
+/// The reactors a later one of ours is shown beside, as they were kept: which each is and what it came to.
+fn earlier(machine: ReactorMachine) -> Vec<(ReactorMachine, Figures)> {
+    let first = (ReactorMachine::Own, REACTOR_FIRST);
     match machine {
         ReactorMachine::Large => vec![first],
-        ReactorMachine::Largest => vec![("The second", REACTOR_LARGE, REACTOR_SECOND), first],
+        ReactorMachine::Slim => vec![(ReactorMachine::Largest, REACTOR_THIRD), first],
+        ReactorMachine::Largest => vec![(ReactorMachine::Large, REACTOR_SECOND), first],
+        // It is the slim one with other coils.
+        ReactorMachine::Hybrid => vec![(ReactorMachine::Slim, REACTOR_FOURTH)],
         _ => Vec::new(),
     }
 }
@@ -664,7 +736,7 @@ pub fn compared_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<Vec<String>
         return Vec::new();
     };
     let of = |label: &str, text: &dyn Fn(&Figures) -> String| {
-        let kept = before.iter().map(|(_, _, figures)| text(figures));
+        let kept = before.iter().map(|(_, figures)| text(figures));
         [label.to_string(), text(&now)]
             .into_iter()
             .chain(kept)
@@ -674,11 +746,11 @@ pub fn compared_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<Vec<String>
     vec![
         [String::new(), "This, now".into()]
             .into_iter()
-            .chain(before.iter().map(|(name, ..)| name.to_string()))
+            .chain(before.iter().map(|(which, _)| which.label().to_string()))
             .collect(),
         ["Size".into(), size(burn.discharge.machine)]
             .into_iter()
-            .chain(before.iter().map(|(_, machine, _)| size(*machine)))
+            .chain(before.iter().map(|(which, _)| size(which.tokamak())))
             .collect(),
         of("Fusion", &|f| power_text(f.fusion_w)),
         of("Gain", &|f| format!("{:.1}", f.gain)),
@@ -878,6 +950,9 @@ impl Plugin for ReactorHudPlugin {
                     reactor_hud_system,
                     reactor_cutaway_system,
                     reactor_banner_system,
+                    stellarator_hud_system,
+                    stellarator_cuts_system,
+                    stellarator_banner_system,
                     reactor_charts_system,
                 )
                     .chain(),
@@ -889,10 +964,12 @@ impl Plugin for ReactorHudPlugin {
 pub fn reactor_focus_system(
     mut contexts: EguiContexts,
     view: Option<Res<ReactorView>>,
+    bent: Option<Res<StellaratorView>>,
     mut focus: ResMut<PanelFocus>,
 ) {
-    let now = match (view, contexts.try_ctx_mut()) {
-        (Some(_), Some(context)) => PanelFocus {
+    let runs = view.is_some() || bent.is_some();
+    let now = match (runs, contexts.try_ctx_mut()) {
+        (true, Some(context)) => PanelFocus {
             pointer: context.is_pointer_over_area() || context.is_using_pointer(),
             keyboard: context.wants_keyboard_input(),
         },
@@ -944,7 +1021,7 @@ pub fn reactor_hud_system(
 }
 
 /// `rows` as a grid.
-fn grid(ui: &mut egui::Ui, name: &str, rows: Vec<SettingsRow>) {
+pub(super) fn grid(ui: &mut egui::Ui, name: &str, rows: Vec<SettingsRow>) {
     egui::Grid::new(name).num_columns(2).show(ui, |ui| {
         for row in rows {
             ui.label(row.label);
@@ -952,6 +1029,18 @@ fn grid(ui: &mut egui::Ui, name: &str, rows: Vec<SettingsRow>) {
             ui.end_row();
         }
     });
+}
+
+/// The controls that act at once. The menu has the same tables, and the machine and what waits for the next start.
+pub(super) fn live_controls(ui: &mut egui::Ui, controls: &mut ResMut<ReactorSettings>) {
+    for group in reactor_groups()
+        .iter()
+        .filter(|group| group.fields.iter().all(|f| f.applies == Applies::Now))
+    {
+        egui::CollapsingHeader::new(group.title)
+            .default_open(true)
+            .show(ui, |ui| draw_controls(ui, controls, group));
+    }
 }
 
 /// What was asked of the run itself.
@@ -1044,15 +1133,7 @@ fn readings(
         ui.colored_label(egui::Color32::from_rgb(255, 190, 90), caution);
     }
     if let Some(controls) = controls {
-        // The menu has the same tables, and the machine and what waits for the next start.
-        for group in reactor_groups()
-            .iter()
-            .filter(|group| group.fields.iter().all(|f| f.applies == Applies::Now))
-        {
-            egui::CollapsingHeader::new(group.title)
-                .default_open(true)
-                .show(ui, |ui| draw_controls(ui, controls, group));
-        }
+        live_controls(ui, controls);
     }
     if settings.machine != ReactorMachine::Sparc {
         egui::CollapsingHeader::new("What holds it together").show(ui, |ui| {
@@ -1069,6 +1150,15 @@ fn readings(
                 pressed = Some(Pressed::Look(Look::Outside));
             }
         });
+    }
+    let bent = bent_rows(&settings.tokamak(), view.held.q95);
+    if !bent.is_empty() {
+        egui::CollapsingHeader::new("Its bent coils")
+            .default_open(true)
+            .show(ui, |ui| {
+                grid(ui, "reactor_bent", bent);
+                ui.weak("What sets it apart from Perenna 13-T. Nothing here counts on it being safer: that is not known.");
+            });
     }
     egui::CollapsingHeader::new("In and out")
         .default_open(true)

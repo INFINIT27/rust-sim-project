@@ -27,6 +27,7 @@ fn settings() -> ReactorSettings {
         pumping: 1.0,
         confinement: 1.0,
         drives_current: false,
+        wave_drive: 1.0,
         cooling: 1.0,
         edge: EdgeChoice::High,
         bursts: BurstChoice::None,

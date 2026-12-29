@@ -75,9 +75,9 @@ use crate::projects::fluids::constants::{
     REACTOR_BURST_FLASH, REACTOR_CORE_FOLLOWS, REACTOR_DISRUPTION_SLOWED, REACTOR_FULL_POWER_W,
     REACTOR_HALF_CUT_DEG, REACTOR_LOOKED_AT_S, REACTOR_LOOKS_MOST, REACTOR_PELLET_DRAWN_M_S,
     REACTOR_PRODUCT_LIFE_S, REACTOR_STREAK_LONG_M, REACTOR_STREAK_M_S, REACTOR_STREAK_PIECES,
-    REACTOR_TUBE_DEG,
 };
 use crate::projects::fluids::gas::models_dir;
+use crate::projects::fluids::hybrid::{recut, refit};
 use crate::projects::fluids::protection::{nearness, Order, Protection};
 use crate::projects::fluids::pulse::{Ending, Pulse};
 use crate::projects::fluids::reactor::{
@@ -85,7 +85,7 @@ use crate::projects::fluids::reactor::{
     Burn, HeldPlasma, History, Moment, ReactorSettings,
 };
 use crate::projects::fluids::reactor_flow::{
-    pellet_track, streaks, vessel_scale, Divertor, Flight, Vessel, SEGMENT_FLOATS,
+    pellet_track, streaks, tube_rad, vessel_scale, Divertor, Flight, Path, Vessel, SEGMENT_FLOATS,
 };
 use crate::projects::fluids::reactor_parts::{
     harms, loads, machine_failed, Harm, Loads, VesselCut,
@@ -93,25 +93,30 @@ use crate::projects::fluids::reactor_parts::{
 use crate::projects::fluids::reactor_water::{channels, salt_kg_s, water_pipes, Circuit};
 use crate::render::constants::*;
 use crate::render::gas::{model_parts, segments_mesh};
+use crate::render::hybrid::{hybrid_steel_system, rings_meshes, steel_meshes, HybridSteel};
 use crate::render::reactor_magnets::{reactor_magnets_system, DrawnMagnets};
 use crate::render::reactor_strain::{reactor_strain_system, ReactorStrain};
 use crate::render::reactor_water::{channel_mesh, pipe_mesh, DrawnWater};
 use crate::render::showing::{transition, Showing, Switching};
+use crate::render::stellarator::{
+    begin_stellarator, end_stellarator, finish_stellarator_system, run_stellarator_system,
+    stellarator_keys_system,
+};
 use crate::render::stream::yaw_pitch;
 use crate::render::stream_gpu::StreamDevice;
 
 impl Resource for ReactorSettings {}
 
 /// The most steps a frame the keys can ask for.
-const MAX_STEPS_PER_FRAME: u32 = 512; // ALGORITHM CONSTANT: the settings' own limit
+pub(super) const MAX_STEPS_PER_FRAME: u32 = 512; // ALGORITHM CONSTANT: the settings' own limit
 /// The groups of ions, in the order the GPU has them.
-const DEUTERIUM: usize = 0; // ALGORITHM CONSTANT: an index
-const TRITIUM: usize = 1; // ALGORITHM CONSTANT: an index
-const ALPHAS: usize = 2; // ALGORITHM CONSTANT: an index
-const NEUTRONS: usize = 3; // ALGORITHM CONSTANT: an index
-const ASH: usize = 4; // ALGORITHM CONSTANT: an index
+pub(super) const DEUTERIUM: usize = 0; // ALGORITHM CONSTANT: an index
+pub(super) const TRITIUM: usize = 1; // ALGORITHM CONSTANT: an index
+pub(super) const ALPHAS: usize = 2; // ALGORITHM CONSTANT: an index
+pub(super) const NEUTRONS: usize = 3; // ALGORITHM CONSTANT: an index
+pub(super) const ASH: usize = 4; // ALGORITHM CONSTANT: an index
 /// Where the field lines' look is, after the groups'.
-const LINES: usize = 5; // ALGORITHM CONSTANT: an index
+pub(super) const LINES: usize = 5; // ALGORITHM CONSTANT: an index
 /// The section's colours from none to the most, linear: black through red and orange to white.
 const HEAT: [[f32; 3]; 5] = [
     // ALGORITHM CONSTANT: the shader's twin
@@ -404,10 +409,21 @@ impl Plugin for ReactorViewPlugin {
                     reactor_keys_system,
                     run_reactor_system,
                     reactor_strain_system,
+                    hybrid_steel_system,
                     reactor_magnets_system,
                     reactor_glow_system,
                     reactor_view_settings_system,
                     reactor_look_system,
+                )
+                    .chain()
+                    .after(Switching::Enter),
+            )
+            .add_systems(
+                Update,
+                (
+                    finish_stellarator_system,
+                    stellarator_keys_system,
+                    run_stellarator_system,
                 )
                     .chain()
                     .after(Switching::Enter),
@@ -428,7 +444,9 @@ pub fn leave_reactor_system(
     }) = transition(&mut events)
     {
         commands.remove_resource::<ReactorView>();
+        commands.remove_resource::<HybridSteel>();
         commands.remove_resource::<ReactorProblem>();
+        end_stellarator(&mut commands);
         if let (Some(previous), Some(clear)) = (previous, clear.as_mut()) {
             clear.0 = previous.0;
         }
@@ -457,13 +475,41 @@ pub fn ion_groups(
     kev: f64,
     step_s: f64,
 ) -> Vec<IonGroup> {
-    let [fuel_trail, alpha_trail, neutron_trail] = REACTOR_TRAILS;
     let [alpha_speed, neutron_speed] = product_speeds_m_s();
+    groups_of(
+        settings,
+        step_s,
+        Births {
+            warm: [DEUTERON, TRITON, ALPHA]
+                .map(|species| fuel_births(held, discharge, species, kev)),
+            made: [alpha_speed, neutron_speed].map(|speed| at_speed(&held.reactions, speed)),
+            around: [Vec::new(), Vec::new()],
+        },
+    )
+}
+
+/// Where a plasma's ions are born.
+pub struct Births {
+    /// Deuterium, tritium and spent helium: `(R, Z)` and how fast.
+    pub warm: [Vec<[f32; 3]>; 3],
+    /// The helium nuclei and neutrons just made.
+    pub made: [Vec<[f32; 3]>; 2],
+    /// How far round the ring each place of the former is, and of the latter; nothing, where all ways round are alike.
+    pub around: [Vec<f32>; 2],
+}
+
+/// The groups of [`ion_groups`], born there.
+pub fn groups_of(settings: &ReactorSettings, step_s: f64, births: Births) -> Vec<IonGroup> {
+    let [fuel_trail, alpha_trail, neutron_trail] = REACTOR_TRAILS;
     let room = ion_room(settings.fuel_ions);
-    let warm = |species: orbit::Species, count: u32, seed: u32| IonGroup {
+    let [deuterium, tritium, ash] = births.warm;
+    let [alphas_from, neutrons_from] = births.made;
+    let [fuel_around, made_around] = births.around;
+    let warm = |species: orbit::Species, count: u32, seed: u32, from: Vec<[f32; 3]>| IonGroup {
         count,
         charge_per_mass: species.charge_c / species.mass_kg,
-        births: fuel_births(held, discharge, species, kev),
+        births: from,
+        around: fuel_around.clone(),
         thermal: true,
         life_steps: 0,
         confined: true,
@@ -476,7 +522,8 @@ pub fn ion_groups(
     let alphas = IonGroup {
         count: settings.reactions,
         charge_per_mass: ALPHA.charge_c / ALPHA.mass_kg,
-        births: at_speed(&held.reactions, alpha_speed),
+        births: alphas_from,
+        around: made_around,
         thermal: false,
         life_steps: (REACTOR_PRODUCT_LIFE_S / step_s) as u32,
         confined: true,
@@ -488,7 +535,7 @@ pub fn ion_groups(
     };
     let neutrons = IonGroup {
         charge_per_mass: 0.0,
-        births: at_speed(&held.reactions, neutron_speed),
+        births: neutrons_from,
         confined: false,
         opposite: true,
         sample_steps: neutron_trail.0,
@@ -496,12 +543,12 @@ pub fn ion_groups(
         ..alphas.clone()
     };
     vec![
-        warm(DEUTERON, room[0], 1),
-        warm(TRITON, room[1], 2),
+        warm(DEUTERON, room[0], 1, deuterium),
+        warm(TRITON, room[1], 2, tritium),
         alphas,
         neutrons,
         // The products' seed is 3, and which are let be born goes by the next number.
-        warm(ALPHA, room[2], 5),
+        warm(ALPHA, room[2], 5, ash),
     ]
 }
 
@@ -649,42 +696,55 @@ pub fn streak_counts(settings: &ReactorSettings, life: &Lifecycle, leaving: &Con
     [d, t, he, blown.min(gas)]
 }
 
-/// Write the streaks and the pellets as they are now.
-fn write_streaks(view: &ReactorView, counts: [u32; 4]) {
-    let scale = vessel_scale(&view.burn.discharge.machine);
+/// Where the streaks of what goes in and out are drawn from: what leaves (deuterium, tritium, helium), gas, pellets.
+pub fn streak_buffers(gpu: &GpuDevice) -> [Buffer; 5] {
+    REACTOR_STREAK_ROOM.map(|room| {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("reactor streaks"),
+            size: u64::from(room * REACTOR_STREAK_PIECES as u32) * SEGMENT_BYTES,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    })
+}
+
+/// Write the streaks and the pellets to `buffers` as they are at `flow_s`: so many of each on their `[exhaust, gas]` ways, in a machine `scale` times ITER, cut open or not.
+pub fn write_streaks(
+    gpu: &GpuDevice,
+    buffers: &[Buffer; 5],
+    ways: [&[Path]; 2],
+    flights: &[Flight],
+    counts: [u32; 4],
+    (flow_s, scale, cut_open): (f64, f64, bool),
+) {
     let (long_m, pellet_m) = REACTOR_STREAK_LONG_M;
     let write = |buffer: &Buffer, floats: &[f32]| {
         let bytes: Vec<u8> = floats.iter().flat_map(|v| v.to_le_bytes()).collect();
-        view.gpu.queue.write_buffer(buffer, 0, &bytes);
+        gpu.queue.write_buffer(buffer, 0, &bytes);
     };
     for (kind, count) in counts.into_iter().enumerate() {
-        let paths = if kind == 3 {
-            &view.held.gas
-        } else {
-            &view.held.exhaust
-        };
+        let paths = ways[usize::from(kind == 3)];
         let room = REACTOR_STREAK_ROOM[kind] as usize;
         let segments = streaks(
             paths,
             count as usize,
             room,
             kind,
-            view.flow_s,
+            flow_s,
             (REACTOR_STREAK_M_S * scale, long_m * scale),
-            view.settings.cut_open,
+            cut_open,
         );
-        write(&view.drawn.streaks[kind], &segments);
+        write(&buffers[kind], &segments);
     }
     let room = REACTOR_STREAK_ROOM[4] as usize;
-    let mut pellets: Vec<f32> = view
-        .flights
+    let mut pellets: Vec<f32> = flights
         .iter()
         .rev()
         .take(room)
         .flat_map(|f| f.segments(pellet_m * scale))
         .collect();
     pellets.resize(room * REACTOR_STREAK_PIECES * SEGMENT_FLOATS, 0.0);
-    write(&view.drawn.streaks[4], &pellets);
+    write(&buffers[4], &pellets);
 }
 
 /// Write `held`'s field lines where they are drawn from.
@@ -744,7 +804,7 @@ pub fn reactor_look_system(
 }
 
 /// Shown or hidden.
-fn shown(visible: bool) -> Visibility {
+pub(super) fn shown(visible: bool) -> Visibility {
     if visible {
         Visibility::Inherited
     } else {
@@ -760,6 +820,67 @@ fn asks(discharge: &Discharge, heat: Heat) -> Asked {
         machine.current_a,
         discharge.mean_pressure_pa(heat),
     ]
+}
+
+/// The daylight in a machine `scale` times as large as ITER, and a camera at the first of `seen` that looks at the second.
+fn light_and_watch(
+    commands: &mut Commands,
+    settings: &ReactorSettings,
+    camera: Option<Res<CameraSettings>>,
+    (eye, target): (Vec3, Vec3),
+    scale: f32,
+    scope: &StateScoped<Showing>,
+) {
+    for (from, lux) in [
+        (Vec3::new(1.0, 0.9, 0.7), 5000.0),
+        (Vec3::new(0.3, 0.4, -1.0), 1500.0),
+    ] {
+        commands.spawn((
+            DirectionalLightBundle {
+                directional_light: DirectionalLight {
+                    illuminance: lux,
+                    shadows_enabled: false,
+                    ..default()
+                },
+                transform: Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y),
+                ..default()
+            },
+            scope.clone(),
+        ));
+    }
+
+    let (yaw, pitch) = yaw_pitch(target - eye);
+    let mut controller = camera
+        .map(|settings| settings.controller())
+        .unwrap_or_default();
+    controller.move_speed = settings.camera_speed_m_s * scale;
+    controller.yaw = yaw;
+    controller.pitch = pitch;
+    commands.spawn((
+        Camera3dBundle {
+            camera: Camera {
+                hdr: true,
+                ..default()
+            },
+            transform: Transform::from_translation(eye).with_rotation(Quat::from_euler(
+                EulerRot::YXZ,
+                yaw,
+                pitch,
+                0.0,
+            )),
+            projection: PerspectiveProjection {
+                near: 0.02 * scale,
+                far: 400.0 * scale,
+                ..default()
+            }
+            .into(),
+            ..default()
+        },
+        BloomSettings::NATURAL,
+        controller,
+        OwnSpeed,
+        scope.clone(),
+    ));
 }
 
 /// Build the reactor if the app has just switched to it. If it cannot run, a [`ReactorProblem`] says
@@ -809,6 +930,20 @@ pub fn spawn_reactor_system(
                 .into(),
         );
     };
+    let (eye, target) = seen_from(Look::Machine, &settings.tokamak());
+    let scale = vessel_scale(&settings.tokamak()) as f32;
+    if settings.machine.is_stellarator() {
+        // It has a scene of its own, once it has been worked out.
+        light_and_watch(
+            &mut commands,
+            &settings,
+            camera,
+            (eye, target),
+            scale,
+            &scope,
+        );
+        return begin_stellarator(&mut commands, &settings, gpu, scope);
+    }
     // The plasma's volume is its shape's, whatever its field and pressure: any balance gives it.
     let kev = settings.start_kev;
     let shape =
@@ -844,7 +979,6 @@ pub fn spawn_reactor_system(
     for (group, count) in [DEUTERIUM, TRITIUM, ASH].into_iter().zip(drawn_ions) {
         ions.set_active(group, count);
     }
-    let scale = vessel_scale(&discharge.machine) as f32;
     let vessel = Vessel::of(&discharge.machine);
     bevy::log::info!(
         "reactor: {}, {} fuel ions, a step of {:.2e} s, on {}",
@@ -872,6 +1006,11 @@ pub fn spawn_reactor_system(
         if part == ReactorPart::Machine {
             cut = Some(Arc::new(VesselCut::new(&model)));
         }
+        let model = if discharge.machine.is_hybrid() {
+            Arc::new(refit(&model, &discharge.machine))
+        } else {
+            model
+        };
         let corners = machine_corners(&model, &vessel);
         for (material, mesh) in model_parts(&model, &corners, 1.0 / scale) {
             let look = &model.materials[material];
@@ -892,6 +1031,39 @@ pub fn spawn_reactor_system(
                 scope.clone(),
             ));
         }
+    }
+
+    // The hybrid's coils are its own.
+    if discharge.machine.is_hybrid() {
+        cut = cut.map(|cut| Arc::new(recut(&cut, &discharge.machine)));
+        let steel = steel_meshes(None).map(|mesh| meshes.add(mesh));
+        let solid = materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.55,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        });
+        let [rings, rings_lid] = rings_meshes().map(|mesh| meshes.add(mesh));
+        let [beside, lid] = steel.clone();
+        for (mesh, part) in [
+            (beside, ReactorPart::Machine),
+            (lid, ReactorPart::Lid),
+            (rings, ReactorPart::Machine),
+            (rings_lid, ReactorPart::Lid),
+        ] {
+            commands.spawn((
+                PbrBundle {
+                    mesh,
+                    material: solid.clone(),
+                    visibility: shown(part.is_shown(&settings)),
+                    ..default()
+                },
+                part,
+                scope.clone(),
+            ));
+        }
+        commands.insert_resource(HybridSteel::new(steel));
     }
 
     // The water that cools it.
@@ -960,14 +1132,7 @@ pub fn spawn_reactor_system(
     write_lines(&gpu, &lines, &held);
     let magnets = DrawnMagnets::new(&settings.tokamak(), &mut meshes);
     let pieces = REACTOR_STREAK_PIECES as u32;
-    let streak_buffers = REACTOR_STREAK_ROOM.map(|room| {
-        gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("reactor streaks"),
-            size: u64::from(room * pieces) * SEGMENT_BYTES,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })
-    });
+    let streak_buffers = streak_buffers(&gpu);
     if let Some(mut segment_materials) = segment_materials {
         let crowd = (REACTOR_LOOK_IONS / settings.fuel_ions as f32).min(4.0);
         let trails = [
@@ -1155,57 +1320,14 @@ pub fn spawn_reactor_system(
         ));
     }
 
-    for (from, lux) in [
-        (Vec3::new(1.0, 0.9, 0.7), 5000.0),
-        (Vec3::new(0.3, 0.4, -1.0), 1500.0),
-    ] {
-        commands.spawn((
-            DirectionalLightBundle {
-                directional_light: DirectionalLight {
-                    illuminance: lux,
-                    shadows_enabled: false,
-                    ..default()
-                },
-                transform: Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y),
-                ..default()
-            },
-            scope.clone(),
-        ));
-    }
-
-    let (eye, target) = seen_from(Look::Machine, &settings.tokamak());
-    let (yaw, pitch) = yaw_pitch(target - eye);
-    let mut controller = camera
-        .map(|settings| settings.controller())
-        .unwrap_or_default();
-    controller.move_speed = settings.camera_speed_m_s * scale;
-    controller.yaw = yaw;
-    controller.pitch = pitch;
-    commands.spawn((
-        Camera3dBundle {
-            camera: Camera {
-                hdr: true,
-                ..default()
-            },
-            transform: Transform::from_translation(eye).with_rotation(Quat::from_euler(
-                EulerRot::YXZ,
-                yaw,
-                pitch,
-                0.0,
-            )),
-            projection: PerspectiveProjection {
-                near: 0.02 * scale,
-                far: 400.0 * scale,
-                ..default()
-            }
-            .into(),
-            ..default()
-        },
-        BloomSettings::NATURAL,
-        controller,
-        OwnSpeed,
-        scope,
-    ));
+    light_and_watch(
+        &mut commands,
+        &settings,
+        camera,
+        (eye, target),
+        scale,
+        &scope,
+    );
 
     let does = loads(&now, &held, &life, &burn);
     commands.insert_resource(ReactorView {
@@ -1329,7 +1451,7 @@ impl ReactorView {
             None => self.asked.clone(),
         };
         if guarded {
-            self.settings = self.protection.hold_back(self.settings.clone());
+            self.settings = self.protection.hold_back(self.settings.clone(), 0.0);
         }
         self.settings.lifecycle(self.held.equilibrium.volume_m3())
     }
@@ -1545,7 +1667,7 @@ pub fn run_reactor_system(
             [
                 x.hypot(z),
                 y,
-                REACTOR_TUBE_DEG.to_radians(),
+                tube_rad(&view.settings.tokamak()),
                 REACTOR_CLOUD_M * scale,
             ]
             .map(|v| v as f32)
@@ -1562,7 +1684,14 @@ pub fn run_reactor_system(
         let leaving = life.leaving_per_s(&view.burn.plasma);
         streak_counts(&view.settings, &life, &leaving)
     };
-    write_streaks(view, streaks);
+    write_streaks(
+        &view.gpu,
+        &view.drawn.streaks,
+        [&view.held.exhaust, &view.held.gas],
+        &view.flights,
+        streaks,
+        (view.flow_s, scale, view.settings.cut_open),
+    );
     if view.settings.show_water {
         let made = view
             .burn

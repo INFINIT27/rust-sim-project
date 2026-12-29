@@ -181,6 +181,8 @@ The fusion reactor, gone through on 2026-12-28.
 | `part:Fuel` where an ion goes | `plasma::equilibrium` | `an_ion_goes_where_the_exact_field_takes_it` | as that test says |
 | `part:Alphas` where they are born | `plasma::fusion` | `ions_are_born_hot_in_every_direction_and_where_they_should_be` | as that test says |
 | `part:Neutrons` how many | the fusion power | `as_many_reactions_show_as_the_power_says` | exact, up to the most there is room for |
+| `panel:drive` how long the solenoid lasts if the waves fall short | `plasma::current`, `fluids::pulse` | `what_the_waves_do_not_drive_uses_the_solenoid_up_over_hours` | as that test says; the waves reckoned drive `0.51`, and the best measured `0.35`, which is enough for the third: `only_the_third_burns_without_end_on_waves_no_better_than_measured` |
+| `panel:solenoid` the field its winding is in, and what it bears | `reactor_frame::solenoid_bears` | `the_solenoid_of_the_third_is_strained_far_less_than_iters` | against ITER's by the same sum; what it may bear was not found |
 | `part:Exhaust` where it goes | `reactor_flow` | `the_exhaust_goes_from_the_plates_to_the_pumps_through_no_wall` | meets no wall |
 | `part:Exhaust` how fast it goes | nothing | not held: gas is drawn slower than plasma by a chosen share | |
 | `part:FieldLines` | `plasma::equilibrium` | `what_is_drawn_lies_where_it_is_reckoned_to` | `1e-5` of the flux |
@@ -218,3 +220,76 @@ The fusion reactor, gone through on 2026-12-28.
 | `member:InnerWall` | `plasma::structure` | `its_inner_wall_is_strained_about_as_published` | as that test says |
 | `member:Carrier` the push on it | `plasma::structure` | `iters_halo_current_pushes_as_hard_as_is_published` | as that test says |
 | `member:Struts` | `reactor_frame::struts_pa` | not held: no reference found | |
+| `member:Shell` between the hybrid's coils | `plasma::cage` | `how_hard_its_steel_is_strained_goes_to_the_panel` | that it is told and under its limit; a first check by beams, no reference found |
+
+### Our hybrid
+
+Built on 2026-12-29: the slim tokamak with its main coils bent. Its scene and panels are the tokamaks', above; what is its own is here. That twist from coils adds to a current's, and that the plasma keeps its shape and holds its heat as the slim one's does, is **taken**, and not held.
+
+| Shown | Reckoned by | Held by | Within |
+| --- | --- | --- | --- |
+| `mix:coils` its cases | `plasma::twisters` | `its_cases_are_drawn_round_the_coils_whose_field_is_reckoned` | 1 mm |
+| `mix:shell` the shell between them | `plasma::cage` | `as_much_shell_is_drawn_as_was_reckoned` | exact |
+| `mix:rings` its rings and solenoid | `hybrid::windings` | `what_goes_round_its_axis_is_drawn_where_its_field_is_reckoned_from` | 1 mm |
+| `mix:rings` where they are cut | the opening | `its_rings_are_cut_out_of_the_opening_and_its_solenoid_is_not` | `0.001` of a turn's angle |
+| `mix:lid` which coils are cut out | the opening | `what_is_cut_out_is_the_coils_in_the_opening` | 15% of their corners |
+| `mix:steel_colour` its steel's colours | `plasma::cage` | `it_is_coloured_by_its_own_strain_and_red_past_what_it_may_bear` | exact |
+| `mix:room` its cases beside each other | `hybrid::case_half_m` | `no_case_touches_the_next` | `4 cm` are left |
+| `mix:fittings` vessel, ducts, ports, valves, tube | `hybrid::refit` | `nothing_of_its_model_goes_through_a_case` | none does |
+| `mix:pipes` its water's and salt's | `fluids::reactor_water` | `none_of_its_pipes_goes_through_a_case` | `0.1 m` are left |
+| `mix:thickness` how finely its steel is cut | `plasma::cage` | `its_steel_holds_with_room_to_spare_however_finely_it_is_cut` | cases `0.76` to `0.84`, shell `0.60` |
+| `mix:twist` the twist it is said to have | `plasma::traced` | `its_coils_add_the_twist_it_is_given_and_leave_most_of_its_plasma_closed` | `0.001` |
+| `mix:closed` how much of it is closed | `plasma::traced` | `as_much_of_it_is_closed_as_the_panel_says` | 2% |
+| `mix:ions` the field its ions fly in | `hybrid::table` | `its_ions_fly_in_the_field_of_its_own_coils` | `0.2%` of the field |
+| `mix:helium` the share of the helium's energy lost | `compute::plasma_ions` | `the_hybrids_bent_coils_let_some_of_the_helium_out` | `55` to `85%` of it is seen in `30 ms`; the rest was seen once, in `0.4 s`, or is taken to follow |
+| `mix:field` the most field in its winding | `plasma::bent` | `the_most_field_in_its_winding_is_told_and_goes_with_its_field` | exact |
+| `mix:rows` its figures in the panel | the run | `what_the_hybrids_coils_do_is_told_and_of_no_other` | as written |
+| `mix:power` what it comes to | `reactor_compare` | `the_hybrids_table_is_what_comes_out` | as written |
+| `mix:lines` its field lines, glow and plates | the slim tokamak's field | not held: drawn as if its coils were flat; the real lines waver round these | |
+| `mix:tubes` its coils' field drawn, and its map | `B₀R₀/R` | not held: drawn as if it were even all round, which it is not by up to `17%` at the plasma's edge | |
+
+
+### Our stellarator
+
+Built on 2026-12-28. It has a scene and panels of its own; what it shares with the tokamaks is above. Its energy, its plasma's life and its power plant are the same sums as theirs.
+
+| Shown | Reckoned by | Held by | Within |
+| --- | --- | --- | --- |
+| `bent:shape` its plasma's edge | `plasma::stellarator`, a published shape | `the_glowing_edge_is_the_plasmas_edge` | `0.5%` of what is within |
+| `bent:coils` that they make that shape | `plasma::bent` | `hardly_any_of_the_field_goes_through_the_plasmas_edge` | as that test says |
+| `bent:twist` its twist, and that its lines close | `plasma::traced` | `lines_keep_to_surfaces_past_its_edge_and_wind_as_published` | as that test says |
+| `bent:lines` the field lines drawn | `plasma::traced` | `its_field_lines_stay_on_their_surfaces` | `2%` of the way out |
+| `bent:field` the field in the table | `plasma::bent` | `its_table_of_the_field_is_the_field` | as that test says |
+| `bent:ions` where an ion goes | `plasma::bent` | `an_ion_goes_where_bent_coils_take_it` | shader `1 mm`; the table `0.2%` of the way flown, less if finer |
+| `bent:helium` how much of the helium's energy gets out | the ions themselves | `bent_coils_let_some_of_the_helium_out` | its first `0.15 s`; the rest was followed once, to `0.3 s` |
+| `bent:helium_lands` where on the wall that lands | nothing | not held: it is spread evenly over the wall in the sums, and would not be | |
+| `bent:confinement` how long it holds its heat, and the most it can hold | the ISS04 fit and Sudo's limit, as Lion et al. 2025 give them | `it_holds_its_heat_and_its_density_by_the_published_fits` | the formulas; no machine of its size has been run |
+| `bent:pressure` the most pressure it can hold | nothing | not held: `3.5%` is chosen, and it is run at `1%` | |
+| `bent:pressure_field` what the plasma's pressure does to its field | nothing | not held: the field is the coils' alone, about a hundredth off | |
+| `bent:plates` where its plates are | `plasma::strikes` | `what_leaks_out_lands_on_stripes_that_do_not_mind_where_the_wall_is` | the same stripes wherever the wall is, as is published |
+| `bent:plates_steps` that they are not the sum's own doing | `plasma::strikes` | `steps_half_as_long_find_the_same_stripes` | steps half as long give their area to a twelfth |
+| `bent:plates_drawn` them on the wall | `stellarator_parts` | `its_plates_are_drawn_where_the_heat_was_reckoned_to_land` | exact |
+| `bent:divertor` the heat on them | a published simulation of another stellarator, with islands | `its_plates_bear_the_heat_once_half_of_it_is_radiated` | the sum by hand; that it is so in ours is not held, and the lines followed here have it ten times as wide |
+| `bent:divertor_most` the heat for each metre of its ring | nothing | not held: the third reactor's is taken | |
+| `bent:fittings` what goes through between its coils | the coils' own cases, and the shell | `what_goes_in_and_out_clears_the_steel_and_each_other` | clear by `0.1 m`; what neutrons do through them is not reckoned |
+| `bent:mouths` their mouths in the wall | `stellarator_parts` | `a_mouth_is_as_wide_as_its_duct_and_on_the_wall` | on the wall |
+| `bent:pellet` a pellet's way and how deep it gets | `plasma::pellet`, as the tokamaks' | `a_pellet_boils_away_in_its_plasma_and_a_larger_one_goes_deeper` | as the tokamaks' is; that it drifts back out from this side is not reckoned |
+| `bent:exhaust` what leaves, to the pumps | `stellarator_parts` | `what_leaks_out_is_led_from_the_edge_over_a_plate_to_a_pump` | that it goes so; which pump takes how much is chosen |
+| `bent:salt` its salt | `reactor_water::salt_kg_s` | `its_salt_carries_all_the_heat_in_below_and_out_above` | as much as is needed; that it goes evenly and warms evenly is taken |
+| `bent:hub_strain` the hub's hardest place | `plasma::cage` | not held: it rises by a tenth each time it is cut twice as fine, from `0.27` to `0.31` | |
+| `bent:steel` the strain of its cases, shell and hub | `plasma::cage` | `its_steel_holds_its_coils_with_a_tenth_to_spare` | under `0.9`; the beams are checked against textbook ones by `a_bent_beam_pressed_out_of_its_plane_twists_and_bends` |
+| `bent:steel_reference` the same against another's sum | nothing | not held: no published cage was found to work out again; it is a first check, not a design | |
+| `bent:steel_colour` the steel's colours in the scene | `stellarator_shape` | `steel_is_coloured_by_its_own_strain_and_red_past_what_it_may_bear` | exact |
+| `bent:lid` the piece cut out | the coils' own places | `what_is_cut_out_is_the_same_piece_that_is_put_back` | the opening's edges |
+| `cut:Plasma` where it is in the two cuts | `stellarator_shape` | `a_cut_has_the_plasma_the_blanket_and_the_steel_each_in_its_place` | `2%` of its area; the field `0.1%` |
+| `cut:Plate` a plate of its divertor | `stellarator_shape` | `a_cut_has_the_plasma_the_blanket_and_the_steel_each_in_its_place` | each square is before a plate; drawn deeper than it is |
+| `cut:Shell` | `stellarator_shape` | `a_cut_has_the_plasma_the_blanket_and_the_steel_each_in_its_place` | that it is there, and strained |
+| `cut:Coil` | `stellarator_shape` | `a_cut_has_the_plasma_the_blanket_and_the_steel_each_in_its_place` | that each square of it is strained |
+| `cut:Blanket` | `stellarator_shape` | `a_cut_has_the_plasma_the_blanket_and_the_steel_each_in_its_place` | that it is there, and larger than the plasma |
+| `cut:Nothing` what is left | `stellarator_shape` | `a_cut_has_the_plasma_the_blanket_and_the_steel_each_in_its_place` | what is no part |
+| `bent:cut_colours` how they are coloured | the run | `a_cut_shows_each_part_in_its_own_colour_on_every_page` | exact |
+| `bent:rows` the panel's figures | `stellarator_run` | `the_rows_are_of_the_run_and_go_with_its_plasma` | as written; the helium's heat is counted to `0.2%` |
+| `bent:run` that it burns on as it was designed to | `fluids::stellarator` | `it_lights_itself_and_then_burns_on_as_designed` | `2%` of the power, another way of running it |
+| `bent:warnings` that no limit is passed as it burns | the run | `no_limit_is_passed_however_short_a_frame_is` | none, by steps from `1/144` to `0.1 s` |
+| `bent:beside` it against the slim tokamak | `reactor_compare` | `it_is_held_against_the_tokamak_of_its_size_as_that_was_kept` | the other's figures to `3%` |
+| `bent:hub` how thick the hub's fins are drawn | `plasma::cage` | not held: the share of a case's width it leans on is used for the whole way to the axis | |

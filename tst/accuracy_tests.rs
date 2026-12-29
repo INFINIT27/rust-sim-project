@@ -8,10 +8,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The names a section has to have, as `kind:name`, of an experiment gone through: an enum's variants, by its file and its name.
-const REACTOR_ENUMS: [(&str, &str, &str); 3] = [
+const REACTOR_ENUMS: [(&str, &str, &str); 4] = [
     ("part", "src/render/reactor.rs", "ReactorPart"),
     ("member", "src/projects/fluids/reactor_frame.rs", "Member"),
     ("page", "src/projects/fluids/reactor.rs", "CutPage"),
+    ("cut", "src/projects/fluids/stellarator_shape.rs", "CutPart"),
 ];
 /// And the materials of its models.
 const REACTOR_MODELS: [&str; 4] = ["reactor", "reactor_lid", "reactor_long", "reactor_long_lid"];

@@ -19,8 +19,12 @@ pub struct FieldTable {
     pub corner_m: [f64; 2],
     /// Between nodes, along `R` and `Z`.
     pub spacing_m: [f64; 2],
+    /// Layers round one of the parts of the ring that are alike, evenly from its start: `1` where it is alike all round.
+    pub layers: usize,
+    /// How many such parts there are.
+    pub alike: usize,
     /// `(B_R, B_φ, B_Z)` in tesla and the normalised flux (`1` at the plasma's edge, at least `1`
-    /// outside it), `R` running fastest.
+    /// outside it), `R` running fastest and the layers slowest.
     pub nodes: Vec<[f32; 4]>,
 }
 
@@ -28,11 +32,19 @@ impl FieldTable {
     /// `equilibrium`'s field over the box round its plasma and `margin_m` more on every side (less
     /// towards the axis if the hole in the middle is too small for it).
     pub fn new(equilibrium: &Equilibrium, margin_m: f64) -> Self {
+        Self::of_size(
+            equilibrium,
+            margin_m,
+            [FIELD_TABLE_COLUMNS, FIELD_TABLE_ROWS],
+        )
+    }
+
+    /// The same with `size` nodes along `R` and `Z`.
+    pub fn of_size(equilibrium: &Equilibrium, margin_m: f64, size: [usize; 2]) -> Self {
         let machine = equilibrium.machine();
         let (r0, a) = (machine.major_radius_m, machine.minor_radius_m);
         let half = a * machine.elongation + margin_m;
         let first = (r0 - a - margin_m).max(0.5 * (r0 - a));
-        let size = [FIELD_TABLE_COLUMNS, FIELD_TABLE_ROWS];
         let spacing_m = [
             (r0 + a + margin_m - first) / (size[0] - 1) as f64,
             2.0 * half / (size[1] - 1) as f64,
@@ -58,14 +70,50 @@ impl FieldTable {
             size,
             corner_m,
             spacing_m,
+            layers: 1,
+            alike: 1,
             nodes,
         }
     }
 
+    /// The field and how far out it is at `(R, Z)` and `phi` round, between the nodes as the shader reads it: `[[B_R, B_φ, B_Z], [level, 0, 0]]`.
+    pub fn between(&self, [r, z]: [f64; 2], phi: f64) -> [[f64; 3]; 2] {
+        let place = |at: f64, axis: usize| {
+            let nodes = (at - self.corner_m[axis]) / self.spacing_m[axis];
+            let low = nodes.floor().clamp(0.0, (self.size[axis] - 2) as f64);
+            (low as usize, (nodes - low).clamp(0.0, 1.0))
+        };
+        let ((i, x), (j, y)) = (place(r, 0), place(z, 1));
+        let layer =
+            (phi / std::f64::consts::TAU * self.alike as f64).rem_euclid(1.0) * self.layers as f64;
+        let low = layer as usize % self.layers;
+        let node = |k: usize, j: usize, i: usize, n: usize| {
+            f64::from(self.nodes[(k * self.size[1] + j) * self.size[0] + i][n])
+        };
+        let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
+        let of = |n: usize| {
+            let flat = |k: usize| {
+                mix(
+                    mix(node(k, j, i, n), node(k, j, i + 1, n), x),
+                    mix(node(k, j + 1, i, n), node(k, j + 1, i + 1, n), x),
+                    y,
+                )
+            };
+            mix(flat(low), flat((low + 1) % self.layers), layer.fract())
+        };
+        [[of(0), of(1), of(2)], [of(3), 0.0, 0.0]]
+    }
+
     /// The strongest field at any node: what an ion turns fastest in.
     pub fn strongest_t(&self) -> f64 {
+        self.strongest_within_t(f32::INFINITY)
+    }
+
+    /// The strongest at any no further out than `level`: where a corner of the table is beside a coil, no ion that is held gets there.
+    pub fn strongest_within_t(&self, level: f32) -> f64 {
         self.nodes
             .iter()
+            .filter(|n| n[3] <= level)
             .map(|n| {
                 f64::from(n[0])
                     .hypot(f64::from(n[1]))

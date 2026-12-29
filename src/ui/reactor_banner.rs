@@ -150,6 +150,16 @@ pub fn reactor_banner_system(
     };
     let now = criticals(&view.settings, &view.held, &view.burn, &view.loads);
     let told = notice(view.pulse.as_ref(), &view.protection, &view.burn);
+    show_banner(contexts.ctx_mut(), &mut said, now, told);
+}
+
+/// The banner with what is critical `now`, or was a moment ago as `said` has it, and what is `told`; nothing, if there is neither.
+pub(super) fn show_banner(
+    context: &mut egui::Context,
+    said: &mut Said,
+    now: Vec<Critical>,
+    told: Option<Notice>,
+) {
     let mut lines: Vec<(String, String)> = said
         .follow(now)
         .iter()
@@ -170,7 +180,6 @@ pub fn reactor_banner_system(
         (false, false) => ((96, 62, 6), (255, 190, 70)),
         (false, true) => ((18, 48, 84), (120, 180, 240)),
     };
-    let context = contexts.ctx_mut();
     let (wide, align) = banner_place(context.screen_rect().width());
     egui::Area::new(egui::Id::new(REACTOR_BANNER))
         .anchor(

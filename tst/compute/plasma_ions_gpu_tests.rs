@@ -7,10 +7,13 @@
 //! feature (the default); see `tst/README.md`.
 
 use super::*;
+use crate::physics_utils::plasma::bent::field_t;
 use crate::physics_utils::plasma::constants::{ALPHA, DEUTERON, ITER, JOULES_PER_KEV};
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::physics_utils::plasma::orbit::{self, Particle, Species};
+use crate::physics_utils::plasma::stellarator::{coils, Inside};
 use crate::physics_utils::plasma::tables::births;
+use crate::projects::fluids::reactor::{fusion_at, ReactorMachine, ReactorSettings};
 use bevy::math::DVec3;
 
 fn device() -> GpuDevice {
@@ -35,6 +38,7 @@ fn group(e: &Equilibrium, species: Species, kev: f64, thermal: bool, count: u32)
             .iter()
             .map(|b| [b.r_m, b.z_m, speed].map(|v| v as f32))
             .collect(),
+        around: Vec::new(),
         thermal,
         life_steps: 0,
         confined: true,
@@ -160,7 +164,7 @@ fn without_the_plasmas_current_the_alphas_are_lost() {
     let crossing = height / (0.5 * speed * speed / turning);
     p.submit(1);
     while p.time_s() < 1.05 * crossing {
-        p.submit(200);
+        p.submit(500);
     }
     // Every one has been lost, and another born.
     assert!(p.read_ions(0).iter().all(|i| i.births > 1));
@@ -436,4 +440,222 @@ fn fuel_let_in_cold_warms_evenly_to_the_heat_of_the_rest() {
     }
     all(&speeds(&p), 1.0);
     healthy(&p);
+}
+
+/// Our stellarator's coils, and what is inside them in a table of so many nodes across and layers round.
+fn stellarator(
+    across: usize,
+    round: usize,
+) -> (Vec<crate::physics_utils::plasma::bent::BentCoil>, Inside) {
+    let coils = coils(13.0, 8.3, 20.0e6);
+    let field = |at| field_t(&coils, at);
+    let inside = Inside::new(13.0, &field, [across, across], round, 0.3).unwrap();
+    (coils, inside)
+}
+
+/// `species` born in it, as [`group`].
+fn group_in(inside: &Inside, species: Species, kev: f64, thermal: bool, count: u32) -> IonGroup {
+    let born = inside.births(8192, |x| 1.0 - x);
+    let mut group = group(&iter(), species, kev, thermal, count);
+    let speed = group.births[0][2];
+    group.births = born
+        .iter()
+        .map(|b| [b.0[0] as f32, b.0[1] as f32, speed])
+        .collect();
+    group.around = born.iter().map(|b| b.0[2] as f32).collect();
+    group
+}
+
+/// Where the ion of `from` is after `steps` in the field `magnetic_t`, pushed in `f64`.
+fn pushed(
+    species: Species,
+    from: (DVec3, DVec3),
+    (step_s, steps): (f64, usize),
+    magnetic_t: &dyn Fn(DVec3) -> DVec3,
+) -> DVec3 {
+    let mut ion = Particle {
+        species,
+        position_m: from.0,
+        velocity_m_s: from.1,
+    };
+    for _ in 0..steps {
+        ion.step(step_s, DVec3::ZERO, magnetic_t(ion.position_m));
+    }
+    ion.position_m
+}
+
+#[test]
+fn an_ion_goes_where_bent_coils_take_it() {
+    let (coils, inside) = stellarator(97, 96);
+    let coarse = stellarator(49, 48).1;
+    let step = orbit::step_s(ALPHA, inside.table.strongest_within_t(1.4));
+    // The app's `y` is up, and its `z` the ring's `−y`.
+    let exact_t = |p: DVec3| {
+        let [x, y, z] = field_t(&coils, [p.x, -p.z, p.y]);
+        DVec3::new(x, z, -y)
+    };
+    let in_table_t = |table: &FieldTable, p: DVec3| {
+        let (r, phi) = (p.x.hypot(p.z), (-p.z).atan2(p.x));
+        let [[out, along, up], _] = table.between([r, p.y], phi);
+        let (sin, cos) = phi.sin_cos();
+        DVec3::new(out * cos - along * sin, up, -(out * sin + along * cos))
+    };
+    let steps = 4000;
+    for (species, kev, thermal) in [(DEUTERON, 10.0, true), (ALPHA, 3_500.0, false)] {
+        let groups = vec![group_in(&inside, species, kev, thermal, 32)];
+        let mut p = GpuPlasma::new(device(), &inside.table, step, groups).unwrap();
+        p.submit(1);
+        let start = p.read_ions(0);
+        for _ in 0..steps / 100 {
+            p.submit(100);
+        }
+        let end = p.read_ions(0);
+        let (mut shader, mut tabled, mut coarser, mut flown) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+        for (from, to) in start.iter().zip(&end) {
+            assert_eq!(to.births, from.births);
+            let begun = (vector(from.position_m), vector(from.velocity_m_s));
+            let push =
+                |field: &dyn Fn(DVec3) -> DVec3| pushed(species, begun, (step, steps), field);
+            let twin = push(&|p| in_table_t(&inside.table, p));
+            let exact = push(&exact_t);
+            shader = shader.max((twin - vector(to.position_m)).length());
+            tabled = tabled.max((twin - exact).length());
+            let rough = push(&|p| in_table_t(&coarse.table, p));
+            coarser = coarser.max((rough - exact).length());
+            flown = flown.max(begun.1.length() * step * steps as f64);
+        }
+        println!("{species:?}, {flown:.1} m: the shader is off by {shader:.5} m, the table by {tabled:.4} m, one half as fine by {coarser:.4} m");
+        healthy(&p);
+        // The shader does what its twin does; and the table is near enough to the coils, and nearer the finer it is.
+        assert!(shader < 1.0e-3, "{species:?}: {shader} m");
+        assert!(
+            tabled < 2.0e-3 * flown,
+            "{species:?}: {tabled} m of {flown}"
+        );
+        assert!(
+            coarser > 2.0 * tabled,
+            "{species:?}: {coarser} m, {tabled} m"
+        );
+    }
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "a long GPU run; runs with the heavy-tests feature"
+)]
+fn bent_coils_let_some_of_the_helium_out() {
+    // A finer table than the app's: what gets out is not to be the table's doing.
+    let (_, inside) = stellarator(145, 144);
+    let machine = ReactorMachine::Stellarator;
+    let run = ReactorSettings::default().with_machine(machine);
+    let d = run.discharge(1240.0);
+    let step = orbit::step_s(ALPHA, inside.table.strongest_within_t(1.4));
+    let mut alphas = group(&iter(), ALPHA, 3_500.0, false, 2048);
+    let born = inside.births(8192, |x| fusion_at(&d, 6.8, x) / fusion_at(&d, 6.8, 0.0));
+    let speed = alphas.births[0][2];
+    alphas.births = born
+        .iter()
+        .map(|b| [b.0[0] as f32, b.0[1] as f32, speed])
+        .collect();
+    alphas.around = born.iter().map(|b| b.0[2] as f32).collect();
+    let mut p = GpuPlasma::new(device(), &inside.table, step, vec![alphas]).unwrap();
+    p.submit(1);
+    let start = p.read_ions(0);
+    let mut lost_s: Vec<Option<f64>> = vec![None; start.len()];
+    // Those lost by then took most of what is ever lost: in 0.3 s, 9.6% of the energy (of 4096), and 8.6% by now.
+    while p.time_s() < 0.15 {
+        for _ in 0..40 {
+            p.submit(1000);
+        }
+        for (when, (a, b)) in lost_s.iter_mut().zip(start.iter().zip(&p.read_ions(0))) {
+            if when.is_none() && a.births != b.births {
+                *when = Some(p.time_s());
+            }
+        }
+    }
+    // An alpha gives its energy up as `e^{−2t/τ}`, in `τ = 0.25 s`.
+    let energy: f64 = lost_s
+        .iter()
+        .flatten()
+        .map(|t| (-2.0 * t / 0.25).exp())
+        .sum();
+    let share = energy / lost_s.len() as f64;
+    println!("{share:.3} of the energy out by {:.3} s", p.time_s());
+    let reckoned = machine.tokamak().loses_helium;
+    // No more than is reckoned with, and most of it: by the scatter of two thousand, some one part in a hundred.
+    assert!((0.7 * reckoned..reckoned).contains(&share), "{share}");
+    healthy(&p);
+}
+
+/// The share of their energy that newly made alphas take out of `machine`'s plasma: from `count`, flown for `for_s`. Each gives it up as `e^{−2t/τ}`, and is lost at its first step over the edge.
+fn helium_out(
+    machine: ReactorMachine,
+    table: &FieldTable,
+    plasma: &Equilibrium,
+    count: u32,
+    for_s: f64,
+) -> f64 {
+    let run = ReactorSettings::default().with_machine(machine);
+    let d = run.discharge(1500.0);
+    let kev = 11.0;
+    let slowing_s =
+        crate::physics_utils::plasma::collisions::slowing_s(ALPHA, d.electron_density_m3, kev);
+    let step = orbit::step_s(ALPHA, table.strongest_within_t(1.4));
+    let mut alphas = group(plasma, ALPHA, 3_500.0, false, count);
+    let speed = alphas.births[0][2];
+    alphas.births = births(plasma, 8192, |x| fusion_at(&d, kev, x))
+        .iter()
+        .map(|b| [b.r_m as f32, b.z_m as f32, speed])
+        .collect();
+    let mut p = GpuPlasma::new(device(), table, step, vec![alphas]).unwrap();
+    p.submit(1);
+    let start = p.read_ions(0);
+    let mut lost_s: Vec<Option<f64>> = vec![None; start.len()];
+    while p.time_s() < for_s {
+        for _ in 0..20 {
+            p.submit(1000);
+        }
+        for (when, (a, b)) in lost_s.iter_mut().zip(start.iter().zip(&p.read_ions(0))) {
+            if when.is_none() && a.births != b.births {
+                *when = Some(p.time_s());
+            }
+        }
+    }
+    let out = |by: f64| {
+        lost_s
+            .iter()
+            .flatten()
+            .filter(|t| **t < by)
+            .map(|t| (-2.0 * t / slowing_s).exp())
+            .sum::<f64>()
+            / f64::from(count)
+    };
+    println!(
+        "{machine:?}: slowed in {slowing_s:.2} s; out by {:.3?}: {:.4?}",
+        [0.02, 0.1, 0.3, 0.6, 1.0].map(|s| s * for_s),
+        [0.02, 0.1, 0.3, 0.6, 1.0].map(|s| out(s * for_s))
+    );
+    out(for_s)
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "a long GPU run; runs with the heavy-tests feature"
+)]
+fn the_hybrids_bent_coils_let_some_of_the_helium_out() {
+    use crate::projects::fluids::constants::{
+        REACTOR_HYBRID, REACTOR_HYBRID_TABLE, REACTOR_MARGIN,
+    };
+    let plasma = Equilibrium::with_mean_pressure(REACTOR_HYBRID, 2.6e5).unwrap();
+    let margin_m = REACTOR_MARGIN * REACTOR_HYBRID.minor_radius_m;
+    let bent = crate::projects::fluids::hybrid::table(&plasma, margin_m, REACTOR_HYBRID_TABLE);
+    let flat = FieldTable::new(&plasma, margin_m);
+    let [bent, flat] = [(&bent, 0.03), (&flat, 0.01)]
+        .map(|(t, for_s)| helium_out(ReactorMachine::Hybrid, t, &plasma, 2048, for_s));
+    // Two thirds of what is reckoned with get out by then, and the same plasma held evenly keeps them all.
+    let reckoned = REACTOR_HYBRID.loses_helium;
+    assert!((0.55 * reckoned..0.85 * reckoned).contains(&bent), "{bent}");
+    assert!(flat.abs() < 0.005, "{flat}");
 }

@@ -149,6 +149,8 @@ pub struct PowerFlow {
     pub fusion_w: f64,
     /// The share of it that stays, in fast helium nuclei.
     pub charged_w: f64,
+    /// What of that flies out before it has slowed down ([`Tokamak::loses_helium`]).
+    pub escaped_w: f64,
     /// What those give the electrons as they slow down.
     pub fast_to_electrons_w: f64,
     /// And the ions.
@@ -422,6 +424,9 @@ impl Discharge {
     /// The power leaking across the field from `thermal_j` of heat: `W = P τ_E(P)` solved for `P`.
     pub fn leaked_w(&self, thermal_j: f64) -> f64 {
         let m = &self.machine;
+        if m.is_stellarator() {
+            return self.leaked_bent_w(thermal_j);
+        }
         let area = self.area_elongation();
         let current_ma = m.current_a * 1.0e-6;
         let line_m3 = self.line_density_m3();
@@ -456,6 +461,21 @@ impl Discharge {
         1.0e6 * held.powf(1.0 / (1.0 - falls))
     }
 
+    /// That of a stellarator. It holds its heat by another fit, ISS04, which has its twist where a tokamak's has its current:
+    /// `τ_E = 0.134 H a^2.28 R^0.64 P^−0.61 n₁₉^0.54 B^0.84 ι^0.41`. H. Yamada et al. (2005), Nucl. Fusion 45, 1684 (not read), as J. Lion et al. (2025), "Stellaris: A high-field
+    /// quasi-isodynamic stellarator for a prototypical fusion power plant", Fusion Eng. Des., doi:10.1016/j.fusengdes.2025.114868, §2.3, use it.
+    fn leaked_bent_w(&self, thermal_j: f64) -> f64 {
+        let m = &self.machine;
+        let at_1_mw = 0.134
+            * m.minor_radius_m.powf(2.28)
+            * m.major_radius_m.powf(0.64)
+            * (self.line_density_m3() * 1.0e-19).powf(0.54)
+            * m.field_t.powf(0.84)
+            * m.coils_twist.powf(0.41);
+        let held = thermal_j * 1.0e-6 / (self.confinement_factor * at_1_mw);
+        1.0e6 * held.powf(1.0 / (1.0 - 0.61))
+    }
+
     /// The electrons per cubic metre, averaged along a line, at which H-mode takes the least power.
     pub fn easiest_m3(&self) -> f64 {
         let m = &self.machine;
@@ -481,6 +501,10 @@ impl Discharge {
 
     /// The mode it goes on in with `crossing_w` across its edge. It keeps H-mode down to [`H_MODE_KEPT`] of what it takes to get in.
     pub fn next_mode(&self, crossing_w: f64) -> Mode {
+        // A stellarator's fit is for whatever its edge does.
+        if self.machine.is_stellarator() {
+            return Mode::Low;
+        }
         let share = match self.mode {
             Mode::Low => 1.0,
             Mode::High => H_MODE_KEPT,
@@ -503,6 +527,9 @@ impl Discharge {
         Some(PowerFlow {
             fusion_w,
             charged_w: fusion_w * Reaction::DeuteriumTritium.charged_fraction(),
+            escaped_w: self.machine.loses_helium
+                * fusion_w
+                * Reaction::DeuteriumTritium.charged_fraction(),
             fast_to_electrons_w: given_w * (1.0 - sharing.to_ions),
             fast_to_ions_w: given_w * sharing.to_ions,
             exchanged_w: sharing.exchange_w_kev * (heat.electrons_kev - heat.ions_kev),
@@ -518,7 +545,11 @@ impl Discharge {
     /// gives up as much as is made. Negative if fusion alone more than holds it: it has ignited.
     pub fn heating_needed_w(&self, temperature_kev: f64) -> Option<f64> {
         let flow = self.flow(temperature_kev)?;
-        Some(flow.radiated_w + flow.leaked_w - flow.charged_w - flow.driving.ohmic_w)
+        Some(
+            flow.radiated_w + flow.leaked_w + flow.escaped_w
+                - flow.charged_w
+                - flow.driving.ohmic_w,
+        )
     }
 }
 
