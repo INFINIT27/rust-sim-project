@@ -150,6 +150,18 @@ fn the_solenoid_gives_what_nothing_else_drives() {
 }
 
 #[test]
+fn lower_hybrid_waves_drive_as_a_second_review_reckons() {
+    // K. Ushigusa (1999), JAERI 1339, below eq. (2.2.19): (1240 / ln Λ) / (5 + Z) / n∥², in 1e19 A/(W m²), for waves of one n∥ and with no
+    // electrons trapped. ln Λ is taken as 17.
+    for (charge, slower) in [(1.45, 1.34), (1.2, 1.6), (2.5, 2.0)] {
+        let theirs = 1.0e19 * 1240.0 / 17.0 / (5.0 + charge) / f64::powi(slower, 2);
+        let ours = waves_give(charge, slower) / WAVES_UNTRAPPED;
+        println!("{ours:e}, theirs {theirs:e}");
+        assert!((ours / theirs - 1.0).abs() < 0.05);
+    }
+}
+
+#[test]
 fn lower_hybrid_waves_drive_in_arc_what_its_paper_says() {
     // Sorbom et al. (2015), arXiv:1409.3540: 9.2 T, 1.75e20 in the middle, Z of 1.2, 8 GHz; waves of 1.5 to 1.7 get in, and 0.4 comes of them.
     let arc = Discharge {

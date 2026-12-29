@@ -26,6 +26,7 @@ fn settings(machine: ReactorMachine, density_e20: f64) -> ReactorSettings {
         pumping: 1.0,
         confinement: 1.0,
         drives_current: false,
+        wave_drive: 1.0,
         cooling: 1.0,
         edge: EdgeChoice::High,
         bursts: BurstChoice::None,
@@ -617,7 +618,7 @@ fn each_limit_is_told_apart() {
 
 #[test]
 fn every_machine_as_shipped_stays_within_their_limits_from_the_start() {
-    for machine in ReactorMachine::ALL {
+    for machine in ReactorMachine::TOKAMAKS {
         let s = shipped(machine);
         let volume = Equilibrium::new(s.tokamak(), 0.0).unwrap().volume_m3();
         let life = s.lifecycle(volume);
@@ -633,7 +634,7 @@ fn every_machine_as_shipped_stays_within_their_limits_from_the_start() {
             ReactorMachine::Iter => 1.0e4..2.2e4,
             ReactorMachine::Sparc => 1.0e4..1.0e5,
             // As large as ITER, and without its beams to push it round.
-            ReactorMachine::Own | ReactorMachine::Large | ReactorMachine::Largest => 1.0e3..1.0e4,
+            _ => 1.0e3..1.0e4,
         };
         assert!(expected.contains(&burn.turning_rad_s()));
         let end = hold(&burn.discharge, burn.heat).unwrap();
@@ -773,7 +774,10 @@ fn a_scenario_sets_its_run_and_the_heating_it_has() {
     }
     // As built: Creely et al. (2020), Table 1.
     let built = ReactorMachine::ALL.map(|m| m.installed_mw(Scenario::Power));
-    assert_eq!(built, [73.0, 25.0, 100.0, 100.0, 125.0]);
+    assert_eq!(
+        built,
+        [73.0, 25.0, 100.0, 100.0, 150.0, 150.0, 150.0, 150.0]
+    );
 }
 
 #[test]
@@ -788,6 +792,8 @@ fn the_beams_drive_first_and_the_ion_waves_not_at_all() {
     assert!((push(&mut s, 20.0) - 6.0).abs() < 1.0e-9);
     assert!((push(&mut s, 53.0) - 13.4).abs() < 1.0e-9);
     assert_eq!(push(&mut s, 73.0), push(&mut s, 53.0));
+    s.wave_drive = 0.5;
+    assert!((push(&mut s, 53.0) - 6.7).abs() < 1.0e-9);
     s.drives_current = false;
     assert_eq!(push(&mut s, 53.0), 0.0);
     // SPARC as built has nothing that can.
@@ -862,7 +868,7 @@ fn the_towers_and_the_basin_are_as_proved_of() {
 #[test]
 fn each_machine_steps_by_how_long_it_holds_its_heat() {
     // At a coarse frame the mean power is within a few parts in a hundred of a fine one's.
-    for machine in ReactorMachine::ALL {
+    for machine in ReactorMachine::TOKAMAKS {
         let s = settings_for_pace(machine);
         let life = s.lifecycle(
             crate::physics_utils::plasma::equilibrium::Equilibrium::new(s.tokamak(), 0.0)

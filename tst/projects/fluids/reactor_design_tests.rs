@@ -24,6 +24,7 @@ const CHOSEN: Candidate = Candidate {
     route: ROUTE_SALT,
     leg: SHORT_LEG,
     confinement: 1.0,
+    waves_most_a_w_m2: f64::INFINITY,
 };
 
 #[test]
@@ -69,16 +70,21 @@ const LARGEST: Candidate = Candidate {
     major_radius_m: 12.0,
     girth: 0.65,
     field_t: 8.0,
-    edge_q: 4.5,
-    heating_mw: 110.0,
+    edge_q: 5.0,
+    heating_mw: 130.0,
     ..LARGE
 };
 
 #[test]
-fn the_third_could_too_and_goes_on_driving_its_current_if_it_holds_its_heat_worse() {
-    let found = appraise(&LARGEST, volume_m3()).unwrap();
-    assert!(found.is_endless(), "{found:?}");
-    assert!((1.3e8..1.7e8).contains(&found.grid_w), "{found:?}");
+fn the_third_could_even_on_waves_as_measured() {
+    let measured = Candidate {
+        waves_most_a_w_m2: REACTOR_WAVES_MEASURED_A_W_M2,
+        ..LARGEST
+    };
+    let [reckoned, found] = [LARGEST, measured].map(|c| appraise(&c, volume_m3()).unwrap());
+    println!("{reckoned:?}\n{found:?}");
+    assert!(reckoned.is_endless() && found.is_endless(), "{found:?}");
+    assert!((2.0e7..4.0e7).contains(&found.grid_w), "{found:?}");
     let ours = REACTOR_LARGEST;
     let current = found.machine.current_a / ours.current_a;
     assert!((current - 1.0).abs() < 0.01, "{current}");
@@ -87,20 +93,55 @@ fn the_third_could_too_and_goes_on_driving_its_current_if_it_holds_its_heat_wors
     let density = found.density_m3 / (1.0e20 * REACTOR_LARGEST_RUN.0);
     assert!((density - 1.0).abs() < 0.02, "{density}");
     assert_eq!(LARGEST.heating_mw, REACTOR_LARGEST_RUN.1);
-    // A fifth worse: it still pays and still needs no flux, but with next to nothing to spare; with all its launchers on, it keeps every margin.
-    let worse = |heating_mw: f64| {
-        let asked = Candidate {
-            confinement: 0.8,
-            heating_mw,
-            ..LARGEST
-        };
-        appraise(&asked, volume_m3()).unwrap()
+    // Holding its heat a fifth worse as well, it still needs no flux, but no longer pays.
+    let worse = Candidate {
+        confinement: 0.8,
+        ..measured
     };
-    let [as_run, all_on] = [LARGEST.heating_mw, 125.0].map(worse);
-    println!("{as_run:?}\n{all_on:?}");
-    assert!(as_run.driven > 1.0 && as_run.grid_w > 0.0, "{as_run:?}");
-    assert!(!as_run.is_endless());
-    assert!(all_on.is_endless() && all_on.grid_w > 0.0, "{all_on:?}");
+    let worse = appraise(&worse, volume_m3()).unwrap();
+    assert!(worse.driven > 1.0 && worse.grid_w < 0.0, "{worse:?}");
+    // The second would not burn without end on such waves.
+    let second = Candidate {
+        waves_most_a_w_m2: REACTOR_WAVES_MEASURED_A_W_M2,
+        ..LARGE
+    };
+    let second = appraise(&second, volume_m3()).unwrap();
+    assert!(second.driven < 1.0, "{second:?}");
+}
+
+/// The fourth, as it was asked about.
+const SLIM: Candidate = Candidate {
+    major_radius_m: 13.0,
+    girth: 0.55,
+    field_t: 7.65,
+    edge_q: 4.0,
+    heating_mw: 130.0,
+    waves_most_a_w_m2: REACTOR_WAVES_MEASURED_A_W_M2,
+    ..LARGE
+};
+
+#[test]
+fn the_fourth_could_too_and_its_steel_bears_it() {
+    let found = appraise(&SLIM, volume_m3()).unwrap();
+    assert!(found.is_endless(), "{found:?}");
+    assert!((6.0e7..9.0e7).contains(&found.grid_w), "{found:?}");
+    let ours = REACTOR_SLIM;
+    let current = found.machine.current_a / ours.current_a;
+    assert!((current - 1.0).abs() < 0.01, "{current}");
+    assert!((found.machine.minor_radius_m / ours.minor_radius_m - 1.0).abs() < 1.0e-9);
+    assert_eq!(found.machine.field_t, ours.field_t);
+    let density = found.density_m3 / (1.0e20 * REACTOR_SLIM_RUN.0);
+    assert!((density - 1.0).abs() < 0.02, "{density}");
+    assert_eq!(SLIM.heating_mw, REACTOR_SLIM_RUN.1);
+    let (used, part) = hardest(ours, found.beta);
+    assert!(used < 0.9, "{part}: {used}");
+    // With the field that would give the grid most, its coils' cases are strained past what they may bear.
+    let stronger = Tokamak {
+        field_t: 8.25,
+        ..ours
+    };
+    let (used, part) = hardest(stronger, found.beta);
+    assert!(used > 1.0, "{part}: {used}");
 }
 
 #[test]
@@ -545,4 +586,140 @@ fn what_a_plant_needs_grows_with_it_but_not_all_of_it() {
     };
     assert!((own_needs_w(&twice) - 4.0 * (cold + buildings) - rest).abs() < 1.0);
     crate::physics_utils::plasma::proved::holds("needs", own_needs_w(&twice) * 1.0e-6);
+}
+
+/// What could burn without end if waves drive no better than has been measured: of each size and girth, the one that gives the grid most.
+/// `cargo test --release -- --ignored the_search_with_waves_as_measured --nocapture`, a quarter of a minute.
+#[test]
+#[ignore = "a survey, not a check"]
+fn the_search_with_waves_as_measured() {
+    let (sizes, girths) = ([12.0, 13.0], [0.55, 0.65, 0.75, 0.85]);
+    let mut asked = Vec::new();
+    for major_radius_m in sizes {
+        for girth in girths {
+            for field_t in [7.0, 7.5, 8.0, 8.5, 9.0] {
+                for edge_q in [4.0, 4.5, 5.0, 5.5, 6.0, 6.5] {
+                    for crowded in [0.65, 0.7, 0.75, 0.8, 0.85] {
+                        for heating_mw in [110.0, 120.0, 130.0, 140.0, 150.0, 160.0] {
+                            asked.push(Candidate {
+                                major_radius_m,
+                                girth,
+                                field_t,
+                                edge_q,
+                                crowded,
+                                heating_mw,
+                                waves_most_a_w_m2: REACTOR_WAVES_MEASURED_A_W_M2,
+                                ..LARGE
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut found = appraised(&asked, volume_m3());
+    found.retain(|(_, a)| a.is_endless());
+    found.sort_by(|x, y| y.1.grid_w.total_cmp(&x.1.grid_w));
+    println!("{} of {} endless", found.len(), asked.len());
+    for size in sizes {
+        for girth in girths {
+            let these = found
+                .iter()
+                .filter(|(c, _)| c.major_radius_m == size && c.girth == girth);
+            for (c, a) in these.take(3) {
+                println!(
+                    "{size} m by {:.2}, {} T, q {}, {:.1} MA, {} of the density, {} MW in, {:.0} out, driven {:.2}, plates {:.2}, neon {:.1}, coils {:.1} T, grid {:.0} MW",
+                    a.machine.minor_radius_m, c.field_t, c.edge_q, a.machine.current_a * 1.0e-6, c.crowded, c.heating_mw, a.fusion_w * 1.0e-6, a.driven, a.plates, a.neon, a.leg.field_t, a.grid_w * 1.0e-6
+                );
+            }
+        }
+    }
+    // At its field and girth, ours is the best.
+    let ours = found
+        .iter()
+        .find(|(c, _)| c.major_radius_m == 12.0 && c.girth == LARGEST.girth && c.field_t == 8.0);
+    assert_eq!(
+        ours.unwrap().0,
+        Candidate {
+            waves_most_a_w_m2: REACTOR_WAVES_MEASURED_A_W_M2,
+            ..LARGEST
+        }
+    );
+}
+
+/// How hard `machine`'s most strained part is strained in the middle of its burn, over what it may bear, pushed sideways and all; and which it is.
+fn hardest(machine: Tokamak, beta: f64) -> (f64, &'static str) {
+    use crate::projects::fluids::reactor_frame::{checks, sway};
+    let magnetic = machine.field_t.powi(2) / (2.0 * VACUUM_PERMEABILITY);
+    let pressure = beta / machine.normalised_beta(1.0) * magnetic;
+    let plasma = Equilibrium::with_mean_pressure(machine, pressure).unwrap();
+    let sway = sway(&plasma, 0.0).unwrap();
+    checks(&machine, Some(&sway))
+        .iter()
+        .map(|c| (c.used(), c.member.label()))
+        .fold((0.0, ""), |a, b| if b.0 > a.0 { b } else { a })
+}
+
+/// Our fourth, of `13 m` and slim: the one that gives the grid most should its plasma hold its heat a tenth worse than the fit has it, on waves no better than measured,
+/// within every margin as reckoned, and with its steel under nine tenths of what it may bear. `cargo test --release -- --ignored the_search_at_thirteen_metres --nocapture`.
+#[test]
+#[ignore = "a survey, not a check"]
+fn the_search_at_thirteen_metres() {
+    let volume_m3 = volume_m3();
+    let mut asked = Vec::new();
+    for girth in [0.5, 0.525, 0.55, 0.575, 0.6, 0.65] {
+        for field_t in [7.5, 7.6, 7.65, 7.7, 7.75, 8.0, 8.25] {
+            for edge_q in [4.0, 4.25, 4.5, 5.0] {
+                for crowded in [0.8, 0.85] {
+                    for heating_mw in [120.0, 130.0, 140.0] {
+                        asked.push(Candidate {
+                            major_radius_m: 13.0,
+                            girth,
+                            field_t,
+                            edge_q,
+                            crowded,
+                            heating_mw,
+                            waves_most_a_w_m2: REACTOR_WAVES_MEASURED_A_W_M2,
+                            ..LARGE
+                        });
+                    }
+                }
+            }
+        }
+    }
+    let mut found = appraised(&asked, volume_m3);
+    found.retain(|(_, a)| a.is_endless());
+    println!("{} of {} endless", found.len(), asked.len());
+    let worse = |confinement: f64, c: &Candidate| Candidate { confinement, ..*c };
+    let asked: Vec<_> = found.iter().map(|(c, _)| worse(0.9, c)).collect();
+    let mut still = appraised(&asked, volume_m3);
+    still.retain(|(_, a)| a.driven >= 1.0 && a.plates <= 1.0);
+    still.sort_by(|x, y| y.1.grid_w.total_cmp(&x.1.grid_w));
+    let (mut shown, mut first) = (0, None);
+    for (c, _) in &still {
+        let c = worse(1.0, c);
+        let a = appraise(&c, volume_m3).unwrap();
+        let (used, part) = hardest(a.machine, a.beta);
+        if used > 0.9 {
+            continue;
+        }
+        first = first.or(Some(c));
+        println!("{part} {used:.2}");
+        for confinement in [1.0, 0.9, 0.8] {
+            let c = worse(confinement, &c);
+            if let Some(a) = appraise(&c, volume_m3) {
+                println!(
+                    "  at {confinement}: by {:.2}, {} T, q {}, {:.2} MA, {} of the density ({:.3}), {} MW in, {:.0} out, driven {:.2}, beta {:.2}, edge {:.2}, plates {:.2}, neon {:.1}, coils {:.1} T, bore {:.1} m, grid {:.0} MW",
+                    a.machine.minor_radius_m, c.field_t, c.edge_q, a.machine.current_a * 1.0e-6, c.crowded, a.density_m3 * 1.0e-20, c.heating_mw, a.fusion_w * 1.0e-6, a.driven, a.beta, a.edge, a.plates, a.neon, a.leg.field_t, a.bore_m, a.grid_w * 1.0e-6
+                );
+            }
+        }
+        shown += 1;
+        if shown == 8 {
+            break;
+        }
+    }
+    assert!(shown > 0);
+    // The first shown is ours.
+    assert_eq!(first, Some(SLIM));
 }

@@ -195,7 +195,7 @@ fn a_burst_left_to_itself_melts_the_plates_and_a_controlled_one_does_not() {
         |j_m2: f64| soaking_surface_c(j_m2 / REACTOR_BURST_LASTS_S, 1000.0, REACTOR_BURST_LASTS_S);
     assert!(hot(0.5e6) < REACTOR_TUNGSTEN_MELTS_C && hot(1.5e6) > REACTOR_TUNGSTEN_MELTS_C);
     assert!((burst_j_m2(ReactorMachine::Iter, 0.66e6) / 0.5e6 - 1.0).abs() < 1.0e-9);
-    for machine in ReactorMachine::ALL {
+    for machine in ReactorMachine::TOKAMAKS {
         for (bursts, melts) in [
             (BurstChoice::Controlled, false),
             (BurstChoice::Natural, true),
@@ -273,7 +273,7 @@ fn a_wall_that_melts_ends_the_plasma_and_stays_harmed() {
 
 #[test]
 fn a_disruptions_heat_strikes_the_wall_and_soaks_in() {
-    for machine in ReactorMachine::ALL {
+    for machine in ReactorMachine::TOKAMAKS {
         let settings = ReactorSettings::default().with_machine(machine);
         let volume = Equilibrium::new(machine.tokamak(), 0.0)
             .unwrap()
@@ -332,6 +332,12 @@ fn apart_m(a: &[[(f64, f64); 2]], b: &[[(f64, f64); 2]]) -> f64 {
         }
     }
     least
+}
+
+/// The cuts of `model` without which shell each is of.
+fn outlines(model: &Model, shell_of: &[u32], degrees: f64) -> Vec<Outline> {
+    let all = super::outlines(model, shell_of, degrees);
+    all.into_iter().map(|(_, outline)| outline).collect()
 }
 
 /// Of the shells of `file` cut at `degrees`, those wanted: whether each is held by the vessel, through whatever it touches.
@@ -437,7 +443,7 @@ fn a_long_legs_carrier_is_in_the_cut() {
 fn the_coils_are_drawn_where_and_as_thick_as_they_are_reckoned() {
     use crate::physics_utils::plasma::constants::ITER;
     use crate::projects::fluids::constants::{
-        REACTOR_COIL_WOUND, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN,
+        REACTOR_COIL_WOUND, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN, REACTOR_SLIM,
     };
     use crate::projects::fluids::reactor_flow::Vessel;
     use crate::projects::fluids::reactor_frame::{coil, windings};
@@ -448,6 +454,7 @@ fn the_coils_are_drawn_where_and_as_thick_as_they_are_reckoned() {
         ("reactor.obj", REACTOR_OWN),
         ("reactor_long.obj", REACTOR_LARGE),
         ("reactor_long.obj", REACTOR_LARGEST),
+        ("reactor_long.obj", REACTOR_SLIM),
     ] {
         let model = read_model(&models_dir().join(file).to_string_lossy()).unwrap();
         let shell_of = shells(&model);
@@ -588,6 +595,7 @@ fn what_braces_and_carries_is_drawn_as_thick_as_it_is_reckoned() {
     use crate::projects::fluids::constants::{
         REACTOR_CARRIER_NARROWS, REACTOR_CARRIER_SECTIONS, REACTOR_CASSETTES, REACTOR_COILS,
         REACTOR_HELD, REACTOR_INNER_WALL_M, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN,
+        REACTOR_SLIM,
     };
     use crate::projects::fluids::reactor_flow::Vessel;
     use crate::projects::fluids::reactor_frame::{braced, carrier};
@@ -596,6 +604,7 @@ fn what_braces_and_carries_is_drawn_as_thick_as_it_is_reckoned() {
         ("reactor.obj", REACTOR_OWN),
         ("reactor_long.obj", REACTOR_LARGE),
         ("reactor_long.obj", REACTOR_LARGEST),
+        ("reactor_long.obj", REACTOR_SLIM),
     ] {
         let size = machine.major_radius_m;
         let model = read_model(&models_dir().join(file).to_string_lossy()).unwrap();
@@ -611,7 +620,20 @@ fn what_braces_and_carries_is_drawn_as_thick_as_it_is_reckoned() {
 
         // The braces, cut in the middle of a bay. A plate goes straight from coil to coil, so there it is nearer the axis than where it meets them.
         let (joints, sections, braces) = braced(&machine);
-        let near = cut("brace", 160.0);
+        // It is drawn straight between corners that are where this machine has them, so those are placed before it is cut.
+        let mut placed = crate::fluid::gas_mesh::Model::clone(&model);
+        for corner in &mut placed.corners {
+            let [x, y, z] = *corner;
+            let from = x.hypot(y).max(1.0e-6);
+            let (r, z) = vessel.place((from, z));
+            *corner = [x * r / from, y * r / from, z];
+        }
+        let as_placed = Vessel::of(&ITER);
+        let near: Vec<_> = outlines(&placed, &shell_of, 160.0)
+            .into_iter()
+            .filter(|(of, _)| model.materials[*of as usize].name == "brace")
+            .map(|(_, outline)| outline)
+            .collect();
         for brace in &braces[..6] {
             let k = (brace.joints.0 + brace.joints.1) / 2;
             let (at, from, to) = (joints[k], joints[k - 1], joints[k + 1]);
@@ -620,7 +642,7 @@ fn what_braces_and_carries_is_drawn_as_thick_as_it_is_reckoned() {
             let at = (at.0 * round.cos(), at.1);
             let (thick, aside) = near
                 .iter()
-                .filter_map(|o| across_m(&vessel, o, at, (to.0 - from.0, to.1 - from.1)))
+                .filter_map(|o| across_m(&as_placed, o, at, (to.0 - from.0, to.1 - from.1)))
                 .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
                 .unwrap();
             println!(

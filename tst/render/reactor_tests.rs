@@ -228,10 +228,11 @@ fn crossed(a: Vec3, b: Vec3, t: [Vec3; 3]) -> Option<f32> {
 
 #[test]
 fn the_exhaust_goes_from_the_plates_to_the_pumps_through_no_wall() {
-    use crate::projects::fluids::constants::{REACTOR_LARGE, REACTOR_LARGEST};
+    use crate::projects::fluids::constants::{REACTOR_LARGE, REACTOR_LARGEST, REACTOR_SLIM};
     meets_no_wall(ITER);
     meets_no_wall(REACTOR_LARGE);
     meets_no_wall(REACTOR_LARGEST);
+    meets_no_wall(REACTOR_SLIM);
 }
 
 fn meets_no_wall(machine: crate::physics_utils::plasma::machine::Tokamak) {

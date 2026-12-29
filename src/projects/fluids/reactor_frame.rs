@@ -12,6 +12,7 @@
 //! All that `structure` leaves out. Each part of the divertor is taken to carry all the halo current of its cassette, and so is the carrier: more than there is. A short divertor's mounts, on the wall itself, are
 //! drawn but not reckoned: ITER's real cassettes are other than ours. So are the blanket's stubs, the vessel's own feet, and what the rings and the solenoid hang from. The braces are plates and keys alone: ITER's bear up to twice as much as ours do by this sum, and so the coils here bear the more.
 
+use crate::physics_utils::plasma::cage::{Bears, Cage};
 use crate::physics_utils::plasma::coils::inner_leg_strained_pa;
 use crate::physics_utils::plasma::constants::{
     CARRIER_MAY_PA, COIL_CASE_MAY_PA, COIL_LEG_MAY_PA, HALO_SHAKES, ITER, ITER_COIL_LEG_PA,
@@ -26,7 +27,9 @@ use crate::physics_utils::plasma::structure::{
     Borne, Ends, Pulled, Section,
 };
 use crate::projects::fluids::constants::*;
+use crate::projects::fluids::hybrid;
 use crate::projects::fluids::reactor_flow::Vessel;
+use crate::projects::fluids::stellarator::used;
 use std::f64::consts::{PI, TAU};
 use std::sync::LazyLock;
 
@@ -41,6 +44,8 @@ pub enum Member {
     Struts,
     /// What braces the coils against one another.
     Braces,
+    /// The shell between bent coils.
+    Shell,
     /// The coils' inner legs.
     InnerLegs,
     /// The vessel's wall on the inner side.
@@ -55,6 +60,7 @@ impl Member {
             Self::Carrier => "divertor's carriers",
             Self::Struts => "their struts",
             Self::Braces => "braces between them",
+            Self::Shell => "shell between them",
             Self::InnerLegs => "coils' inner legs",
             Self::InnerWall => "vessel's inner wall",
         }
@@ -126,6 +132,9 @@ const STRUT_PLACES: usize = 20; // ALGORITHM CONSTANT: the most is within a hund
 
 /// `(R, Z)` in ITER's metres and in `machine`'s: the toroidal coils' middle, from the top of the inner leg round the outside to its bottom; with the case's section for each stretch.
 pub fn coil(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>) {
+    if machine.is_hybrid() {
+        return hybrid::coil();
+    }
     let vessel = Vessel::of(machine);
     let modelled = if machine.leg == LONG_LEG {
         LONG_COIL.clone()
@@ -301,6 +310,9 @@ pub fn braced(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>, Vec<Brace>) 
 
 /// `machine`'s coils that go round the axis, where they are drawn: its six rings from the top down, then its solenoid's modules from the bottom up.
 pub fn windings(machine: &Tokamak) -> Vec<Winding> {
+    if machine.is_hybrid() {
+        return hybrid::windings(machine);
+    }
     let vessel = Vessel::of(machine);
     let (count, first, pitch, gap, short) = REACTOR_MODULES_M;
     let (rings, [inner, outer]) = if machine.leg == LONG_LEG {
@@ -325,6 +337,28 @@ pub fn windings(machine: &Tokamak) -> Vec<Winding> {
             }
         })
         .collect()
+}
+
+/// The most field in the solenoid's winding, in teslas, and the most any module of it is pulled round the axis, in pascals: spread over all of its winding, of which steel is only some.
+/// `rings` is what it and the other coils carry ([`windings`]). What it may bear was not found, nor what holds its modules against each other.
+pub fn solenoid_bears(rings: &Rings) -> (f64, f64) {
+    let first = rings.coils.len().saturating_sub(REACTOR_MODULES_M.0);
+    let (mut most_t, mut most_pa) = (0.0_f64, 0.0_f64);
+    for (k, (module, _)) in rings.coils.iter().enumerate().skip(first) {
+        let area = module.wide_m * module.high_m;
+        most_pa = most_pa.max((rings.pushes_n_m(k).0 * module.at_m.0 / area).abs());
+        for i in [-0.5, 0.0, 0.5] {
+            for j in [-0.5, 0.0, 0.5] {
+                let at = (
+                    module.at_m.0 + i * module.wide_m,
+                    module.at_m.1 + j * module.high_m,
+                );
+                let (_, out, up) = rings.field(at);
+                most_t = most_t.max(out.hypot(up));
+            }
+        }
+    }
+    (most_t, most_pa)
 }
 
 /// What pushes on each metre of a cassette when the plasma is lost, times its distance from the axis, in newtons.
@@ -428,11 +462,23 @@ pub struct Sway {
     pub strained_pa: Vec<f64>,
     /// The most in each brace but for the inner leg, in pascals.
     pub braces_pa: Vec<f64>,
+    /// How the hybrid's bent coils and the shell between them bear it, in place of all of the above but `machine` and `rings`, which are empty: a coil that is not flat is no beam in a plane.
+    pub cage: Option<Cage>,
+}
+
+/// How many toroidal coils `machine` has.
+pub fn coil_count(machine: &Tokamak) -> usize {
+    if machine.is_hybrid() {
+        REACTOR_HYBRID_MAINS.count()
+    } else {
+        REACTOR_COILS
+    }
 }
 
 /// The current in a toroidal coil, in amperes: its share of what makes the field.
 pub fn coil_a(machine: &Tokamak) -> f64 {
-    TAU * machine.field_t * machine.major_radius_m / (VACUUM_PERMEABILITY * REACTOR_COILS as f64)
+    TAU * machine.field_t * machine.major_radius_m
+        / (VACUUM_PERMEABILITY * coil_count(machine) as f64)
 }
 
 /// That, for `equilibrium`'s plasma, when the coils round the axis have `linked_wb` webers through it.
@@ -443,6 +489,25 @@ pub fn coil_a(machine: &Tokamak) -> f64 {
 pub fn sway(equilibrium: &Equilibrium, linked_wb: f64) -> Option<Sway> {
     let machine = *equilibrium.machine();
     let rings = Rings::holding(equilibrium, &windings(&machine), linked_wb, &[])?;
+    if machine.is_hybrid() {
+        return Some(Sway {
+            cage: Some(hybrid::cage_of(&machine, Some(&rings))?),
+            machine,
+            rings,
+            joints: Vec::new(),
+            sections: Vec::new(),
+            braces: Vec::new(),
+            pushes_n_m: Vec::new(),
+            borne: Sideways {
+                stretches: Vec::new(),
+                braces_n: Vec::new(),
+            },
+            pulled: Vec::new(),
+            bent_over_n_m: Vec::new(),
+            strained_pa: Vec::new(),
+            braces_pa: Vec::new(),
+        });
+    }
     let (joints, sections, braces) = braced(&machine);
     let count = joints.len();
     let amps = coil_a(&machine);
@@ -506,6 +571,7 @@ pub fn sway(equilibrium: &Equilibrium, linked_wb: f64) -> Option<Sway> {
         bent_over_n_m,
         strained_pa,
         braces_pa,
+        cage: None,
     })
 }
 
@@ -516,8 +582,40 @@ fn brace_pa(brace: &Brace, high: f64, shear_n: f64) -> f64 {
     bent.max(together_pa(0.0, 1.5 * shear_n.abs() / area))
 }
 
+/// How hard the hybrid's coils and the shell between them are strained, each at its worst.
+fn caged(cage: &Cage) -> [Check; 2] {
+    let worst = |all: &mut dyn Iterator<Item = &Bears>, member: Member| {
+        let hardest = all.max_by(|a, b| used(a).total_cmp(&used(b)));
+        Check {
+            member,
+            // By whichever of its two limits it is nearer to.
+            most_pa: hardest.map_or(0.0, used) * COIL_CASE_MAY_PA,
+            may_pa: COIL_CASE_MAY_PA,
+        }
+    };
+    [
+        worst(&mut cage.cases.iter().flatten(), Member::Coils),
+        worst(&mut cage.shells.iter().flatten().flatten(), Member::Shell),
+    ]
+}
+
 /// Every part of `machine` that is reckoned, at its worst; `sway` for what pushes its coils sideways too, and their braces.
 pub fn checks(machine: &Tokamak, sway: Option<&Sway>) -> Vec<Check> {
+    if machine.is_hybrid() {
+        // Nothing is known of its coils until the cage has been worked out.
+        let coils = sway.and_then(|sway| sway.cage.as_ref()).map(caged);
+        let flat = checks(
+            &Tokamak {
+                coils_twist: 0.0,
+                ..*machine
+            },
+            None,
+        );
+        let rest = flat
+            .into_iter()
+            .filter(|check| !matches!(check.member, Member::Coils | Member::InnerLegs));
+        return coils.into_iter().flatten().chain(rest).collect();
+    }
     let (way, sections) = coil(machine);
     let load_n = coil_load_n(machine, REACTOR_COILS);
     let most = |all: &[f64]| all.iter().copied().fold(0.0, f64::max);

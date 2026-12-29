@@ -5,11 +5,11 @@ use crate::physics_utils::plasma::constants::{CARRIER_MOVED_MAY_PA, STEEL_YOUNGS
 use crate::physics_utils::plasma::structure::moved_apart_pa_m;
 use crate::projects::fluids::reactor::ReactorMachine;
 
-const OURS: [Tokamak; 3] = [REACTOR_OWN, REACTOR_LARGE, REACTOR_LARGEST];
+const OURS: [Tokamak; 4] = [REACTOR_OWN, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_SLIM];
 
 #[test]
 fn everything_reckoned_bears_its_load() {
-    for (name, machine) in ["ITER", "7 m", "10 m", "12 m"]
+    for (name, machine) in ["ITER", "7 m", "10 m", "12 m", "13 m"]
         .into_iter()
         .zip([ITER].into_iter().chain(OURS))
     {
@@ -34,7 +34,7 @@ fn iters_coil_stretched_down_for_a_long_leg_would_break() {
         let t = t.clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    for machine in [REACTOR_LARGE, REACTOR_LARGEST] {
+    for machine in [REACTOR_LARGE, REACTOR_LARGEST, REACTOR_SLIM] {
         let vessel = Vessel::of(&machine);
         let modelled = short_coil();
         let way: Vec<_> = modelled
@@ -63,7 +63,7 @@ fn iters_coil_stretched_down_for_a_long_leg_would_break() {
 #[test]
 fn its_carriers_have_to_be_pinned_at_both_ends() {
     // As ITER's do: Plant Description Document (2001), ch. 2.4, §2.4.6.
-    for machine in [REACTOR_LARGE, REACTOR_LARGEST] {
+    for machine in [REACTOR_LARGE, REACTOR_LARGEST, REACTOR_SLIM] {
         let [pinned, sliding] =
             [Ends::Pinned, Ends::Sliding].map(|ends| carrier_borne(&machine, ends));
         println!("pinned {pinned:?}\nsliding {sliding:?}");
@@ -76,7 +76,7 @@ fn its_carriers_have_to_be_pinned_at_both_ends() {
 #[test]
 fn their_rails_may_be_moved_apart_by_some_centimetres() {
     // As by one growing warmer than the other: what ITER's are squeezed by when they are put in is 14 mm (§2.4.10).
-    for machine in [REACTOR_LARGE, REACTOR_LARGEST] {
+    for machine in [REACTOR_LARGE, REACTOR_LARGEST, REACTOR_SLIM] {
         let (way, sections) = carrier(&machine);
         let each = moved_apart_pa_m(&way, &sections, STEEL_YOUNGS_PA);
         let left = CARRIER_MOVED_MAY_PA - carrier_borne(&machine, Ends::Pinned).most_pa;
@@ -96,7 +96,7 @@ fn narrower_struts_under_the_dome_would_not_have_borne_it() {
         struts: &[NARROW],
         ..REACTOR_HELD[1]
     };
-    for machine in [REACTOR_LARGE, REACTOR_LARGEST] {
+    for machine in [REACTOR_LARGE, REACTOR_LARGEST, REACTOR_SLIM] {
         assert!(struts_pa(&machine, &narrow) > CARRIER_MAY_PA);
         assert!(struts_pa(&machine, &REACTOR_HELD[1]) < 0.5 * CARRIER_MAY_PA);
     }
@@ -106,8 +106,9 @@ fn narrower_struts_under_the_dome_would_not_have_borne_it() {
 fn the_solenoids_as_drawn_give_what_they_are_taken_to() {
     use crate::physics_utils::plasma::coils::solenoid_wb;
     for (machine, field_t, flux_wb) in [
-        (REACTOR_LARGE, 1.83, REACTOR_ITER_FLUX_WB.0),
+        (REACTOR_LARGE, 2.91, REACTOR_LARGE_FLUX_WB.0),
         (REACTOR_LARGEST, 2.26, REACTOR_LARGEST_FLUX_WB.0),
+        (REACTOR_SLIM, 1.695, REACTOR_SLIM_FLUX_WB.0),
     ] {
         let vessel = Vessel::of(&machine);
         let [inner, outer] = REACTOR_MODULES_LONG_M.map(|r| vessel.place((r, 0.0)).0);
@@ -144,13 +145,14 @@ fn swayed(machine: Tokamak, beta_n: f64, linked_wb: f64) -> Sway {
 }
 
 /// Each machine as it is held in the middle of its burn, and ITER at the end of its own.
-fn held() -> [(&'static str, Sway); 5] {
+fn held() -> [(&'static str, Sway); 6] {
     [
         ("ITER, first", ITER, 1.8, -60.0),
         ("ITER, last", ITER, 1.8, -126.0),
         ("7 m", REACTOR_OWN, 1.5, -60.0),
         ("10 m", REACTOR_LARGE, 1.5, -80.0),
-        ("12 m", REACTOR_LARGEST, 1.5, -26.0),
+        ("12 m", REACTOR_LARGEST, 1.5, 7.0),
+        ("13 m", REACTOR_SLIM, 1.75, 0.0),
     ]
     .map(|(name, machine, beta_n, linked_wb)| (name, swayed(machine, beta_n, linked_wb)))
 }
@@ -272,6 +274,7 @@ fn at_the_start_of_a_pulse_they_bear_it_too() {
         ("7 m", REACTOR_OWN, ReactorMachine::Own.flux_wb().0),
         ("10 m", REACTOR_LARGE, ReactorMachine::Large.flux_wb().0),
         ("12 m", REACTOR_LARGEST, ReactorMachine::Largest.flux_wb().0),
+        ("13 m", REACTOR_SLIM, ReactorMachine::Slim.flux_wb().0),
     ] {
         let begun = Tokamak {
             current_a: 0.25 * machine.current_a,
@@ -292,7 +295,13 @@ fn at_the_start_of_a_pulse_they_bear_it_too() {
 
 #[test]
 fn every_inner_leg_bears_its_load_with_some_to_spare() {
-    for machine in [ITER, REACTOR_OWN, REACTOR_LARGE, REACTOR_LARGEST] {
+    for machine in [
+        ITER,
+        REACTOR_OWN,
+        REACTOR_LARGE,
+        REACTOR_LARGEST,
+        REACTOR_SLIM,
+    ] {
         let used = inner_leg_pa(&machine) / COIL_LEG_MAY_PA;
         println!(
             "LEG {} m: {}",
@@ -312,14 +321,14 @@ fn the_readme_quotes_what_comes_out() {
             .find(|l| l.trim_start().starts_with(&format!("| {label}")))
             .unwrap_or_else(|| panic!("no row {label}"));
         let cells: Vec<&str> = row.trim().trim_matches('|').split('|').collect();
-        assert_eq!(cells.len(), 5, "{row}");
+        assert_eq!(cells.len(), 6, "{row}");
         cells[1..]
             .iter()
             .map(|c| c.trim().trim_matches('`').parse().ok())
             .collect()
     };
     // The most of each: ITER is held at two moments.
-    let names = ["ITER", "7 m", "10 m", "12 m"];
+    let names = ["ITER", "7 m", "10 m", "12 m", "13 m"];
     let all = held();
     let most = |member: Member, swayed: bool| {
         names.map(|name| {
@@ -349,4 +358,43 @@ fn the_readme_quotes_what_comes_out() {
             assert!(agree, "{label}, {name}: it says {says:?}, and is {is:?}");
         }
     }
+}
+
+#[test]
+fn the_solenoid_of_the_third_is_strained_far_less_than_iters() {
+    use crate::physics_utils::plasma::coils::solenoid_hoop_pa;
+    // Before there is a plasma, swung all the way: as wide as they are drawn, ITER's in its published 13 T.
+    let before = |machine: &Tokamak, field_t| {
+        let module = windings(machine).pop().unwrap();
+        solenoid_hoop_pa(field_t, module.at_m.0 + 0.5 * module.wide_m, module.wide_m)
+    };
+    let (iters, ours) = (before(&ITER, 13.0), before(&REACTOR_LARGEST, 2.26));
+    println!("before: {iters:.3e}, {ours:.3e} Pa");
+    assert!((1.2e8..1.6e8).contains(&iters) && ours < 0.2 * iters);
+    // With the plasma up: from where its burn begins to the end of the swing.
+    let worst = |machine: Tokamak, webers: [f64; 3]| {
+        let all = webers.map(|linked_wb| solenoid_bears(&swayed(machine, 1.5, linked_wb).rings));
+        all.into_iter()
+            .fold((0.0_f64, 0.0_f64), |a, b| (a.0.max(b.0), a.1.max(b.1)))
+    };
+    let iters = worst(ITER, [-60.0, -90.0, -126.0]);
+    let ours = worst(REACTOR_LARGEST, [7.0, -150.0, -300.0]);
+    println!("burning: {iters:?}, {ours:?}");
+    assert!(ours.0 < 3.5 && ours.0 < 0.6 * iters.0);
+    assert!(ours.1 < 5.0e7 && ours.1 < iters.1);
+}
+
+#[test]
+fn the_seconds_solenoid_gives_more_and_is_still_strained_less_than_iters() {
+    use crate::physics_utils::plasma::coils::solenoid_hoop_pa;
+    let module = windings(&REACTOR_LARGE).pop().unwrap();
+    let outer_m = module.at_m.0 + 0.5 * module.wide_m;
+    let before = solenoid_hoop_pa(2.91, outer_m, module.wide_m);
+    // Some 244 of its 400 Wb are used once its current is up: from there to the end of the swing.
+    let all =
+        [-44.0, -120.0, -200.0].map(|wb| solenoid_bears(&swayed(REACTOR_LARGE, 1.5, wb).rings));
+    println!("before: {before:.3e} Pa, burning: {all:?}");
+    // ITER's come to 136 MPa and, burning, to 8.8 T and 71 MPa.
+    assert!((2.0e7..3.5e7).contains(&before));
+    assert!(all.iter().all(|(t, pa)| *t < 5.0 && *pa < 7.0e7));
 }

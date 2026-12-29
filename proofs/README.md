@@ -26,6 +26,7 @@ theorems about steps in time (`never_fills`, `burns_without_end`) are of the sam
 | `Reactor/Needs.lean` | A larger plant takes more electricity itself, but a smaller share of what it makes, if its needs grow as `own_needs_w` has them. That they do is chosen. |
 | `Reactor/Sideways.lean` | What turns any part of a coil round the axis depends only on the flux at its two ends; round the whole closed coil it comes to nothing. A pull and a shear together are no less than either. |
 | `Reactor/Structure.lean` | A bar pulled and bent is strained most at a face, and by no more than the two together; thicker steel is strained less. The pressure of a plasma's current in the wall. |
+| `Reactor/Twist.lean` | A stretch of coil led aside along the ring is pushed by the ring's field no harder, so main coils can be bent that way. Added coils that are made weaker lose their twist before their load. How much twist from coils there is room for above a least safety factor. What is left of it without the plasma's current. |
 | `Reactor/Wear.lean` | A wall lasts just until its damage is what it bears, and gives the same energy however gently it is burned. A stock of tritium never falls while more is bred than decays. Waves drive more in a cleaner plasma. |
 | `Values.lean` | Writes `values.csv`. |
 

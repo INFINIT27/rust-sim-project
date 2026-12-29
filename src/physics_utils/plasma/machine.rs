@@ -24,11 +24,37 @@ pub struct Tokamak {
     pub leg: OuterLeg,
     /// `B₀`: the coils' field at `R₀`.
     pub field_t: f64,
-    /// `I_p`: the current through the plasma.
+    /// `I_p`: the current through the plasma. Nought in a stellarator.
     pub current_a: f64,
+    /// `ι` where two thirds of the way out: how far coils bent every way twist its field, by themselves. Nought in a tokamak whose coils are flat.
+    pub coils_twist: f64,
+    /// Whether it takes a current besides to hold its plasma: so in every tokamak, bent coils or not. Not so in a stellarator.
+    pub needs_current: bool,
+    /// The share of their energy that the helium nuclei just made take out of the plasma before they have slowed down, as coils that are bent hold some of them badly. `0` in a tokamak: what one loses is left out.
+    pub loses_helium: f64,
 }
 
 impl Tokamak {
+    /// Whether its coils alone twist its field, so that it needs no current: a stellarator, and not a tokamak for all that this is called.
+    pub fn is_stellarator(&self) -> bool {
+        !self.needs_current
+    }
+
+    /// Whether its coils twist its field beside its current: a hybrid of a tokamak and a stellarator.
+    pub fn is_hybrid(&self) -> bool {
+        self.needs_current && self.coils_twist > 0.0
+    }
+
+    /// The most electrons per cubic metre it can hold, averaged along a line, with `heating_w` going into its plasma: for a tokamak [Greenwald's](Self::greenwald_density_m3). A stellarator's is what its heating can keep from being radiated away,
+    /// `0.25 √(P B / a² R)` in `10²⁰`, megawatts, teslas and metres: S. Sudo et al. (1990), Nucl. Fusion 30, 11 (not read), as J. Lion et al. (2025), "Stellaris: A high-field quasi-isodynamic stellarator for a prototypical fusion power plant", Fusion Eng. Des., doi:10.1016/j.fusengdes.2025.114868, use it.
+    pub fn density_limit_m3(&self, heating_w: f64) -> f64 {
+        if !self.is_stellarator() {
+            return self.greenwald_density_m3();
+        }
+        let round = self.minor_radius_m.powi(2) * self.major_radius_m;
+        0.25e20 * (heating_w.max(0.0) * 1.0e-6 * self.field_t / round).sqrt()
+    }
+
     /// Where the coils' inner leg ends towards the plasma: where their field is most.
     pub fn coil_face_m(&self) -> f64 {
         self.major_radius_m - self.minor_radius_m - self.gap_m
@@ -47,7 +73,12 @@ impl Tokamak {
             self.minor_radius_m,
             self.elongation,
             self.field_t,
-            self.current_a,
+            // The one or the other twists its field.
+            if self.is_stellarator() {
+                self.coils_twist
+            } else {
+                self.current_a
+            },
         ];
         positive.iter().all(|v| v.is_finite() && *v > 0.0)
             && self.inverse_aspect_ratio() < 1.0

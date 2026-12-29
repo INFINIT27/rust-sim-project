@@ -596,7 +596,7 @@ impl Lifecycle {
             fused - out.helium,
             flow.driving.ohmic_w + heating_w - to_ions_w - flow.radiated_w - electrons * leaked_w,
             to_ions_w - (1.0 - electrons) * leaked_w,
-            flow.charged_w,
+            flow.charged_w - flow.escaped_w,
             out.deuterium + let_in - reaching - pumped.deuterium,
             out.tritium - pumped.tritium,
             out.helium - pumped.helium,

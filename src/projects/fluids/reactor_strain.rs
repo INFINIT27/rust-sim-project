@@ -15,13 +15,16 @@ use crate::physics_utils::plasma::constants::{
 use crate::physics_utils::plasma::sideways::together_pa;
 use crate::physics_utils::plasma::structure::{borne_all_along, Ends};
 use crate::projects::fluids::constants::{
-    REACTOR_COIL_STRAIGHT_M, REACTOR_HELD, REACTOR_INNER_WALL_M,
+    REACTOR_COIL_STRAIGHT_M, REACTOR_HELD, REACTOR_HYBRID_CORNERS, REACTOR_HYBRID_MAINS,
+    REACTOR_INNER_WALL_M,
 };
 use crate::projects::fluids::reactor_flow::Vessel;
 use crate::projects::fluids::reactor_frame::{
     carrier, cassette_load_n, inner_leg_pa, inner_wall_pa, struts_pa, Strut, Sway,
 };
 use crate::projects::fluids::reactor_parts::{Part, VesselCut};
+use crate::projects::fluids::stellarator::used;
+use std::f64::consts::TAU;
 
 /// Of the stretches of `way`, closed if `round`, the one nearest `at`: which, how far to the left of its middle line `at` is, and how far from it in all.
 pub(super) fn nearest(
@@ -48,6 +51,17 @@ pub fn strained_squares(cut: &VesselCut, sway: &Sway) -> Vec<f32> {
     let vessel = Vessel::of(machine);
     let count = sway.strained_pa.len();
     let leg = inner_leg_pa(machine) / COIL_LEG_MAY_PA;
+    // Of bent coils the hardest strained of all of them there, as no one of them is in the cut from end to end.
+    let bent = sway.cage.as_ref().map(|cage| {
+        let round: Vec<(f64, f64)> = (0..REACTOR_HYBRID_CORNERS)
+            .map(|k| TAU * k as f64 / REACTOR_HYBRID_CORNERS as f64)
+            .map(|u| REACTOR_HYBRID_MAINS.on_surface_m(u))
+            .collect();
+        let hardest: Vec<f64> = (0..round.len())
+            .map(|k| cage.cases.iter().map(|c| used(&c[k])).fold(0.0, f64::max))
+            .collect();
+        (round, hardest)
+    });
     let wall = inner_wall_pa(machine) / VESSEL_WALL_MAY_PA;
     let carried = (machine.leg == LONG_LEG).then(|| {
         let (way, sections) = carrier(machine);
@@ -68,6 +82,10 @@ pub fn strained_squares(cut: &VesselCut, sway: &Sway) -> Vec<f32> {
         let at = vessel.place(model);
         match part {
             Part::ToroidalCoil => {
+                if let Some((round, hardest)) = &bent {
+                    let (i, _, _) = nearest(round, round.len(), at)?;
+                    return Some(hardest[i]);
+                }
                 let (i, left_m, _) = nearest(&sway.joints, sway.joints.len(), at)?;
                 if i >= count {
                     return Some(leg);

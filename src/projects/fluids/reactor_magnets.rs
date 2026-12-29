@@ -19,10 +19,12 @@ use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::rings::Rings;
 use crate::projects::fluids::constants::{
-    REACTOR_COIL_WOUND, REACTOR_MAGNET_BORE, REACTOR_MAGNET_BOX_M, REACTOR_MAGNET_MAP_EVERY,
-    REACTOR_MAGNET_POINTS, REACTOR_MAGNET_ROUNDS_M, REACTOR_MAGNET_SEEDS_M, REACTOR_MAGNET_SHOWN_T,
-    REACTOR_MAGNET_STEP_M, REACTOR_MAGNET_TUBE_M, REACTOR_MAGNET_TUBE_SIDES,
+    REACTOR_COIL_WOUND, REACTOR_HYBRID_MAINS, REACTOR_MAGNET_BORE, REACTOR_MAGNET_BOX_M,
+    REACTOR_MAGNET_MAP_EVERY, REACTOR_MAGNET_POINTS, REACTOR_MAGNET_ROUNDS_M,
+    REACTOR_MAGNET_SEEDS_M, REACTOR_MAGNET_SHOWN_T, REACTOR_MAGNET_STEP_M, REACTOR_MAGNET_TUBE_M,
+    REACTOR_MAGNET_TUBE_SIDES,
 };
+use crate::projects::fluids::hybrid::{self, case_half_m};
 use crate::projects::fluids::reactor_flow::Vessel;
 use crate::projects::fluids::reactor_frame::coil;
 use crate::projects::fluids::reactor_parts::{Part, VesselCut};
@@ -36,13 +38,29 @@ pub fn toroidal_t(machine: &Tokamak, r_m: f64) -> f64 {
     machine.field_t * machine.major_radius_m / r_m
 }
 
+/// How much of the depth of `machine`'s toroidal coils' cases is their winding.
+fn wound_share(machine: &Tokamak) -> f64 {
+    if machine.is_hybrid() {
+        return 0.5 * REACTOR_HYBRID_MAINS.pack_m.0 / case_half_m().0;
+    }
+    REACTOR_COIL_WOUND
+}
+
 /// How far from the axis the winding of `machine`'s toroidal coils begins on the inner side, seen from the plasma, in metres: where their field is most. Before it is the case's steel. SPARC's own coils are not drawn: theirs is where its case would end.
 pub fn winding_face_m(machine: &Tokamak) -> f64 {
     if machine.major_radius_m == SPARC.major_radius_m {
         return machine.coil_face_m();
     }
     let (_, sections) = coil(machine);
-    machine.coil_face_m() - 0.5 * (1.0 - REACTOR_COIL_WOUND) * sections[0].deep_m
+    machine.coil_face_m() - 0.5 * (1.0 - wound_share(machine)) * sections[0].deep_m
+}
+
+/// The most field in the winding of `machine`'s toroidal coils, in teslas: where it begins on the inner side, or of bent ones wherever it is.
+pub fn winding_most_t(machine: &Tokamak) -> f64 {
+    if machine.is_hybrid() {
+        return hybrid::winding_most_t(machine);
+    }
+    toroidal_t(machine, winding_face_m(machine))
 }
 
 /// How strong the field of what goes round the axis is at `at`, in teslas.
@@ -175,7 +193,7 @@ pub fn field_squares(
     let vessel = Vessel::of(machine);
     let (way, sections) = coil(machine);
     // From the middle of the case inwards, over how thick its winding is.
-    let wound = |off_m: f64, deep_m: f64| 0.5 + off_m / (REACTOR_COIL_WOUND * deep_m);
+    let wound = |off_m: f64, deep_m: f64| 0.5 + off_m / (wound_share(machine) * deep_m);
     // The inner leg, which closes the way, leans in from its ends to where its face is meant to be.
     let (end_m, high_m) = way[0];
     let leg_deep_m = sections[0].deep_m;

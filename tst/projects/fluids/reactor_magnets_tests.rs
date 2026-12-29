@@ -4,7 +4,7 @@ use super::*;
 use crate::physics_utils::plasma::constants::{ITER, VACUUM_PERMEABILITY};
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::projects::fluids::constants::{
-    REACTOR_COILS, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN,
+    REACTOR_COILS, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN, REACTOR_SLIM,
 };
 use crate::projects::fluids::reactor_frame::{coil_a, windings};
 
@@ -24,7 +24,12 @@ fn is_by_a_coil(rings: &Rings, at: (f64, f64)) -> bool {
 
 #[test]
 fn a_line_keeps_to_its_flux() {
-    for (machine, linked_wb) in [(ITER, 100.0), (ITER, -100.0), (REACTOR_LARGEST, 0.0)] {
+    for (machine, linked_wb) in [
+        (ITER, 100.0),
+        (ITER, -100.0),
+        (REACTOR_LARGEST, 0.0),
+        (REACTOR_SLIM, 0.0),
+    ] {
         let (field, rings) = rings(machine, linked_wb);
         let started = std::time::Instant::now();
         let all = loops(&machine, &rings);
@@ -73,7 +78,13 @@ fn the_large_coils_make_the_field_the_plasma_is_meant_to_have() {
 #[test]
 fn iters_field_is_most_about_where_and_as_strong_as_published() {
     // `11.8 T` at its conductor (Védrine 2014, as `REACTOR_ITER_CABLE`), the ripple of single coils and all, which is not here.
-    for machine in [ITER, REACTOR_OWN, REACTOR_LARGE, REACTOR_LARGEST] {
+    for machine in [
+        ITER,
+        REACTOR_OWN,
+        REACTOR_LARGE,
+        REACTOR_LARGEST,
+        REACTOR_SLIM,
+    ] {
         let most_t = toroidal_t(&machine, winding_face_m(&machine));
         println!(
             "{} m: {most_t:.2} T at {:.2} m",

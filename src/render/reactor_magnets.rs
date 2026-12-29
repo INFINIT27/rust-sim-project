@@ -24,7 +24,11 @@ use crate::render::reactor_strain::Strained;
 
 /// A field's colour at `share` of its scale ([`shade`]), sRGB.
 pub fn field_colour(share: f64) -> [u8; 3] {
-    let stops = &REACTOR_FIELD_SRGB;
+    between_stops(&REACTOR_FIELD_SRGB, share)
+}
+
+/// The colour at `share` of a scale that goes evenly through `stops`, sRGB.
+pub fn between_stops(stops: &[[u8; 3]], share: f64) -> [u8; 3] {
     let place = share.clamp(0.0, 1.0) * (stops.len() - 1) as f64;
     let k = (place as usize).min(stops.len() - 2);
     let t = place - k as f64;

@@ -19,13 +19,19 @@
 | `structure_tests.rs` | A bar is stretched on the side it is pushed to; a straight bar bends as the textbooks have it, a hoop is only pulled, an unbent coil is not bent; finer steps change nothing; ITER's published loads; the formulas are the ones proved of. |
 | `sideways_tests.rs` | How a square bar twists; a coil between stiff braces bends as a clamped beam; braced all round, the braces bear the torque; a pull and a shear together. |
 | `rings_tests.rs` | Cut twice as fine, the plasma's field is the same; at the plasma's edge the field of all of them is within a tenth of its own; a ring's field is Biot and Savart's, and a winding's has no end within it; the fit gives the plasma's edge back, with currents ITER's coils can carry; what pushes on them. |
-| `coils_tests.rs` | Published coils (ITER, EU-DEMO, ARC) are up to two fifths thicker than the simple model; ITER's solenoid gives its flux; the steel is at just the stress allowed. |
+| `coils_tests.rs` | Published coils (ITER, EU-DEMO, ARC) are up to two fifths thicker than the simple model; ITER's solenoid gives its flux; what a solenoid bears is its field's push, summed; the steel is at just the stress allowed. |
+| `bent_tests.rs` | A ring's field and push are the exact ones; what coils push on each other adds up to nothing; their energy is what moving one takes; twice as many pieces change nothing. |
+| `traced_tests.rs` | A tokamak's middle and twist, by following its lines, are what its flux has; half the steps change nothing; a line that leaves is said to. |
+| `strikes_tests.rs` | What leaks out lands on stripes that do not mind where the wall is, wider if it wanders further, the same in steps half as long; the wall is as far off as asked, and its cells cover it. |
+| `stellarator_tests.rs` | The coils make the published shape: hardly any field through its edge, its twist, whole surfaces past it. Room between the coils and before them; what they push; its inner surfaces and its table of the field. |
+| `cage_tests.rs` | A beam bends and twists as in textbooks; one part with its likeness bears what the whole ring does; without a shell the coils are not held. |
+| `twisters_tests.rs` | What coils beside a tokamak's own are pushed with, and that weaker ones are no way out, as proved in Lean; bent coils' even field is taken off; the twist at an area is read between surfaces. |
 | `endurance_tests.rs` | DEMO's wall wears as published; a gentler burn spares the wall and not the plates; the first tritium comes back only if enough is left over. |
 | `confinement_tests.rs` | SPARC's time by Butt et al. is theirs; all the fits have ITER hold its heat for some seconds. |
 | `edge_tests.rs` | ARC's leg spreads its heat as published; what a long leg spares, and that it is what is proved in Lean. ITER's edge is as thin as reckoned elsewhere; the neon goes as the simulations do. |
 | `conversion_tests.rs` | The EU's DEMO makes what is published, with water and with helium; helium gives back at its pumps what it gains at the turbine. |
 | `proved.rs` | No tests: `holds` compares a value with what Lean makes of the same formula (`proofs/values.csv`). |
-| `current_tests.rs` | Lower hybrid waves drive in ARC what its paper says; SPARC's own heat against Table 2, a quarter to a third over; the flux ITER's rise and burn take against the published; beams and waves drive what they should, and spare the coil. |
+| `current_tests.rs` | Lower hybrid waves drive in ARC what its paper says, and as a second review's formula has it; SPARC's own heat against Table 2, a quarter to a third over; the flux ITER's rise and burn take against the published; beams and waves drive what they should, and spare the coil. |
 | `instabilities_tests.rs` | An edge burst's size for SPARC and ITER against the published; the core flat after a crash, peaked before one, as usual half way. |
 | `plant_tests.rs` | ARC's heat and electricity as published; what a plant takes comes off what it makes; the tritium a gigawatt burns, and the stock it could build up. |
 | `superconductor_tests.rs` | A strand's current against what ITER's carry; the margin of its toroidal coils, and the field at which it is gone. |

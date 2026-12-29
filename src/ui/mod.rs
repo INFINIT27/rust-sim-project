@@ -32,5 +32,6 @@ pub mod reactor_charts;
 pub mod reactor_cutaway;
 pub mod reactor_hud;
 pub mod settings;
+pub mod stellarator_hud;
 pub mod stream_hud;
 pub mod wormhole_map;

@@ -88,6 +88,9 @@ impl Discharge {
     /// `q₉₅`, by the fit: how often a field line at the edge goes round the ring for once round its cross-section.
     pub fn edge_safety_factor(&self) -> f64 {
         let m = &self.machine;
+        if m.is_stellarator() {
+            return 1.0 / m.coils_twist;
+        }
         let e = m.inverse_aspect_ratio();
         let leans = EDGE_TRIANGULARITY * m.triangularity;
         let shape = 0.5 * (1.17 - 0.65 * e) / (1.0 - e * e).powi(2)
@@ -147,6 +150,10 @@ impl Discharge {
 
     /// What keeps the current going, as hot as `heat`. No more than [`MOST_LOOP_V`].
     pub fn driving(&self, heat: impl Into<Heat>) -> Driving {
+        // With no current there is none to keep up.
+        if self.machine.is_stellarator() {
+            return Driving::default();
+        }
         let heat = heat.into();
         let current_a = self.machine.current_a;
         let bootstrap = self.bootstrap(heat);

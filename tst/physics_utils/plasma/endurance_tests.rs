@@ -12,6 +12,7 @@ fn loaded(mw_m2: f64) -> PowerFlow {
     PowerFlow {
         fusion_w: 1.25 * neutrons_w,
         charged_w: 0.25 * neutrons_w,
+        escaped_w: 0.0,
         fast_to_electrons_w: 0.0,
         fast_to_ions_w: 0.0,
         exchanged_w: 0.0,

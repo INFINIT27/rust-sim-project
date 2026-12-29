@@ -45,6 +45,26 @@ fn iters_solenoid_gives_what_is_published() {
 }
 
 #[test]
+fn a_solenoid_is_pulled_round_by_as_much_as_its_field_pushes_out() {
+    // Summed through the winding, and for a thin one the pressure of its field times its radius over its thickness.
+    let (field_t, outer_m, winding_m) = (2.0, 7.0, 0.7);
+    let steps = 10_000;
+    let step_m = winding_m / f64::from(steps);
+    let carried = field_t / (VACUUM_PERMEABILITY * winding_m);
+    let summed: f64 = (0..steps)
+        .map(|k| {
+            let in_m = (f64::from(k) + 0.5) * step_m;
+            carried * field_t * (1.0 - in_m / winding_m) * (outer_m - winding_m + in_m) * step_m
+        })
+        .sum();
+    let found = solenoid_hoop_pa(field_t, outer_m, winding_m);
+    assert!((found * winding_m / summed - 1.0).abs() < 1.0e-6);
+    let thin = solenoid_hoop_pa(field_t, 7.0, 0.001);
+    let pressure = field_t * field_t / (2.0 * VACUUM_PERMEABILITY);
+    assert!((thin / (pressure * 7.0 / 0.001) - 1.0).abs() < 1.0e-3);
+}
+
+#[test]
 fn the_steel_is_stretched_and_squeezed_to_just_what_it_may_be() {
     // Worked forwards from the thickness: eqs. (5) to (7), but for the thin shell's `R² − r² ≈ 2 R Δ`.
     let design = CoilDesign {

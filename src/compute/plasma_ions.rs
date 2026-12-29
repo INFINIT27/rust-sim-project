@@ -33,7 +33,7 @@ use crate::physics_utils::plasma::tables::FieldTable;
 pub const PLASMA_SHADER: &str = include_str!("plasma_ions.wgsl");
 
 /// The uniform's size: `Params` in the shader.
-const PARAMS_BYTES: u64 = 112; // ALGORITHM CONSTANT: the shader's layout
+const PARAMS_BYTES: u64 = 128; // ALGORITHM CONSTANT: the shader's layout
 /// An ion's size: `Ion` in the shader.
 const ION_BYTES: u64 = 48; // ALGORITHM CONSTANT: the shader's layout
 /// `THERMAL`, `OPPOSITE` and `CONFINED` in the shader.
@@ -50,6 +50,8 @@ pub struct IonGroup {
     pub charge_per_mass: f64,
     /// Where they may be born, one as likely as another: `R`, `Z` and a speed.
     pub births: Vec<[f32; 3]>,
+    /// How far round one of the parts of the ring that are alike each of those is, in radians. Empty: they are born anywhere round it.
+    pub around: Vec<f32>,
     /// Whether the births' speed is the spread of a hot gas along each axis, `√(T/m)`. If not, it is
     /// the speed of every one.
     pub thermal: bool,
@@ -84,6 +86,8 @@ impl IonGroup {
             Some("the number of ions is out of range")
         } else if self.births.is_empty() || !speeds {
             Some("there is nowhere for the ions to be born")
+        } else if !self.around.is_empty() && self.around.len() != self.births.len() {
+            Some("each place to be born needs its place round the ring")
         } else if self.sample_steps == 0 || self.trail_points < 2 {
             Some("a trail needs at least two points, a step or more apart")
         } else if !self.charge_per_mass.is_finite() || !self.unit_speed_m_s.is_finite() {
@@ -138,6 +142,7 @@ pub struct GpuPlasma {
     groups: Vec<Group>,
     size: [u32; 2],
     grid: [f32; 4],
+    round: [u32; 2],
     step_s: f64,
     taken: u64,
 }
@@ -148,8 +153,23 @@ fn bytes_of(values: impl IntoIterator<Item = f32>) -> Vec<u8> {
 }
 
 /// `births` as the shader reads them.
-fn place_bytes(births: &[[f32; 3]]) -> Vec<u8> {
-    bytes_of(births.iter().flat_map(|b| [b[0], b[1], b[2], 0.0]))
+fn place_bytes(births: &[[f32; 3]], around: &[f32]) -> Vec<u8> {
+    let around = around.iter().copied().chain(std::iter::repeat(0.0));
+    bytes_of(
+        births
+            .iter()
+            .zip(around)
+            .flat_map(|(b, at)| [b[0], b[1], b[2], at]),
+    )
+}
+
+/// How far round one of the `alike` parts of the ring each of `count` places is that may be anywhere in it: each a golden section on from the last, which leaves no gap for any number of them.
+fn anywhere(count: usize, alike: usize) -> Vec<f32> {
+    let part = std::f64::consts::TAU / alike.max(1) as f64;
+    let golden = 0.5 * (5.0_f64.sqrt() - 1.0);
+    (0..count)
+        .map(|k| (part * (k as f64 * golden).fract()) as f32)
+        .collect()
 }
 
 /// `field`'s corner and spacing, as the shader reads them.
@@ -243,8 +263,11 @@ impl GpuPlasma {
         );
         let made = groups
             .into_iter()
-            .map(|setup| {
-                let places = filled("plasma births", &place_bytes(&setup.births));
+            .map(|mut setup| {
+                if field.layers > 1 && setup.around.is_empty() {
+                    setup.around = anywhere(setup.births.len(), field.alike);
+                }
+                let places = filled("plasma births", &place_bytes(&setup.births, &setup.around));
                 let ions = filled("plasma ions", &starting_ions(&setup));
                 // No point belongs to a birth yet.
                 let points = setup.count as usize * setup.trail_points as usize;
@@ -304,6 +327,7 @@ impl GpuPlasma {
             groups: made,
             size: field.size.map(|n| n as u32),
             grid: grid_of(field),
+            round: [field.layers, field.alike].map(|n| n as u32),
             step_s,
             taken: 0,
             gpu,
@@ -380,6 +404,8 @@ impl GpuPlasma {
         let [share, over, ..] = group.cold;
         let faster = turning - group.warming * had;
         bytes.extend(bytes_of([share, over, faster as f32, turning as f32]));
+        let [layers, alike] = self.round;
+        bytes.extend([layers, alike, 0, 0].iter().flat_map(|w| w.to_le_bytes()));
         debug_assert_eq!(bytes.len() as u64, PARAMS_BYTES);
         bytes
     }
@@ -390,7 +416,9 @@ impl GpuPlasma {
     ///
     /// If its grid has another number of nodes.
     pub fn set_field(&mut self, field: &FieldTable) -> Result<(), &'static str> {
-        if field.size.map(|n| n as u32) != self.size {
+        if field.size.map(|n| n as u32) != self.size
+            || [field.layers, field.alike].map(|n| n as u32) != self.round
+        {
             return Err("the new field's grid is another size");
         }
         self.grid = grid_of(field);
@@ -409,7 +437,7 @@ impl GpuPlasma {
         if births.len() != group.setup.births.len() {
             return Err("as many places to be born as before are needed");
         }
-        let bytes = place_bytes(&births);
+        let bytes = place_bytes(&births, &group.setup.around);
         self.gpu.queue.write_buffer(&group.places, 0, &bytes);
         group.setup.births = births;
         Ok(())

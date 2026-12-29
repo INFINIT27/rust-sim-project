@@ -15,6 +15,10 @@
 //! - [`equilibrium`]: the magnetic field that holds the plasma: nested surfaces on which the
 //!   plasma's pressure and the field's force balance (the Grad–Shafranov equation, solved exactly).
 //! - [`orbit`]: one ion's path in that field.
+//! - [`bent`]: coils bent every way: their field, what they push on each other, and the energy they hold.
+//! - [`twisters`]: coils that twist a tokamak's field beside its current.
+//! - [`traced`]: following field lines where there is no flux to know them by.
+//! - [`stellarator`]: a ring held by such coils alone, with no current through it.
 //! - [`coils`]: how thick the coils that hold it must be, and what room and flux that leaves the solenoid.
 //! - [`collisions`]: how electrons, ions and fast helium pass their heat to each other.
 //! - [`power`]: the whole plasma's energy: heated by its own fusion and from outside, cooled by
@@ -50,6 +54,8 @@
 //! How fast heat leaks out is a fit to experiments ([`power`]), and how fast ions do is a multiple of that
 //! ([`particles`]): neither is worked out from the plasma.
 
+pub mod bent;
+pub mod cage;
 pub mod coils;
 pub mod collisions;
 pub mod confinement;
@@ -70,9 +76,13 @@ pub mod plant;
 pub mod power;
 pub mod rings;
 pub mod sideways;
+pub mod stellarator;
+pub mod strikes;
 pub mod structure;
 pub mod superconductor;
 pub mod tables;
+pub mod traced;
+pub mod twisters;
 pub mod vessel;
 pub mod water;
 

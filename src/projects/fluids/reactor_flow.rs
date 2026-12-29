@@ -26,6 +26,7 @@ use crate::physics_utils::plasma::machine::Tokamak;
 use crate::physics_utils::plasma::pellet;
 use crate::physics_utils::plasma::power::Discharge;
 use crate::projects::fluids::constants::*;
+use crate::projects::fluids::hybrid::gap_near;
 use crate::projects::fluids::reactor::HeldPlasma;
 use bevy::math::DVec3;
 
@@ -222,14 +223,53 @@ pub(super) fn placed((r, z): (f64, f64), around: f64) -> [f64; 3] {
     [r * around.cos(), z, r * around.sin()]
 }
 
+/// Where round the ring `machine`'s pumps are, in radians. The hybrid's bent coils leave other gaps than flat ones do.
+pub fn pumps_rad(machine: &Tokamak) -> [f64; 6] {
+    REACTOR_PUMPS_DEG.map(|degrees| fitted(machine, degrees, Fitting::Duct))
+}
+
+/// Where its gas valves are, the same way.
+pub fn valves_rad(machine: &Tokamak) -> [f64; 4] {
+    REACTOR_GAS_VALVES_DEG.map(|degrees| fitted(machine, degrees, Fitting::Valve))
+}
+
+/// Where the tube its pellets come by is.
+pub fn tube_rad(machine: &Tokamak) -> f64 {
+    fitted(machine, REACTOR_TUBE_DEG, Fitting::Tube)
+}
+
+/// What goes through between two of its main coils.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fitting {
+    /// A port at the middle.
+    Port,
+    /// A duct from the divertor to a pump.
+    Duct,
+    /// A pipe that lets gas in at the top.
+    Valve,
+    /// The pellets' tube.
+    Tube,
+}
+
+/// Where what stands at `degrees` round a machine with flat coils does round `machine`.
+pub(super) fn fitted(machine: &Tokamak, degrees: f64, what: Fitting) -> f64 {
+    let around = degrees.to_radians();
+    if !machine.is_hybrid() {
+        return around;
+    }
+    let vessel = Vessel::of(machine);
+    let through = REACTOR_HYBRID_THROUGH_M[what as usize].map(|at| vessel.place(at));
+    gap_near(around, through).0
+}
+
 /// The angle of the first pump on from `around`, the way `sense` (`1` or `-1`) says, and at least
 /// [`REACTOR_PUMP_AHEAD_DEG`] on: up to a turn and that away.
-fn pump_ahead(around: f64, sense: f64) -> f64 {
+fn pump_ahead(machine: &Tokamak, around: f64, sense: f64) -> f64 {
     let least = REACTOR_PUMP_AHEAD_DEG.to_radians();
-    let on = REACTOR_PUMPS_DEG
+    let on = pumps_rad(machine)
         .iter()
-        .map(|degrees| {
-            let off = (degrees.to_radians() - around) * sense - least;
+        .map(|pump| {
+            let off = (pump - around) * sense - least;
             least + off.rem_euclid(std::f64::consts::TAU)
         })
         .fold(f64::INFINITY, f64::min);
@@ -276,7 +316,7 @@ fn way_out(
     let before = line[last.saturating_sub(1)];
     let strike = here.z.atan2(here.x);
     let sense = (before.x * here.z - before.z * here.x).signum();
-    let pump = pump_ahead(strike, sense);
+    let pump = pump_ahead(machine, strike, sense);
     let here = vessel.model(Equilibrium::cylindrical(here));
     let side = usize::from(here.0 >= REACTOR_DOME_M.0);
     // Square off the plate, towards the dome.
@@ -443,9 +483,9 @@ pub fn gas_paths(equilibrium: &Equilibrium) -> Vec<Path> {
     let (r, z) = equilibrium.x_point_m();
     // Over the top, as high above the middle as the X-point is under it.
     let start = (r, -z + REACTOR_GAS_STOPS * machine.minor_radius_m);
-    REACTOR_GAS_VALVES_DEG
-        .iter()
-        .flat_map(|degrees| [(degrees.to_radians(), true), (degrees.to_radians(), false)])
+    valves_rad(machine)
+        .into_iter()
+        .flat_map(|around| [(around, true), (around, false)])
         .filter_map(|(around, forward)| {
             let mut way = vec![placed(vessel.place(REACTOR_GAS_MOUTH_M), around)];
             let (on, plate) = way_out(equilibrium, start, around, forward)?;
@@ -509,7 +549,7 @@ pub fn pellet_track(
         2.0 * discharge.machine.minor_radius_m,
         there,
     );
-    let around = REACTOR_TUBE_DEG.to_radians();
+    let around = tube_rad(&discharge.machine);
     let left = points.iter().map(|p| p.1).collect();
     let places = points.iter().map(|p| placed(p.0, around)).collect();
     (Path::new(places), left)

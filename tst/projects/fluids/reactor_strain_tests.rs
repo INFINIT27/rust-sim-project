@@ -5,7 +5,7 @@ use crate::fluid::gas_mesh::read_model;
 use crate::physics_utils::plasma::constants::ITER;
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::physics_utils::plasma::machine::Tokamak;
-use crate::projects::fluids::constants::REACTOR_LARGEST;
+use crate::projects::fluids::constants::{REACTOR_LARGEST, REACTOR_SLIM};
 use crate::projects::fluids::gas::models_dir;
 use crate::projects::fluids::reactor_frame::{checks, sway, Member};
 
@@ -34,7 +34,11 @@ fn reach(cut: &VesselCut, squares: &[f32], part: Part) -> (f64, f64) {
 
 #[test]
 fn the_picture_is_strained_as_the_sums_have_it() {
-    for (machine, model) in [(ITER, "reactor.obj"), (REACTOR_LARGEST, "reactor_long.obj")] {
+    for (machine, model) in [
+        (ITER, "reactor.obj"),
+        (REACTOR_LARGEST, "reactor_long.obj"),
+        (REACTOR_SLIM, "reactor_long.obj"),
+    ] {
         let (cut, sway, squares) = drawn(machine, model);
         let all = checks(&machine, Some(&sway));
         let used = |members: &[Member]| {

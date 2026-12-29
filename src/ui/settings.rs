@@ -691,8 +691,9 @@ pub fn draw_controls<T: Resource + Clone + PartialEq>(
         for (index, field) in group.fields.iter().enumerate() {
             if let Kind::Toggle { get, set, text } = &field.kind {
                 let mut on = get(&copy);
+                let enabled = field.enabled.is_none_or(|enabled| enabled(&copy));
                 if ui
-                    .checkbox(&mut on, field.label)
+                    .add_enabled(enabled, egui::Checkbox::new(&mut on, field.label))
                     .on_hover_text(*text)
                     .changed()
                 {
@@ -1885,6 +1886,11 @@ pub fn gas_groups() -> Vec<Group<GasSettings>> {
     ]
 }
 
+/// Whether the machine has a current to drive, and what comes with it: what a stellarator has no use for is greyed.
+fn is_tokamak(settings: &ReactorSettings) -> bool {
+    !settings.machine.is_stellarator()
+}
+
 /// Settings > Reactor: `reactor.toml`, the tokamak of `experiment_14`, in groups. The controls and the
 /// views apply at once.
 pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
@@ -1911,7 +1917,7 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     0.01,
                 )
 .slide(|g| 0.05..=2.5 * g.machine.operation().density_e20)
-                  .hint("What the pellets keep up. Denser fuses more, up to Greenwald's limit."),
+                  .hint("What the pellets keep up. Denser fuses more, up to Greenwald's limit in a tokamak and Sudo's in a stellarator."),
                 Field::<ReactorSettings>::number(
                     "Pellets (at most a second)",
                     |g| g.pellets_per_s,
@@ -1979,11 +1985,16 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     "Plasma current (MA)",
                     |g| g.current_ma,
                     |g, v| g.current_ma = v,
-                    0.5..=30.0,
+                    0.0..=30.0,
                     0.1,
                 )
-.slide(|g| 0.3 * g.machine.operation().current_ma..=1.5 * g.machine.operation().current_ma)
-                .hint("It twists the field, which is what holds the plasma."),
+                .slide(|g| match g.machine.operation().current_ma {
+                    // A stellarator has none, and this is greyed.
+                    0.0 => 0.0..=1.0,
+                    usual => 0.3 * usual..=1.5 * usual,
+                })
+                .enabled_when(is_tokamak)
+                .hint("It twists the field, which is what holds a tokamak's plasma. A stellarator's coils twist it by themselves."),
                 Field::<ReactorSettings>::number(
                     "Confinement (H)",
                     |g| g.confinement,
@@ -1999,6 +2010,20 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                      built has none that can",
                     |g| g.drives_current,
                     |g, v| g.drives_current = v,
+                )
+                .enabled_when(is_tokamak),
+                Field::<ReactorSettings>::number(
+                    "How well it drives it",
+                    |g| g.wave_drive,
+                    |g, v| g.wave_drive = v,
+                    0.0..=2.0,
+                    0.05,
+                )
+                .slide(|_| 0.0..=1.5)
+                .enabled_when(is_tokamak)
+                .hint(
+                    "Over what is reckoned; at 0 it only heats. What the plasma and the waves do not drive uses the solenoid's flux, and \
+                     that runs out.",
                 ),
                 Field::<ReactorSettings>::number(
                     "Cooling towers (× as built)",
@@ -2019,6 +2044,7 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     |g| g.edge,
                     |g, e| g.edge = e,
                 )
+                .enabled_when(is_tokamak)
                 .hint(
                     "With enough heating a plasma goes over from L-mode to H-mode, which holds its heat about twice \
                      as long.",
@@ -2030,6 +2056,7 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     |g| g.bursts,
                     |g, b| g.bursts = b,
                 )
+                .enabled_when(is_tokamak)
                 .hint(
                     "In H-mode the edge lets heat go in bursts (ELMs). Set off early they are small enough for the \
                      divertor, as ITER plans; left to themselves they melt it.",
@@ -2039,7 +2066,8 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     "Have the middle of the plasma mix every so often: it cools at once, and warms again",
                     |g| g.sawteeth,
                     |g, v| g.sawteeth = v,
-                ),
+                )
+                .enabled_when(is_tokamak),
                 Field::<ReactorSettings>::toggle(
                     "Disruptions",
                     "Lose the plasma if it is held past a limit, or a coil or a wall fails, for a second, as a real one would be",
@@ -2078,9 +2106,9 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     |g, m| *g = g.clone().with_machine(m),
                 )
                 .hint(
-                    "Our own two are designed here to burn without end: all their current is driven by waves and by the plasma itself. The one of 7 m is \
-                     the first; that of 10 m would feed the grid too, and is shown against it. Choosing one \
-                     sets its field, current, density, heating, pellets and gas too.",
+                    "The Perenna series is designed here to burn without end; each is named by its size in metres. In the tokamaks all the current is driven by waves and by the plasma itself: \
+                     7 is the first, and the larger would feed the grid too. 13-T is a slim one. 13-S, a stellarator, needs no current: its bent coils do that by \
+                     themselves. Choosing one sets its field, current, density, heating, pellets and gas too.",
                 )
                 .applies(restart),
                 Field::<ReactorSettings>::choice(
@@ -2090,10 +2118,11 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     |g| g.scenario,
                     |g, s| *g = g.clone().with_scenario(s),
                 )
+                .enabled_when(is_tokamak)
                 .hint(
                     "Full power burns until the coils' flux is used up, some minutes in ITER. The longer pulses have less current, and \
                      beams and waves drive some of it; they count on a plasma that holds its heat better. Sets the current, \
-                     density, heating and confinement. Our own reactors have one way only.",
+                     density, heating and confinement. The Perenna reactors have one way only.",
                 )
                 .applies(restart),
                 Field::<ReactorSettings>::toggle(
@@ -2103,6 +2132,7 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                     |g| g.pulse,
                     |g, v| g.pulse = v,
                 )
+                .enabled_when(is_tokamak)
                 .applies(restart),
                 Field::<ReactorSettings>::number(
                     "Starting temperature (keV)",
@@ -2229,7 +2259,7 @@ pub fn reactor_groups() -> Vec<Group<ReactorSettings>> {
                 .hint("The icons at the top of the panel turn its pages too."),
                 Field::<ReactorSettings>::toggle(
                     "Cooling water",
-                    "Draw the water that cools the machine, the molten salt in our own ones' blanket, and their pipes. SPARC's is not known",
+                    "Draw the water that cools the machine, the molten salt in our own ones' blanket, and their pipes. SPARC's is not known, and of the stellarator's only the salt is designed",
                     |g| g.show_water,
                     |g, v| g.show_water = v,
                 ),

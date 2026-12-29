@@ -125,3 +125,14 @@ fn every_chart_says_what_it_is_and_the_mass_is_where_it_is_looked_for() {
     assert_eq!(time_text(900.0, 1200.0), "15 min");
     assert_eq!(time_text(300.0, 1200.0), "5 min", "one unit an axis");
 }
+
+#[test]
+fn a_stellarator_has_every_chart_but_the_currents() {
+    let titles = |bent: bool| charted(bent).map(|k| CHARTS[k].title).collect::<Vec<_>>();
+    assert_eq!(titles(false).len(), CHARTS.len());
+    assert_eq!(
+        titles(true),
+        ["Power", "Temperature in the middle", "Gain Q", "Mass"]
+    );
+    assert_eq!(CHARTS[MASS].title, "Mass");
+}

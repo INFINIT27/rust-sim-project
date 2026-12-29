@@ -172,7 +172,7 @@ fn our_later_ones_are_shown_against_our_earlier() {
     burn.advance(&life, large.heating_mw * 1.0e6, 60.0);
     let rows = compared_rows(&large, &burn);
     assert_eq!(rows.len(), 10);
-    assert_eq!(rows[0], ["", "This, now", "The first"]);
+    assert_eq!(rows[0], ["", "This, now", "Perenna 7"]);
     assert_eq!(rows[1], ["Size", "10 by 2.4 m", "7 by 2.3 m"]);
     let grid = rows.iter().find(|r| r[0] == "To the grid").unwrap();
     assert!(grid[1].starts_with('+') && grid[2] == "−57 MW", "{grid:?}");
@@ -181,9 +181,16 @@ fn our_later_ones_are_shown_against_our_earlier() {
     let mut burn = Burn::new(&life, 1.0, 8.0).unwrap();
     burn.advance(&life, largest.heating_mw * 1.0e6, 60.0);
     let rows = compared_rows(&largest, &burn);
-    assert_eq!(rows[0], ["", "This, now", "The second", "The first"]);
+    assert_eq!(rows[0], ["", "This, now", "Perenna 10", "Perenna 7"]);
     assert_eq!(rows[1][1..], ["12 by 2.5 m", "10 by 2.4 m", "7 by 2.3 m"]);
     assert!(rows.iter().all(|r| r.len() == 4));
+    let slim = ReactorSettings::default().with_machine(ReactorMachine::Slim);
+    let life = slim.lifecycle(1970.0);
+    let mut burn = Burn::new(&life, 1.0, 8.0).unwrap();
+    burn.advance(&life, slim.heating_mw * 1.0e6, 60.0);
+    let rows = compared_rows(&slim, &burn);
+    assert_eq!(rows[0], ["", "This, now", "Perenna 12", "Perenna 7"]);
+    assert_eq!(rows[1][1..], ["13 by 2.3 m", "12 by 2.5 m", "7 by 2.3 m"]);
 }
 
 #[test]
@@ -298,9 +305,10 @@ fn how_strong_the_coils_field_is_is_told() {
     let field = Equilibrium::new(ITER, 0.0).unwrap();
     let rings = Rings::holding(&field, &windings(&ITER), 100.0, &[]).unwrap();
     let known = magnet_rows(&ITER, Some(&rings));
-    assert_eq!(known.len(), 4);
+    assert_eq!(known.len(), 5);
     assert!(known[0].value.starts_with("5.3 T in the plasma's middle"));
     assert!(known[2].value.ends_with("in the middle of its bore"));
+    assert!(known[3].value.starts_with("in up to") && known[3].value.contains(" MPa"));
     // Without a plasma, or of SPARC, only the large coils' is.
     let alone = magnet_rows(&ITER, None);
     assert_eq!(alone.len(), 3);
@@ -331,4 +339,25 @@ fn what_is_known_of_the_water_is_told() {
     // Ours have salt in their blanket.
     assert_eq!(told(ReactorMachine::Largest).len(), 2);
     assert!(told(ReactorMachine::Sparc).is_empty());
+}
+
+#[test]
+fn what_the_hybrids_coils_do_is_told_and_of_no_other() {
+    use crate::projects::fluids::constants::{REACTOR_HYBRID, REACTOR_SLIM};
+    assert!(bent_rows(&REACTOR_SLIM, 4.0).is_empty());
+    let rows = bent_rows(&REACTOR_HYBRID, 4.0);
+    let values: Vec<&str> = rows.iter().map(|r| r.value.as_str()).collect();
+    // `0.036` beside a quarter: `1/0.286`, of which it is an eighth.
+    assert_eq!(
+        values,
+        [
+            "0.036 turns; 0.10 is said to guard it from a sudden end",
+            "13% of the twist at its edge",
+            "3.5 with it, 4.0 without",
+            "22 of its 28 m² across",
+            "40%",
+        ]
+    );
+    let field = &magnet_rows(&REACTOR_HYBRID, None)[0].value;
+    assert!(field.contains("17.1 T at most in their winding"), "{field}");
 }

@@ -7,10 +7,37 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-29
+
+### Added
+
+- **A hybrid of our own, Perenna 13-H** (`own_hybrid`, `REACTOR_HYBRID`, `fluids::hybrid`, `render::hybrid`): the slim tokamak with sixteen main coils bent along the ring, so that they twist its field a little beside its current. It is a full machine as the others are: coils, cases and the shell that holds them, its vessel, ducts, ports and pipes fitted to the gaps they leave, its strain, its field, its plant. **It does not pay**: `591 MW` of fusion and `-6 MW` to the grid for 13-T's `673` and `+64`, as its uneven field lets some `40%` of the helium's energy out, it drives `107%` of its current where our others were chosen to drive `110`, and it has a third of the twist said to guard a plasma from a sudden end.
+- **What stood in its way is written down**, thirteen challenges with what was found and done: `src/projects/fluids/README.md`.
+- **Why coils beside a tokamak's own cannot do it is proved in Lean** (`proofs/Reactor/Twist.lean`), with how much twist there is room for; `plasma::twisters` holds the same formulas.
+- **The ions can be followed in a tokamak's uneven field** (`hybrid::table`), and are born all round a ring that is not alike all round.
+- **The shell of a cage can have openings of a size in chosen gaps** (`cage::Ports`), and a bent coil's case can stand square to a surface (`BentCoil::faces`).
+
+### Changed
+
+- What the panel says of the field at the large coils' winding is the most there is in it (`reactor_magnets::winding_most_t`), which for bent coils is not on the inner side.
+
+### Fixed
+
+- The stellarator said for a frame now and then that its divertor was given too much heat: a pellet makes its helium slow down at once, and its heating was turned down only at the next step. The test ran it in longer steps than the app does.
+
 ## 2026-12-28
 
 ### Added
 
+- **Our own reactors have a name: the Perenna series** (`ReactorMachine::label`): Perenna 7, 10, 12, 13-T (the slim tokamak) and 13-S (the stellarator), in the menu and wherever two are shown side by side. Their keys in `reactor.toml` are as they were, so saved settings still load.
+- **A stellarator of our own, `13 m`** (`own_stellarator`, `REACTOR_STELLARATOR`): twenty-four bent coils hold a plasma that needs no current, so nothing in it runs out. `935 MW` of fusion and `+220 MW` to the grid, and it still pays if it holds its heat a tenth worse. It has a divertor, its plates where what leaks out lands (`strikes.rs`), and between its coils there is room for what heats, fuels and pumps it and for its salt, all drawn (`stellarator_parts.rs`). It runs in `experiment_14` as the tokamaks do, with a scene and panels of its own (`render/stellarator.rs`, `ui/stellarator_hud.rs`): lit, burning, guarded, shut down; its steel coloured by strain; two cuts by temperature, pressure, stress and field; its ions followed on the GPU through its coils' field. In the menu, what is about a tokamak's current is greyed for it. What it leaves out is in `src/projects/fluids/README.md`.
+- **The physics that took**, in `physics_utils/plasma`: coils bent every way (`bent.rs`), field lines followed round them (`traced.rs`), a published stellarator's shape and coils found for it (`stellarator.rs`), where what leaks out of it meets the wall (`strikes.rs`), what holds them (`cage.rs`), a table of a field that is not the same all the way round (`tables.rs`, `plasma_ions.wgsl`), and heat lost with helium that gets out (`Tokamak::loses_helium`).
+- **A fourth reactor of our own, `13 m` and slim** (`own_slim`, `REACTOR_SLIM`): `673 MW` of fusion and `+64 MW` to the grid for the third's `589` and `+21`, and it still pays if it holds its heat a tenth worse. It burns without end on waves as measured. The search it is from (`the_search_at_thirteen_metres`) also holds its steel to nine tenths of what it may bear, pushed sideways and all, which the quick estimate before it (`8.25 T`, `+89 MW`) did not: that one's coils would have been over their limit.
+- **The `12 m` reactor now burns without end on waves no better than have been measured** (`REACTOR_LARGEST`, `REACTOR_LARGEST_RUN`): the same machine at `10 MA` for `11.1`, with `130 MW` of waves for `110` and a sixth launcher. It needs `0.29e20 A/(W m²)` of them, where JT-60U's gave `0.35` (Ushigusa 1999, JAERI 1339); before, it needed `0.43`. It gives the grid `21 MW` for `136`; its older run is three settings away. `reactor_design` can now be asked for what would burn on waves held to a given most (`Candidate::waves_most_a_w_m2`).
+- **Whether our own reactors really burn without end was put to the test**: `wave_drive` (`config/reactor.toml`, and in the menu "How well it drives it") sets how well the waves drive the plasma's current, and new tests hold how long the solenoid makes up for what is missing. The table is in `src/projects/fluids/README.md`.
+- **How well waves are reckoned to drive is checked against a second review's formula** (Ushigusa 1999, below eq. (2.2.19)), beside ARC's paper.
+- **The `10 m` reactor has a solenoid of its own** (`REACTOR_LARGE_FLUX_WB`): `400 Wb` for ITER's `252`, so that `157` are left once it is up, not `9`, and it gets over a minute without its waves.
+- **What the solenoid bears** (`solenoid_bears`, `solenoid_hoop_pa`), in the panel: the third's is strained by a seventh of what ITER's is.
 - **Every experiment is in the ledger of accuracy** (`tst/ACCURACY.md`): what each shows, what reckons it, and the test that holds the two together or the reason none does. New tests hold that every body of the space experiments is its true size and drawn where it is, that the bed and the water are drawn at the solver's own cells, that the gas's shaders place it as the crate does, and that a grid twice as fine shows the same stream and the same drag.
 - **The gas's panel says when a shape is fatter for the gas than drawn** (`GasRun::front_grown`, `ui::gas_hud::thickened_text`): thin parts are thickened so that the grid can see them, which makes the front it meets `20%` larger for the rocket, `13%` for the airliner, `18%` for the racing car and `21%` for the turbine. Their drag likely reads high for it.
 - **`tst/conventions_tests.rs`**: a directory's `README.md` lists its files and counts no tests, and a constant is in a `constants.rs` or says why not.
@@ -32,6 +59,7 @@ one exists. The convention is specified in
 
 ### Fixed
 
+- **Our two larger reactors come down gently when asked to**: pellets and gas now stop with the heating, at half the current. The density used to pass its limit near the end, and the protection ended the plasma on purpose.
 - **`experiment_2` says that its bodies are not at their true size**: three Earth masses, but some `157` times an Earth's radius, to be seen, and they meet at it.
 - **The panel of the stream and the creek calls its fastest water and highest Froude number one cell's**: in the creek they are a fifth higher on cells half as wide.
 - **The bed of the stream and the creek reaches the grid's edge**, as the water does; it stopped half a cell short.

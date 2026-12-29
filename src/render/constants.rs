@@ -2293,3 +2293,134 @@ pub const REACTOR_PIPE_HIDES: f32 = 0.28;
 ///
 /// **If you change it.** It takes some ten milliseconds of another thread each time.
 pub const REACTOR_FLUX_FOLLOWS: f64 = 5.0;
+
+/// The machine's colours from the least to the most, sRGB.
+///
+/// **Why this value.** From blue through grey to orange. The water, at `100 °C`, is two thirds of the way up and dull, so a plate
+/// that glows stands out from it.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_CUT_MACHINE_SRGB: [[u8; 3]; 7] = [
+    [28, 60, 150],
+    [50, 105, 190],
+    [95, 150, 200],
+    [135, 145, 155],
+    [140, 115, 95],
+    [230, 95, 40],
+    [255, 235, 150],
+];
+
+/// What is strained by more than its steel may bear, in the reactor's cut.
+///
+/// **Why this value.** **Chosen**: a red that is on neither of the panel's scales.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Near the scale's own colours it would not be seen.
+pub const REACTOR_CUT_OVER_SRGB: [u8; 3] = [255, 30, 60];
+
+/// Our stellarator's steel in the scene, linear: the coils' cases, the shell between them, and the hub.
+///
+/// **Why this value.** Chosen: three greys that are told apart.
+///
+/// **Used by.** [`crate::render::stellarator`].
+///
+/// **If you change it.** Brighter, and the glow is lost against it.
+pub const REACTOR_STELLARATOR_STEEL: [[f32; 3]; 3] = [
+    [0.10, 0.115, 0.14],
+    [0.04, 0.043, 0.05],
+    [0.075, 0.055, 0.035],
+];
+
+/// The colour of what goes round our hybrid's axis, linear.
+///
+/// **Why this value.** The model's `winding`, as the other tokamaks' are drawn, a little darker, as it is not lit as metal.
+///
+/// **Used by.** [`hybrid`](crate::render::hybrid).
+///
+/// **If you change it.** Only how it looks.
+pub const REACTOR_HYBRID_WOUND: [f32; 3] = [0.30, 0.145, 0.07];
+
+/// Its blanket's colour, and its plates', linear.
+///
+/// **Why this value.** Chosen: a dull steel, and tungsten brighter on it, so that the stripes are seen.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_STEEL`].
+///
+/// **If you change it.** Only how it looks.
+pub const REACTOR_STELLARATOR_WALL: [[f32; 3]; 2] = [[0.05, 0.05, 0.055], [0.30, 0.27, 0.23]];
+
+/// How far before its wall its plates are drawn, in metres.
+///
+/// **Why this value.** Chosen: enough that they are not lost in the wall.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_STEEL`].
+///
+/// **If you change it.** More, and they stand out of it.
+pub const REACTOR_STELLARATOR_PLATES_PROUD_M: f64 = 0.04;
+
+/// The colour of the mouths in its wall, linear.
+///
+/// **Why this value.** Chosen: near black, as a hole is.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_STEEL`].
+///
+/// **If you change it.** Only how it looks.
+pub const REACTOR_STELLARATOR_MOUTH: [f32; 3] = [0.004, 0.004, 0.005];
+
+/// The colours of what goes through between its coils, linear: launchers, pellets' tubes and gas pipes, pumps' ducts.
+///
+/// **Why this value.** Chosen: told apart from the steel and from each other.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_STEEL`].
+///
+/// **If you change it.** Only how it looks.
+pub const REACTOR_STELLARATOR_FITTED: [[f32; 3]; 3] =
+    [[0.42, 0.24, 0.06], [0.45, 0.45, 0.48], [0.10, 0.20, 0.30]];
+
+/// The pieces its surfaces are drawn in, the short way round and the long way.
+///
+/// **Why this value.** Chosen: some `20` and `30 cm` each, which looks smooth.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_STEEL`].
+///
+/// **If you change it.** Fewer, and it has corners.
+pub const REACTOR_STELLARATOR_PIECES: [usize; 2] = [96, 288];
+
+/// The surfaces its field is drawn on, by the share of the plasma within.
+///
+/// **Why this value.** Chosen: its edge, and one deep in.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_STEEL`].
+///
+/// **If you change it.** More hide each other.
+pub const REACTOR_STELLARATOR_FIELD_ON: [f64; 2] = [0.2, 1.0];
+
+/// The lights in our stellarator's plasma that stand for its shine on the wall: how many round the ring, each one's share of [`REACTOR_LIGHTS`]' brightness, and how far it reaches in metres.
+///
+/// **Why this value.** **Chosen**: they cast no shadow, so they reach the wall and hardly the coils behind it, which the wall hides from the plasma.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_STEEL`].
+///
+/// **If you change it.** Further, and coils shine red through the blanket.
+pub const REACTOR_STELLARATOR_LIGHTS: (usize, f32, f32) = (24, 0.12, 5.0);
+
+/// The column on the axis that the hub's spokes meet in, as drawn: how wide its half is, in metres.
+///
+/// **Why this value.** Chosen: about where twenty-four spokes as thick as they are touch each other.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_STEEL`].
+///
+/// **If you change it.** Narrower, and the spokes are seen to run through each other.
+pub const REACTOR_STELLARATOR_COLUMN_M: f64 = 1.6;
+
+/// A part whose figure is not known, sRGB.
+///
+/// **Why this value.** Darker than any of the scale's.
+///
+/// **Used by.** [`crate::ui::reactor_cutaway`].
+///
+/// **If you change it.** Only the look.
+pub const REACTOR_CUT_UNKNOWN_SRGB: [u8; 3] = [62, 64, 68];

@@ -12,6 +12,7 @@ fn steady(fusion_w: f64, heating_w: f64) -> PowerFlow {
     PowerFlow {
         fusion_w,
         charged_w,
+        escaped_w: 0.0,
         fast_to_electrons_w: charged_w,
         fast_to_ions_w: 0.0,
         exchanged_w: 0.0,

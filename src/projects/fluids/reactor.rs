@@ -42,8 +42,10 @@ use crate::physics_utils::plasma::plant::{Plant, Yield};
 use crate::physics_utils::plasma::power::{Discharge, Heat, Mode, PowerFlow};
 use crate::physics_utils::plasma::tables::{births, volume_inside, Birth, FieldTable};
 use crate::projects::fluids::constants::*;
+use crate::projects::fluids::hybrid;
 use crate::projects::fluids::reactor_design::own_needs_w;
 use crate::projects::fluids::reactor_flow::{exhaust_paths, gas_paths, legs_m, vessel_scale, Path};
+use crate::projects::fluids::stellarator;
 
 /// How well something that heats a plasma drives its current.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,6 +80,12 @@ pub enum ReactorMachine {
     Large,
     /// Our third, larger again ([`REACTOR_LARGEST`]).
     Largest,
+    /// Our fourth, larger round and slimmer ([`REACTOR_SLIM`]).
+    Slim,
+    /// The fourth with main coils bent along the ring, which twist its field beside its current ([`REACTOR_HYBRID`]).
+    Hybrid,
+    /// Our stellarator, whose bent coils twist its field with no current in its plasma ([`REACTOR_STELLARATOR`]).
+    Stellarator,
 }
 
 /// How a machine is run: what choosing it sets.
@@ -178,17 +186,36 @@ impl Scenario {
 
 impl ReactorMachine {
     /// All of them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Iter,
         Self::Sparc,
         Self::Own,
         Self::Large,
         Self::Largest,
+        Self::Slim,
+        Self::Hybrid,
+        Self::Stellarator,
     ];
+
+    /// Those that are tokamaks: all but the stellarator, which has no current and is run by [`stellarator_run`](crate::projects::fluids::stellarator_run).
+    pub const TOKAMAKS: [Self; 7] = [
+        Self::Iter,
+        Self::Sparc,
+        Self::Own,
+        Self::Large,
+        Self::Largest,
+        Self::Slim,
+        Self::Hybrid,
+    ];
+
+    /// Whether it is a stellarator.
+    pub fn is_stellarator(self) -> bool {
+        self == Self::Stellarator
+    }
 
     /// Whether it is a design of our own.
     pub fn is_ours(self) -> bool {
-        matches!(self, Self::Own | Self::Large | Self::Largest)
+        !matches!(self, Self::Iter | Self::Sparc)
     }
 
     /// Its name in `reactor.toml`.
@@ -199,6 +226,9 @@ impl ReactorMachine {
             Self::Own => "own",
             Self::Large => "own_large",
             Self::Largest => "own_largest",
+            Self::Slim => "own_slim",
+            Self::Hybrid => "own_hybrid",
+            Self::Stellarator => "own_stellarator",
         }
     }
 
@@ -207,14 +237,18 @@ impl ReactorMachine {
         Self::ALL.into_iter().find(|m| m.key() == key)
     }
 
-    /// Its name.
+    /// Its name. Ours are the **Perenna** series, after Anna Perenna, a Roman goddess of the ring of the year whose name is read as everlasting: rings made to burn without end. The number is how far in metres its
+    /// plasma's middle is from the axis; of those of `13 m`, `T` is the tokamak, `H` the hybrid and `S` the stellarator. Their keys are older than their names.
     pub fn label(self) -> &'static str {
         match self {
             Self::Iter => "ITER",
             Self::Sparc => "SPARC",
-            Self::Own => "Our own, 7 m",
-            Self::Large => "Our own, 10 m",
-            Self::Largest => "Our own, 12 m",
+            Self::Own => "Perenna 7",
+            Self::Large => "Perenna 10",
+            Self::Largest => "Perenna 12",
+            Self::Slim => "Perenna 13-T",
+            Self::Hybrid => "Perenna 13-H",
+            Self::Stellarator => "Perenna 13-S",
         }
     }
 
@@ -226,6 +260,9 @@ impl ReactorMachine {
             Self::Own => REACTOR_OWN,
             Self::Large => REACTOR_LARGE,
             Self::Largest => REACTOR_LARGEST,
+            Self::Slim => REACTOR_SLIM,
+            Self::Hybrid => REACTOR_HYBRID,
+            Self::Stellarator => REACTOR_STELLARATOR,
         }
     }
 
@@ -238,6 +275,9 @@ impl ReactorMachine {
             Self::Own => (REACTOR_OWN_RUN, REACTOR_OWN_FUEL),
             Self::Large => (REACTOR_LARGE_RUN, REACTOR_LARGE_FUEL),
             Self::Largest => (REACTOR_LARGEST_RUN, REACTOR_LARGEST_FUEL),
+            // As many ions and as much surface as the third, to a hundredth.
+            Self::Slim | Self::Hybrid => (REACTOR_SLIM_RUN, REACTOR_LARGEST_FUEL),
+            Self::Stellarator => (REACTOR_STELLARATOR_RUN, REACTOR_STELLARATOR_FUEL),
         };
         Operation {
             field_t: machine.field_t,
@@ -248,11 +288,12 @@ impl ReactorMachine {
             pellets_per_s,
             gas_pa_m3_s,
             confinement: 1.0,
-            drives_current: self.is_ours(),
+            drives_current: self.is_ours() && !self.is_stellarator(),
             cooling: match self {
                 Self::Own => REACTOR_OWN_COOLING,
                 Self::Large => REACTOR_LARGE_COOLING,
-                Self::Largest => REACTOR_LARGEST_COOLING,
+                Self::Largest | Self::Slim | Self::Hybrid => REACTOR_LARGEST_COOLING,
+                Self::Stellarator => REACTOR_STELLARATOR_COOLING,
                 Self::Iter | Self::Sparc => 1.0,
             },
         }
@@ -264,7 +305,12 @@ impl ReactorMachine {
         let (runs, coolings) = match self {
             Self::Iter => (REACTOR_ITER_LONG_RUNS, REACTOR_ITER_LONG_COOLING),
             Self::Sparc => (REACTOR_SPARC_LONG_RUNS, [1.0; 2]),
-            Self::Own | Self::Large | Self::Largest => return self.operation(),
+            Self::Own
+            | Self::Large
+            | Self::Largest
+            | Self::Slim
+            | Self::Hybrid
+            | Self::Stellarator => return self.operation(),
         };
         let ([current_ma, confinement, density_e20, heating_mw], cooling) = match scenario {
             Scenario::Power => return self.operation(),
@@ -289,33 +335,39 @@ impl ReactorMachine {
             (Self::Iter, _) => REACTOR_ITER_DRIVERS,
             (Self::Sparc, Scenario::Power) => REACTOR_SPARC_DRIVERS,
             (Self::Sparc, _) => REACTOR_SPARC_MORE_DRIVERS,
-            (Self::Largest, _) => REACTOR_LARGEST_DRIVERS,
+            // The stellarator has as much, but there is no current for it to drive.
+            (Self::Largest | Self::Slim | Self::Hybrid | Self::Stellarator, _) => {
+                REACTOR_LARGEST_DRIVERS
+            }
             (Self::Own | Self::Large, _) => REACTOR_OWN_DRIVERS,
         }
     }
 
-    /// The flux its coils can give a pulse (our first two, no more than ITER's, though there is room for a larger solenoid), and what of it is gone before there is a plasma to speak of, in webers.
+    /// The flux its coils can give a pulse (none in the stellarator, which has no solenoid; our first, no more than ITER's, though there is room for a larger solenoid), and what of it is gone before there is a plasma to speak of, in webers.
     pub fn flux_wb(self) -> (f64, f64) {
         match self {
             Self::Largest => REACTOR_LARGEST_FLUX_WB,
-            Self::Iter | Self::Own | Self::Large => REACTOR_ITER_FLUX_WB,
+            Self::Slim | Self::Hybrid => REACTOR_SLIM_FLUX_WB,
+            Self::Large => REACTOR_LARGE_FLUX_WB,
+            Self::Iter | Self::Own => REACTOR_ITER_FLUX_WB,
             Self::Sparc => REACTOR_SPARC_FLUX_WB,
+            Self::Stellarator => (0.0, 0.0),
         }
     }
 
     /// How fast its current is brought up, and down, in megaamperes a second.
     pub fn ramps_ma_s(self) -> (f64, f64) {
         match self {
-            Self::Iter | Self::Own | Self::Large | Self::Largest => REACTOR_ITER_RAMPS_MA_S,
             Self::Sparc => REACTOR_SPARC_RAMPS_MA_S,
+            _ => REACTOR_ITER_RAMPS_MA_S,
         }
     }
 
     /// How long its current takes to die when its plasma is ended on purpose, in seconds.
     pub fn mitigated_s(self) -> f64 {
         match self {
-            Self::Iter | Self::Own | Self::Large | Self::Largest => REACTOR_ITER_MITIGATED_S,
             Self::Sparc => REACTOR_SPARC_MITIGATED_S,
+            _ => REACTOR_ITER_MITIGATED_S,
         }
     }
 
@@ -324,7 +376,8 @@ impl ReactorMachine {
         match self {
             Self::Iter => REACTOR_ITER_PLANT,
             Self::Sparc => REACTOR_SPARC_PLANT,
-            Self::Own | Self::Large | Self::Largest => Plant {
+            Self::Stellarator => stellarator::plant(),
+            Self::Own | Self::Large | Self::Largest | Self::Slim | Self::Hybrid => Plant {
                 turbine: ROUTE_SALT.efficiency(0.0).unwrap_or_default(),
                 breeding: if self.tokamak().leg == LONG_LEG {
                     REACTOR_LEG_BREEDS
@@ -345,8 +398,8 @@ impl ReactorMachine {
     /// The crashes of its core, in a plasma whose edge has a safety factor of `edge_q` when it is run as shipped.
     pub fn sawteeth(self, edge_q: f64) -> Sawteeth {
         let (period_s, inversion) = match self {
-            Self::Iter | Self::Own | Self::Large | Self::Largest => REACTOR_ITER_SAWTEETH,
             Self::Sparc => REACTOR_SPARC_SAWTEETH,
+            _ => REACTOR_ITER_SAWTEETH,
         };
         Sawteeth {
             period_s,
@@ -364,7 +417,7 @@ impl ReactorMachine {
     pub fn torque(self) -> Torque {
         match self {
             Self::Iter => REACTOR_TORQUE,
-            Self::Sparc | Self::Own | Self::Large | Self::Largest => Torque {
+            _ => Torque {
                 beams_nm_w: 0.0,
                 ..REACTOR_TORQUE
             },
@@ -574,6 +627,8 @@ pub struct ReactorSettings {
     pub confinement: f64,
     /// Whether the heating is aimed to drive the current too, which spares the coils' flux.
     pub drives_current: bool,
+    /// How well it does, over what is reckoned or published. `0`: it only heats.
+    pub wave_drive: f64,
     /// How big the cooling towers are, over those the machine is built with.
     pub cooling: f64,
     /// Which of its two modes it is in.
@@ -649,6 +704,7 @@ impl Default for ReactorSettings {
             tritium_share: 0.5,
             gas_pa_m3_s: run.gas_pa_m3_s,
             pumping: 1.0,
+            wave_drive: 1.0,
             confinement: run.confinement,
             drives_current: run.drives_current,
             cooling: run.cooling,
@@ -746,13 +802,16 @@ impl ReactorSettings {
             }
         };
         within("field_t", self.field_t, 1.0, 20.0)?;
-        within("current_ma", self.current_ma, 0.5, 30.0)?;
+        if !self.machine.is_stellarator() {
+            within("current_ma", self.current_ma, 0.5, 30.0)?;
+        }
         within("density_e20", self.density_e20, 0.05, 10.0)?;
         within("heating_mw", self.heating_mw, 0.0, 200.0)?;
         within("pellet_mm3", self.pellet_mm3, 0.1, 1000.0)?;
         within("pellets_per_s", self.pellets_per_s, 0.0, 50.0)?;
         within("gas_pa_m3_s", self.gas_pa_m3_s, 0.0, 1000.0)?;
         within("pumping", self.pumping, 0.0, 10.0)?;
+        within("wave_drive", self.wave_drive, 0.0, 2.0)?;
         within("tritium_share", self.tritium_share, 0.0, 1.0)?;
         within("confinement", self.confinement, 0.1, 3.0)?;
         within("cooling", self.cooling, 0.1, 10.0)?;
@@ -775,11 +834,15 @@ impl ReactorSettings {
         )
     }
 
-    /// The machine with the field and the current asked for.
+    /// The machine with the field and the current asked for. A stellarator has none, whatever is asked for.
     pub fn tokamak(&self) -> Tokamak {
         Tokamak {
             field_t: self.field_t,
-            current_a: self.current_ma * 1.0e6,
+            current_a: if self.machine.is_stellarator() {
+                0.0
+            } else {
+                self.current_ma * 1.0e6
+            },
             ..self.machine.tokamak()
         }
     }
@@ -794,7 +857,7 @@ impl ReactorSettings {
 
     /// What the heating pushes `discharge`'s current with ([`Discharge::pushed_a_m2`]): each kind there is, till all that is asked for is used.
     fn pushed_a_m2(&self, discharge: &Discharge) -> f64 {
-        if !self.drives_current {
+        if !self.drives_current || self.machine.is_stellarator() {
             return 0.0;
         }
         let mut left_mw = self.heating_mw;
@@ -804,7 +867,7 @@ impl ReactorSettings {
             left_mw -= used_mw;
             pushed += 1.0e6 * drives.a_w_m2(discharge) * used_mw;
         }
-        pushed
+        self.wave_drive * pushed
     }
 
     /// The discharge these make in a plasma of `volume_m3` at the density asked for, with SPARC's published
@@ -825,8 +888,9 @@ impl ReactorSettings {
         }
     }
 
-    /// How a plasma of `volume_m3` run by these is filled, burns and empties.
+    /// How a plasma of `volume_m3` run by these is filled, burns and empties. A stellarator's core does not crash, which takes a current; that its edge may burst is left out.
     pub fn lifecycle(&self, volume_m3: f64) -> Lifecycle {
+        let bent = self.machine.is_stellarator();
         let usual_m3_s = REACTOR_PUMP_M3_S * vessel_scale(&self.machine.tokamak()).powi(2);
         let as_shipped = Discharge {
             machine: self.machine.tokamak(),
@@ -851,11 +915,15 @@ impl ReactorSettings {
             },
             heats_ions: REACTOR_HEATS_IONS,
             torque: self.machine.torque(),
-            edge: self.edge.edge(),
-            sawteeth: self
-                .sawteeth
+            edge: if bent {
+                EdgeChoice::Low.edge()
+            } else {
+                self.edge.edge()
+            },
+            sawteeth: (self.sawteeth && !bent)
                 .then(|| self.machine.sawteeth(as_shipped.edge_safety_factor())),
             bursts: match self.bursts {
+                _ if bent => None,
                 BurstChoice::None => None,
                 BurstChoice::Controlled => Some(self.machine.controlled_j()),
                 BurstChoice::Natural => Some(f64::INFINITY),
@@ -1311,7 +1379,12 @@ pub fn hold(discharge: &Discharge, heat: impl Into<Heat>) -> Result<HeldPlasma, 
             pressure_pa * 1.0e-3
         )
     })?;
-    let table = FieldTable::new(&equilibrium, REACTOR_MARGIN * machine.minor_radius_m);
+    let margin_m = REACTOR_MARGIN * machine.minor_radius_m;
+    let table = if machine.is_hybrid() {
+        hybrid::table(&equilibrium, margin_m, REACTOR_HYBRID_TABLE)
+    } else {
+        FieldTable::new(&equilibrium, margin_m)
+    };
     let fuel = births(&equilibrium, REACTOR_BIRTHS, |x| {
         discharge.fuel_density_at_m3(x)
     });
@@ -1425,10 +1498,24 @@ pub fn section_values(
     quantity: SectionQuantity,
     full_m3: f64,
 ) -> Vec<f64> {
-    let at = |x: f64| match quantity {
-        SectionQuantity::Temperature => discharge.temperature_at_kev(kev, x),
-        SectionQuantity::Density => discharge.fuel_density_at_m3(x),
-        SectionQuantity::Fusion => fusion_at(discharge, kev, x),
+    std::iter::once(&0.0)
+        .chain(&held.inside)
+        .map(|x| quantity_at(discharge, kev, quantity, full_m3, x.min(1.0)))
+        .collect()
+}
+
+/// `quantity` where `inside` of the plasma is further in, over its top: as [`section_values`].
+pub fn quantity_at(
+    discharge: &Discharge,
+    kev: f64,
+    quantity: SectionQuantity,
+    full_m3: f64,
+    inside: f64,
+) -> f64 {
+    let here = match quantity {
+        SectionQuantity::Temperature => discharge.temperature_at_kev(kev, inside),
+        SectionQuantity::Density => discharge.fuel_density_at_m3(inside),
+        SectionQuantity::Fusion => fusion_at(discharge, kev, inside),
     };
     let hottest_kev = REACTOR_HOTTEST_C * BOLTZMANN_J_K / JOULES_PER_KEV;
     let most = match quantity {
@@ -1437,10 +1524,7 @@ pub fn section_values(
         SectionQuantity::Fusion => fused(full_m3, hottest_kev),
     }
     .max(f64::MIN_POSITIVE);
-    std::iter::once(&0.0)
-        .chain(&held.inside)
-        .map(|x| at(x.min(1.0)) / most)
-        .collect()
+    here / most
 }
 
 /// Whether the gas under the divertor presses more than a real plasma's edge would bear, and by how much.

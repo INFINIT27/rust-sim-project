@@ -97,12 +97,12 @@ pub fn nearest(all: &[(Limit, f64)]) -> Option<(Limit, f64)> {
 }
 
 impl Protection {
-    /// `asked` as it lets it be run: with no more fuel than is safe for the current, and without heating while that is held off.
-    pub fn hold_back(&mut self, asked: ReactorSettings) -> ReactorSettings {
+    /// `asked` as it lets it be run: with no more fuel than is safe for the current, or in a stellarator for the `into_w` that heat its plasma, and without heating while that is held off.
+    pub fn hold_back(&mut self, asked: ReactorSettings, into_w: f64) -> ReactorSettings {
         let d = asked.lifecycle(1.0).discharge;
         // What is asked for is the average of the volume, and the limit is a line's.
         let mean = d.electron_density_m3 / d.line_density_m3();
-        let most_e20 = REACTOR_HOLDS_AT * mean * d.machine.greenwald_density_m3() * 1.0e-20;
+        let most_e20 = REACTOR_HOLDS_AT * mean * d.machine.density_limit_m3(into_w) * 1.0e-20;
         self.holds_fuel = asked.density_e20 > most_e20;
         ReactorSettings {
             density_e20: asked

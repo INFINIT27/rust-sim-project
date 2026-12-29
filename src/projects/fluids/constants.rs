@@ -29,6 +29,7 @@
 //! `1.5 h_c = 0.44 m`). The rocks stand above that pool, so the water parts round them and closes
 //! behind.
 
+use crate::physics_utils::plasma::cage::{Holding, Ports};
 use crate::physics_utils::plasma::coils::CoilDesign;
 use crate::physics_utils::plasma::constants::{
     ALPHA, DEUTERON, ITER, LONG_LEG, ROUTE_SALT, SHORT_LEG, TRITON,
@@ -39,11 +40,13 @@ use crate::physics_utils::plasma::particles::{Impurities, Torque};
 use crate::physics_utils::plasma::plant::Plant;
 use crate::physics_utils::plasma::power::{Discharge, Mode};
 use crate::physics_utils::plasma::superconductor::Cable;
+use crate::physics_utils::plasma::twisters::Mains;
 use crate::projects::fluids::reactor::{Cooling, Drives};
 use crate::projects::fluids::reactor_compare::Figures;
 use crate::projects::fluids::reactor_design::{Coils, Margins};
 use crate::projects::fluids::reactor_flow::Divertor;
 use crate::projects::fluids::reactor_frame::{Held, Strut};
+use crate::projects::fluids::stellarator_parts::Fitting;
 
 /// The channel's length along the flow, in metres.
 ///
@@ -2239,6 +2242,9 @@ pub const REACTOR_OWN: Tokamak = Tokamak {
     leg: SHORT_LEG,
     field_t: 6.0,
     current_a: 11.0e6,
+    coils_twist: 0.0,
+    needs_current: true,
+    loses_helium: 0.0,
 };
 
 /// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
@@ -2400,6 +2406,42 @@ pub const REACTOR_SECOND: Figures = Figures {
     plates_years: 3.5,
 };
 
+/// What our third, [`REACTOR_LARGEST`], came to.
+///
+/// **Why this value.** As [`REACTOR_FIRST`], on 2026-12-28.
+///
+/// **Used by.** As [`REACTOR_FIRST`], beside [`REACTOR_SLIM`].
+///
+/// **If you change it.** As [`REACTOR_FIRST`].
+pub const REACTOR_THIRD: Figures = Figures {
+    fusion_w: 5.887e8,
+    gain: 4.529,
+    driven: 1.585,
+    grid_w: 2.06e7,
+    plates_w_m2: 8.72e6,
+    neon: 3.495,
+    wall_years: 5.99,
+    plates_years: 3.5,
+};
+
+/// What our fourth, [`REACTOR_SLIM`], came to.
+///
+/// **Why this value.** As [`REACTOR_FIRST`], on 2026-12-28.
+///
+/// **Used by.** As [`REACTOR_FIRST`], beside [`REACTOR_STELLARATOR`].
+///
+/// **If you change it.** As [`REACTOR_FIRST`].
+pub const REACTOR_FOURTH: Figures = Figures {
+    fusion_w: 6.732e8,
+    gain: 5.179,
+    driven: 1.452,
+    grid_w: 6.36e7,
+    plates_w_m2: 8.61e6,
+    neon: 2.67,
+    wall_years: 5.22,
+    plates_years: 3.5,
+};
+
 /// Our second reactor: one that is to burn without end and feed the grid.
 ///
 /// **Why this value.** **Chosen**, 2026-12-27, of the `6400` machines `the_finer_search` in `reactor_design`'s tests asks about, of which `1075` pass [`REACTOR_ENDLESS`]: the one that gives the grid most. `10 m`, `7.5 T` and
@@ -2418,6 +2460,9 @@ pub const REACTOR_LARGE: Tokamak = Tokamak {
     leg: LONG_LEG,
     field_t: 7.5,
     current_a: 10.5e6,
+    coils_twist: 0.0,
+    needs_current: true,
+    loses_helium: 0.0,
 };
 
 /// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
@@ -2449,10 +2494,11 @@ pub const REACTOR_LARGE_COOLING: f64 = 3.2;
 
 /// Our third reactor: larger again, and further past what it needs to feed the grid.
 ///
-/// **Why this value.** **Chosen**, 2026-12-27: of the `900` machines of `12 m` `the_search_at_twelve_metres` in `reactor_design`'s tests asks about, of which `109` pass [`REACTOR_ENDLESS`], the one that gives the grid most should its plasma hold its heat a fifth worse than is
-/// reckoned. `8 T` and a safety factor of `4.5`; a third slimmer than ITER for its size. So slim, its `R/a` is `4.8`: further from the machines the fits used here were made from than our second is.
+/// **Why this value.** **Chosen**, by `reactor_design`. Its size, shape and field, 2026-12-27: of the `900` machines of `12 m` `the_search_at_twelve_metres` asks about, the one that gives the grid most should its plasma hold its heat a fifth worse than is
+/// reckoned. `8 T`; a third slimmer than ITER for its size. So slim, its `R/a` is `4.8`: further from the machines the fits used here were made from than our second is.
 ///
-/// Held worse, it still drives all its current, but with a hundredth to spare and not a tenth: its spare launcher ([`REACTOR_LARGEST_DRIVERS`]) then gives it that back, and more.
+/// Its current, 2026-12-28: `10 MA`, a safety factor of `5`, so that it keeps every margin of [`REACTOR_ENDLESS`] with waves that drive no better than the best measured ([`REACTOR_WAVES_MEASURED_A_W_M2`]; `the_search_with_waves_as_measured`). At the `11.1 MA`
+/// it had before it gives the grid some `137 MW`, not `21`, but would then run its solenoid out in under a day.
 ///
 /// **Used by.** As [`REACTOR_OWN`].
 ///
@@ -2465,7 +2511,10 @@ pub const REACTOR_LARGEST: Tokamak = Tokamak {
     gap_m: REACTOR_OWN_COILS.design.gap_m,
     leg: LONG_LEG,
     field_t: 8.0,
-    current_a: 11.1e6,
+    current_a: 10.0e6,
+    coils_twist: 0.0,
+    needs_current: true,
+    loses_helium: 0.0,
 };
 
 /// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
@@ -2475,25 +2524,45 @@ pub const REACTOR_LARGEST: Tokamak = Tokamak {
 /// **Used by.** As [`REACTOR_OWN_RUN`].
 ///
 /// **If you change it.** As [`REACTOR_OWN_RUN`].
-pub const REACTOR_LARGEST_RUN: (f64, f64) = (0.425, 110.0);
+pub const REACTOR_LARGEST_RUN: (f64, f64) = (0.383, 130.0);
 
 /// Its pellets' volume (`mm³`), the most of them a second, and the gas let in (`Pa m³/s`).
 ///
-/// **Why this value.** [`REACTOR_LARGE_FUEL`], for `1.27` times the ions and `1.25` times the surface.
+/// **Why this value.** [`REACTOR_LARGE_FUEL`], for `1.14` times the ions and `1.25` times the surface.
 ///
 /// **Used by.** As [`REACTOR_OWN_RUN`].
 ///
 /// **If you change it.** As [`REACTOR_ITER_FUEL`].
-pub const REACTOR_LARGEST_FUEL: (f64, f64, f64) = (172.0, 4.0, 242.0);
+pub const REACTOR_LARGEST_FUEL: (f64, f64, f64) = (155.0, 4.0, 242.0);
 
-/// What heats it: five launchers like [`REACTOR_OWN_DRIVERS`]'.
+/// What heats it: six launchers like [`REACTOR_OWN_DRIVERS`]'.
 ///
-/// **Why this value.** **Chosen**: one more than ours have, as it runs on more than four give; what is over is there if its plasma holds its heat worse.
+/// **Why this value.** **Chosen**: two more than ours have, as it runs on more than five give; what is over is there if they drive worse, or its plasma holds its heat worse.
 ///
 /// **Used by.** As [`REACTOR_OWN_DRIVERS`].
 ///
 /// **If you change it.** Under its [`REACTOR_LARGEST_RUN`] it cannot be run as it is.
-pub const REACTOR_LARGEST_DRIVERS: &[(f64, Drives)] = &[(125.0, Drives::LowerHybrid)];
+pub const REACTOR_LARGEST_DRIVERS: &[(f64, Drives)] = &[(150.0, Drives::LowerHybrid)];
+
+/// The best that lower hybrid waves have been measured to drive a current, in `A/(W m²)`.
+///
+/// **Why this value.** JT-60U's: K. Ushigusa (1999), "Lower Hybrid Current Drive in Tokamak Plasmas", JAERI 1339, abstract and §3.3
+/// (<https://www.osti.gov/etdeweb/servlets/purl/10149275>), read 2026-12-28. Its plasmas were far colder than ours, and waves were measured to drive better in hotter ones.
+///
+/// **Used by.** [`Candidate::waves_most_a_w_m2`](crate::projects::fluids::reactor_design::Candidate::waves_most_a_w_m2), in the search [`REACTOR_LARGEST`] is from.
+///
+/// **If you change it.** Better waves, and it could carry more current and fuse more.
+pub const REACTOR_WAVES_MEASURED_A_W_M2: f64 = 0.35e20;
+
+/// The flux our second reactor's solenoid gives a pulse, and what of it is gone before there is a plasma to speak of, in webers.
+///
+/// **Why this value.** **Chosen**, 2026-12-28: with ITER's `252 Wb` some `9` were left once its current was up, and it was lost if its waves were off for `20 s`. This leaves enough for a minute and more. As drawn, `5.0 m` in radius and
+/// `0.67 m` thick, it gives this swung from `2.9 T` to as much the other way ([`solenoid_wb`](crate::physics_utils::plasma::coils::solenoid_wb); a test holds the two together), where ITER's is swung from `13`. What is gone at first is **taken** to be ITER's.
+///
+/// **Used by.** [`ReactorMachine::flux_wb`](crate::projects::fluids::reactor::ReactorMachine::flux_wb).
+///
+/// **If you change it.** Less, and it gets over a shorter time without its waves. Its burn takes none.
+pub const REACTOR_LARGE_FLUX_WB: (f64, f64) = (400.0, REACTOR_ITER_FLUX_WB.1);
 
 /// The flux its solenoid gives a pulse, and what of it is gone before there is a plasma to speak of, in webers.
 ///
@@ -2513,6 +2582,579 @@ pub const REACTOR_LARGEST_FLUX_WB: (f64, f64) = (600.0, REACTOR_ITER_FLUX_WB.1);
 ///
 /// **If you change it.** Too little, and its basin fills and the protection turns it down.
 pub const REACTOR_LARGEST_COOLING: f64 = 5.0;
+
+/// Our fourth reactor: larger round and slimmer, to feed the grid more on waves no better than measured.
+///
+/// **Why this value.** **Chosen**, 2026-12-28, of the `1008` machines `the_search_at_thirteen_metres` in `reactor_design`'s tests asks about, of which `157` pass [`REACTOR_ENDLESS`] on waves held to [`REACTOR_WAVES_MEASURED_A_W_M2`]: the one that gives the
+/// grid most should its plasma hold its heat a tenth worse, with no part of its steel over nine tenths of what it may bear. `9.25 MA` at `7.65 T` are a safety factor of `4` at its edge, less than our others' `5`. More field would fuse more, but
+/// strains coils of [`REACTOR_COIL_FOR`]'s shape past that. Its `R/a` is `5.6`, further yet from the machines the fits used here were made from (some `3`).
+///
+/// **Used by.** As [`REACTOR_OWN`].
+///
+/// **If you change it.** As [`REACTOR_OWN`].
+pub const REACTOR_SLIM: Tokamak = Tokamak {
+    major_radius_m: 13.0,
+    minor_radius_m: 0.55 * 13.0 * 2.0 / 6.2,
+    field_t: 7.65,
+    current_a: 9.25e6,
+    ..REACTOR_LARGEST
+};
+
+/// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
+///
+/// **Why this value.** As [`REACTOR_SLIM`]: `0.85` of Greenwald's limit.
+///
+/// **Used by.** As [`REACTOR_OWN_RUN`].
+///
+/// **If you change it.** As [`REACTOR_OWN_RUN`].
+pub const REACTOR_SLIM_RUN: (f64, f64) = (0.420, 130.0);
+
+/// The flux its solenoid gives a pulse, and what of it is gone before there is a plasma to speak of, in webers.
+///
+/// **Why this value.** **Chosen**: a tenth over [`REACTOR_LARGEST_FLUX_WB`]'s, as its ring is longer round and thinner and so holds more flux for each ampere. The room for its solenoid is wider too, so it is swung
+/// from less field ([`solenoid_wb`](crate::physics_utils::plasma::coils::solenoid_wb); a test holds the two together). What is gone at first is **taken** to be ITER's.
+///
+/// **Used by.** [`ReactorMachine::flux_wb`](crate::projects::fluids::reactor::ReactorMachine::flux_wb).
+///
+/// **If you change it.** As [`REACTOR_LARGEST_FLUX_WB`].
+pub const REACTOR_SLIM_FLUX_WB: (f64, f64) = (660.0, REACTOR_ITER_FLUX_WB.1);
+
+/// Our hybrid, Perenna 13-H: [`REACTOR_SLIM`] with main coils bent along the ring, so that they twist its field beside its current.
+///
+/// **Why this value.** The same plasma, field and current, so that the two can be held side by side. `0.036`: the twist [`REACTOR_HYBRID_MAINS`] adds where `20` of the plasma's `28 m²` are inside, as field lines followed have it. It is about a ninth of all the twist there is, and a third of the `0.1` or more that is said to
+/// keep a plasma from being lost at a stroke. So nothing here is reckoned to be safer for it, nor to hold its heat better.
+///
+/// `0.40` of the helium's energy: `2048` nuclei followed on the GPU through the coils' own field, which is up to `17%` uneven at the plasma's edge, let `0.25` of theirs out in `8 ms`, `0.28` in `50` and `0.37` in `400`, of the second they take to slow down. The rest is **taken** to follow on. In the same plasma held evenly none gets out.
+///
+/// **Used by.** [`ReactorMachine::tokamak`](crate::projects::fluids::reactor::ReactorMachine::tokamak) and [`hybrid`](crate::projects::fluids::hybrid).
+///
+/// **If you change it.** Its coils are searched for round this plasma, and are to be sought again.
+pub const REACTOR_HYBRID: Tokamak = Tokamak {
+    coils_twist: 0.036,
+    loses_helium: 0.40,
+    ..REACTOR_SLIM
+};
+
+/// How the main coils of the hybrid are held.
+///
+/// **Why this value.** **Chosen**, 2026-12-29: the cases are strained by `0.80` of what they may be and the shell by `0.60`, with the plasma's and the ring coils' push on them. There is no hub, as the solenoid stands where one would: the inner legs lean on each other instead, as a tokamak's do, through a shell thick enough for it. `0.9 m` of
+/// it is not (`1.2` of what it may bear). Eight of the sixteen gaps have an opening `2.8 m` high, where ITER's are some `2 m`; one all along the outer side, as the stellarator has, strains the cases twice what they may be. The low ones let the divertor's ducts through, and are taken to be in every gap, over the plasma as well as under it: they cost next to nothing.
+///
+/// **Used by.** [`hybrid::cage_of`](crate::projects::fluids::hybrid::cage_of).
+///
+/// **If you change it.** Higher openings, or one in every gap, and the cases beside them bend too far.
+pub const REACTOR_HYBRID_HOLDING: Holding = Holding {
+    walls_m: (0.45, 0.22),
+    shell_m: 1.5,
+    open: 0.0,
+    ports: &[
+        Ports {
+            up_m: 0.0,
+            high_m: 2.8,
+            every: 2,
+            from: 1,
+        },
+        Ports {
+            up_m: 7.6,
+            high_m: 1.6,
+            every: 1,
+            from: 0,
+        },
+    ],
+    hub: (0.0, 0.0),
+};
+
+/// Where what goes in or out of the vessel passes its main coils, `(R, Z)` in ITER's metres: a port at the middle, a duct to a pump, a gas pipe, the pellets' tube, as [`Fitting`](crate::projects::fluids::reactor_flow::Fitting) has them.
+///
+/// **Why this value.** As modelled: where the way of each meets the coils' middle, from where it comes to their cases to where it leaves them, to some tenths of a metre.
+///
+/// **Used by.** [`reactor_flow`](crate::projects::fluids::reactor_flow), to find the gap there is most room in there.
+///
+/// **If you change it.** They may go through a coil's case.
+pub const REACTOR_HYBRID_THROUGH_M: [[(f64, f64); 2]; 4] = [
+    [(10.0, 0.0), (13.0, 0.0)],
+    [(9.0, -6.67), (11.4, -6.67)],
+    [(5.8, 6.0), (5.8, 8.5)],
+    [(9.0, -6.3), (11.4, -6.3)],
+];
+
+/// Where the water's and the salt's pipes pass its main coils, the same way: under the plasma, and over it.
+///
+/// **Why this value.** As [`REACTOR_HYBRID_THROUGH_M`].
+///
+/// **Used by.** [`reactor_water`](crate::projects::fluids::reactor_water).
+///
+/// **If you change it.** As [`REACTOR_HYBRID_THROUGH_M`].
+pub const REACTOR_HYBRID_PIPES_THROUGH_M: [[(f64, f64); 2]; 2] =
+    [[(8.6, -6.8), (11.4, -6.8)], [(8.0, 4.8), (11.0, 7.8)]];
+
+/// How far the middle of a gap must be from the cases to either side for pipes to go through it, in metres.
+///
+/// **Why this value.** **Chosen**: they stand up to `1 m` to either side of its middle.
+///
+/// **Used by.** As [`REACTOR_HYBRID_PIPES_THROUGH_M`].
+///
+/// **If you change it.** Less, and more gaps have pipes, some of them through a case.
+pub const REACTOR_HYBRID_PIPE_M: f64 = 1.4;
+
+/// Which of the slim tokamak's ports at the middle it keeps, by where they stand there, in degrees.
+///
+/// **Why this value.** One for each of the eight gaps in which its shell is open there ([`REACTOR_HYBRID_HOLDING`]), the nearest to it.
+///
+/// **Used by.** [`refit`](crate::projects::fluids::hybrid::refit), which puts each in that gap.
+///
+/// **If you change it.** Two may land in one gap, or a gap be left open with none.
+pub const REACTOR_HYBRID_PORTS_DEG: [f64; 8] =
+    [20.0, 60.0, 100.0, 140.0, 220.0, 260.0, 300.0, 340.0];
+
+/// How much higher the manifolds over it are than over a machine with flat coils, in metres in ITER.
+///
+/// **Why this value.** **Chosen**: its thicker cases reach higher, and at the others' height one lay on them with a centimetre to spare. So it is some `0.35 m` clear.
+///
+/// **Used by.** As [`REACTOR_HYBRID_PIPES_THROUGH_M`].
+///
+/// **If you change it.** Lower, and they lie on the cases.
+pub const REACTOR_HYBRID_MANIFOLDS_UP_M: f64 = 0.3;
+
+/// The field its ions fly in: how many nodes across and up, and in how many layers round a quarter of the ring, which the others are like.
+///
+/// **Why this value.** Half as many each way as the flat machines' tables ([`FIELD_TABLE_COLUMNS`](crate::physics_utils::plasma::constants::FIELD_TABLE_COLUMNS)), as there are many layers of them, twelve to a coil. A test holds it to the coils' own field.
+///
+/// **Used by.** [`hold`](crate::projects::fluids::reactor::hold).
+///
+/// **If you change it.** Finer, and it takes longer to start and to follow a change.
+pub const REACTOR_HYBRID_TABLE: [usize; 3] = [128, 256, 48];
+
+/// How many nodes across and up what its coils make uneven is reckoned at; between them it is taken in straight lines.
+///
+/// **Why this value.** Some `0.1 m` apart, where what is uneven changes over a metre or more.
+///
+/// **Used by.** [`hybrid::table`](crate::projects::fluids::hybrid::table).
+///
+/// **If you change it.** Finer, and it starts later.
+pub const REACTOR_HYBRID_UNEVEN: [usize; 2] = [60, 108];
+
+/// How far within its main coils' middle what they make uneven is still reckoned, in metres.
+///
+/// **Why this value.** Behind the wall the plasma faces, which nothing charged passes. Nearer a coil its field is so strong that the ions' steps would have to be shorter for nothing.
+///
+/// **Used by.** As [`REACTOR_HYBRID_UNEVEN`].
+///
+/// **If you change it.** Less, and the steps are shorter; more, and it is left out where ions are.
+pub const REACTOR_HYBRID_WALL_M: f64 = 1.6;
+
+/// How much twist from coils is said to guard a plasma from a sudden end, in turns the short way for one the long way.
+///
+/// **Why this value.** The least that S. A. Henneberg and G. G. Plunk, "Compact stellarator-tokamak hybrid", [arXiv:2406.02353](https://arxiv.org/abs/2406.02353), aim at (read 2026-12-28): `0.10` to `0.15`. The experiments it rests on were not read.
+///
+/// **Used by.** [`bent_rows`](crate::ui::reactor_hud::bent_rows).
+///
+/// **If you change it.** Only what the panel says.
+pub const REACTOR_HYBRID_GUARDS: f64 = 0.10;
+
+/// How much of its plasma's cross-section, in square metres, is within field lines that close, and how much there is.
+///
+/// **Why this value.** Lines followed through the field of its coils and its plasma; a test follows them again.
+///
+/// **Used by.** [`bent_rows`](crate::ui::reactor_hud::bent_rows).
+///
+/// **If you change it.** The test fails.
+pub const REACTOR_HYBRID_CLOSED_M2: (f64, f64) = (22.3, 28.0);
+
+/// How many pieces each of its main coils is cut into for how its steel is strained.
+///
+/// **Why this value.** With `2.5` times as many the cases are strained a twentieth less, so this errs to the safe side; and it takes under a second.
+///
+/// **Used by.** [`hybrid::cage_of`](crate::projects::fluids::hybrid::cage_of).
+///
+/// **If you change it.** The work goes about as its cube.
+pub const REACTOR_HYBRID_CORNERS: usize = 144;
+
+/// The room left between its solenoid or its ring coils and its main coils' cases, in metres.
+///
+/// **Why this value.** **Chosen**: the cases move by `0.03 m` under load.
+///
+/// **Used by.** [`hybrid::windings`](crate::projects::fluids::hybrid::windings).
+///
+/// **If you change it.** Less, and the rings push the main coils harder.
+pub const REACTOR_HYBRID_CLEAR_M: f64 = 0.1;
+
+/// The main coils of Perenna 13-H, our hybrid of the slim tokamak.
+///
+/// **Why this value.** **Chosen**, 2026-12-28, of some fourteen thousand searched over: four alike parts of four coils, which twist [`REACTOR_SLIM`]'s field most of those that can be built. They stand `1.70 m` from middle to middle where they are nearest, and their cases are `1.63` wide; none is bent tighter than `2.7 m`; the
+/// surfaces stay closed over `22` of the plasma's `28 m²`. Nearer each other they give `0.05`, with no room for their cases. The current is what makes the slim one's field, `2π B₀R₀/μ₀` over sixteen. The winding carries `22 A/mm²`, near the stellarator's `20`, and stands in `17 T` at most. The surface leaves the vessel, its long leg too, `0.1 m` off the cases.
+///
+/// **Used by.** [`hybrid`](crate::projects::fluids::hybrid).
+///
+/// **If you change it.** Bent more they twist it more, and come nearer each other.
+pub const REACTOR_HYBRID_MAINS: Mains = Mains {
+    alike: 4,
+    each: 4,
+    leans: [
+        -0.041, 0.004, 0.03, 0.001, 0.115, -0.009, 0.018, -0.083, -0.006,
+    ],
+    amps: 31.078e6,
+    pack_m: (1.19, 1.19),
+    about_m: (13.0, 0.08),
+    surface_m: &[
+        6.17, 6.22, 6.39, 6.67, 7.08, 7.60, 8.22, 9.19, 9.51, 9.54, 9.50, 9.28, 8.21, 6.78, 5.79,
+        5.17, 4.79, 4.54, 4.45, 4.54, 4.79, 5.17, 5.79, 6.78, 8.21, 9.28, 9.50, 9.54, 9.51, 9.19,
+        8.22, 7.60, 7.08, 6.67, 6.39, 6.22,
+    ],
+};
+
+/// How many steps a field line is followed in once round the ring, to find whether surfaces stay closed.
+///
+/// **Why this value.** Half as many again give the same twist to a hundredth.
+///
+/// **Used by.** [`hybrid::closed`](crate::projects::fluids::hybrid::closed).
+///
+/// **If you change it.** Fewer, and lines near the edge drift.
+pub const REACTOR_TWISTED_STEPS: usize = 192;
+
+/// Through how many of the parts that are alike.
+///
+/// **Why this value.** **Chosen**: sixty times round, some twenty round the plasma.
+///
+/// **Used by.** As [`REACTOR_TWISTED_STEPS`].
+///
+/// **If you change it.** More, and lines that wander slowly are found out further in.
+pub const REACTOR_TWISTED_ROUNDS: usize = 240;
+
+/// How many surfaces are looked for, and how far apart they are on the outer side, in metres.
+///
+/// **Why this value.** They reach past the plasma's edge, `2.35 m` from its middle.
+///
+/// **Used by.** As [`REACTOR_TWISTED_STEPS`].
+///
+/// **If you change it.** Closer, and the last that is closed is known better.
+pub const REACTOR_TWISTED_SURFACES: (usize, f64) = (24, 0.1);
+
+/// How far a line's marks may be off a closed curve, over its size, for it to count as one.
+///
+/// **Why this value.** **Chosen**, as in the search: `0.02`.
+///
+/// **Used by.** As [`REACTOR_TWISTED_STEPS`].
+///
+/// **If you change it.** Less, and chains of islands end the surfaces sooner.
+pub const REACTOR_TWISTED_ROUGH: f64 = 0.02;
+
+/// Our stellarator: a ring of plasma whose bent coils twist its field by themselves, so that no current has to be kept going in it.
+///
+/// **Why this value.** `13 m`, to be held against [`REACTOR_SLIM`]. Its shape is a published one ([`STELLARATOR_EDGE`](crate::physics_utils::plasma::constants::STELLARATOR_EDGE)): `2.2 m` is the half width of a round plasma that holds as much, and `0.418` its twist two thirds of the
+/// way out, as followed from our coils. `8.28 T` is **chosen**, 2026-12-28: with less it gives the grid nothing if it holds its heat a fifth worse than is reckoned, and with more its coils' steel is strained by over nine tenths of what it may be. `0.10`: followed on the GPU for `0.3 s` through its coils' field, helium nuclei that give their energy up in `0.25 s` took `9.3%` of it out in a table of the field of `144` layers and `9.6%` in one of `192` (`bent_coils_let_some_of_the_helium_out` has the first `0.15 s`, by when most of that is gone).
+///
+/// **Used by.** [`stellarator`](crate::projects::fluids::stellarator).
+///
+/// **If you change it.** What its coils are pushed with goes as the square of its field, and what it fuses as about the fourth power.
+pub const REACTOR_STELLARATOR: Tokamak = Tokamak {
+    major_radius_m: 13.0,
+    minor_radius_m: 2.199,
+    elongation: 1.0,
+    triangularity: 0.0,
+    gap_m: REACTOR_OWN_COILS.design.gap_m,
+    leg: SHORT_LEG,
+    field_t: 8.28,
+    current_a: 0.0,
+    coils_twist: 0.418,
+    needs_current: false,
+    loses_helium: 0.10,
+};
+
+/// How far outside its plasma its wall stands, across it, in metres.
+///
+/// **Why this value.** **Chosen**: what leaks out lands on the same stripes at `0.1 m` and at `0.2`, and the further off the narrower; but the blanket needs the room.
+///
+/// **Used by.** [`stellarator_parts`](crate::projects::fluids::stellarator_parts), and the scene.
+///
+/// **If you change it.** Further off, and its plates are fewer but its blanket is thinner.
+pub const REACTOR_STELLARATOR_WALL_M: f64 = 0.15;
+
+/// How far what leaks out wanders across the field as it goes along it: `d = χ/v`, in square metres a metre.
+///
+/// **Why this value.** `1 m²/s`, as K. A. Garcia et al. (2023), arXiv:2307.10971, §3, take it, over the `88 km/s` of an ion of deuterium and tritium at `100 eV`. How it would be in a machine like this is not known. They have `4.4e-7`, for electrons of `15 eV` in a machine a hundredth as large round.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_WALL_M`].
+///
+/// **If you change it.** A quarter of it halves the plates, and four times as much doubles them, in the same places.
+pub const REACTOR_STELLARATOR_WANDERS_M: f64 = 1.1e-5;
+
+/// How many field lines are followed to find where that lands.
+///
+/// **Why this value.** **Chosen**: with their likenesses some ten on each cell of a stripe, in some seconds.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_WALL_M`].
+///
+/// **If you change it.** More, and the plates' edges are smoother but it takes longer to start.
+pub const REACTOR_STELLARATOR_STRIKES: usize = 12_000;
+
+/// The share of what leaks out that lands on its plates.
+///
+/// **Why this value.** **Chosen**: what lands beside them is spread so thinly that the bare wall bears it.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_WALL_M`].
+///
+/// **If you change it.** More, and there are more plates, which breed no tritium.
+pub const REACTOR_STELLARATOR_CAUGHT: f64 = 0.8;
+
+/// The heat on its plates where it is most, over all that is given to them, in square metres to the minus one.
+///
+/// **Why this value.** `14.2 MW/m²` of `160 MW`: a stellarator four times as large as Wendelstein 7-X, simulated by K. A. Garcia et al. (2026), arXiv:2610.23107, §3 (read 2026-12-28), at the lower of its densities, where little is lost on the way. Its divertor is of another kind, of islands. The field lines followed here
+/// spread it some ten times as widely, which is **not** relied on.
+///
+/// **Used by.** [`plates_w_m2`](crate::projects::fluids::stellarator_parts::plates_w_m2).
+///
+/// **If you change it.** More, and more has to be radiated before it gets there.
+pub const REACTOR_STELLARATOR_PLATES_M2: f64 = 14.2 / 160.0;
+
+/// What goes in and out between its coils: what for, how far round and which way about the plasma's middle (degrees), and how wide from its middle, in metres. Each has three likenesses.
+///
+/// **Why this value.** **Chosen**, where a scan of all ways out finds most room between the coils' cases and beside the shell. The launchers are `2.5 m²` each for the `38 MW` each gives while it is lit; the salt goes through its pipes at some `2 m/s`.
+///
+/// **Used by.** [`fittings`](crate::projects::fluids::stellarator_parts::fittings).
+///
+/// **If you change it.** A test holds them clear of the steel and of each other.
+pub const REACTOR_STELLARATOR_FITTINGS: [(Fitting, f64, f64, f64); 7] = [
+    (Fitting::Launcher, 57.0, 0.0, 0.9),
+    (Fitting::Pump, 75.0, -24.0, 0.6),
+    (Fitting::Pump, 45.0, -40.0, 0.6),
+    (Fitting::Pellets, 75.0, 0.0, 0.15),
+    (Fitting::Gas, 27.0, -10.0, 0.1),
+    (Fitting::SaltIn, 27.0, -30.0, 0.3),
+    (Fitting::SaltOut, 69.0, 20.0, 0.3),
+];
+
+/// How far out those go, in metres from the wall.
+///
+/// **Why this value.** **Chosen**: past the coils' cases. What they are joined to is not drawn.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_FITTINGS`].
+///
+/// **If you change it.** Only how it looks.
+pub const REACTOR_STELLARATOR_PIPE_M: f64 = 5.5;
+
+/// How far outside the plasma its salt goes up through the blanket, and along behind it, in metres.
+///
+/// **Why this value.** **Chosen**: the middle of the blanket, and just inside its back.
+///
+/// **Used by.** [`salt_courses`](crate::projects::fluids::stellarator_parts::salt_courses).
+///
+/// **If you change it.** Only how it looks: that it takes the heat up evenly is taken, not reckoned.
+pub const REACTOR_STELLARATOR_SALT_M: [f64; 2] = [0.6, 1.0];
+
+/// How many ways of it are drawn from each pipe in to each pipe out, on each side of the plasma.
+///
+/// **Why this value.** **Chosen**: enough to see it go all round.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_SALT_M`].
+///
+/// **If you change it.** Each carries less.
+pub const REACTOR_STELLARATOR_SALT_WAYS: usize = 5;
+
+/// How far round from a pump what leaks out is drawn to go to it, in degrees, and twice as far about the plasma.
+///
+/// **Why this value.** **Chosen**: half way to the next, about.
+///
+/// **Used by.** [`exhaust_paths`](crate::projects::fluids::stellarator_parts::exhaust_paths).
+///
+/// **If you change it.** Only how it looks.
+pub const REACTOR_STELLARATOR_PUMP_REACH_DEG: f64 = 15.0;
+
+/// How many ways of it are drawn to each pump at most.
+///
+/// **Why this value.** **Chosen**, as [`REACTOR_EXHAUST_WAYS`].
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_PUMP_REACH_DEG`].
+///
+/// **If you change it.** Only how it looks.
+pub const REACTOR_STELLARATOR_EXHAUST_WAYS: usize = 8;
+
+/// How heavy the salt is, in kilograms a cubic metre.
+///
+/// **Why this value.** `1940 kg/m³` at `950 K`, of the lithium and beryllium fluoride of ARC: Sorbom et al. (2015), as [`REACTOR_SALT_C`], Table 5 (read 2026-12-28).
+///
+/// **Used by.** [`salt_m_s`](crate::projects::fluids::stellarator_parts::salt_m_s).
+///
+/// **If you change it.** Lighter, and it goes faster through the same pipes.
+pub const REACTOR_SALT_KG_M3: f64 = 1940.0;
+
+/// The current through each square metre of its coils' winding, in amperes.
+///
+/// **Why this value.** **Chosen**: `20 MA/m²`, as thick as leaves room for their cases and the blanket. The most field in them is `14.3 T`, over what ITER's bear and well under what high-temperature superconductors do.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR`].
+///
+/// **If you change it.** Less, and the winding takes the room of its case.
+pub const REACTOR_STELLARATOR_WINDING_A_M2: f64 = 20.0e6;
+
+/// How its coils are held.
+///
+/// **Why this value.** **Chosen**, 2026-12-28: none of it is strained by over nine tenths of what it may be, however finely it is cut: the cases by `0.89`, the shell by `0.69`, the hub by `0.31`, which still rises by a tenth each time it is cut twice as fine. It is `56,000 t`. The cases leave `0.09 m` before the blanket, and all but touch where two coils are nearest. With no hub, and a shell
+/// as thin as the cases' walls, the shell bears well over what it may.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR`].
+///
+/// **If you change it.** A thinner shell or no hub, and the inner sides are bent.
+pub const REACTOR_STELLARATOR_HOLDING: Holding = Holding {
+    walls_m: (0.82, 0.35),
+    shell_m: 1.2,
+    open: 0.2,
+    ports: &[],
+    hub: (0.3, 0.2),
+};
+
+/// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
+///
+/// **Why this value.** **Chosen**: a seventh under the density it could hold and a tenth under the heat its divertor bears, and it gives the grid about `220 MW`. If it holds its heat a tenth worse, `1.2` and `110 MW` still give some `148 MW`; a fifth worse, `1.3` and `143 MW` some `12 MW`.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR`].
+///
+/// **If you change it.** Denser, and it nears the density at which its edge would radiate all there is.
+pub const REACTOR_STELLARATOR_RUN: (f64, f64) = (1.1, 80.0);
+
+/// Its pellets' volume (`mm³`), the most of them a second, and the gas let in (`Pa m³/s`).
+///
+/// **Why this value.** [`REACTOR_LARGEST_FUEL`]'s, which has a tenth fewer ions, but up to twice as many a second: **chosen**, as it holds its heat, and with it its ions, for less time.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR`].
+///
+/// **If you change it.** As [`REACTOR_ITER_FUEL`].
+pub const REACTOR_STELLARATOR_FUEL: (f64, f64, f64) = (155.0, 8.0, 242.0);
+
+/// The most field in its coils' winding, at the field it is run at, in teslas.
+///
+/// **Why this value.** As reckoned: a test of [`stellarator`](crate::projects::fluids::stellarator) holds it to [`most_t`](crate::physics_utils::plasma::bent::most_t).
+///
+/// **Used by.** [`stellarator_run`](crate::projects::fluids::stellarator_run).
+///
+/// **If you change it.** Only what the panel says of the coils changes.
+pub const REACTOR_STELLARATOR_COIL_T: f64 = 14.26;
+
+/// How big its cooling towers are, over ITER's.
+///
+/// **Why this value.** **Chosen**: they cool `1.08 GW` of fusion for ever, over what it is run at by an eighth.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR`].
+///
+/// **If you change it.** As [`REACTOR_LARGEST_COOLING`].
+pub const REACTOR_STELLARATOR_COOLING: f64 = 6.0;
+
+/// The longest it is heated with all it has to light it, in seconds.
+///
+/// **Why this value.** **Chosen**: over twice what it takes as shipped, so that one that will not burn is not heated so for ever.
+///
+/// **Used by.** [`stellarator_run`](crate::projects::fluids::stellarator_run).
+///
+/// **If you change it.** Too short, and it goes on at the heating asked for before it burns by itself.
+pub const REACTOR_STELLARATOR_LIT_S: f64 = 60.0;
+
+/// The share of its density under which one being shut down is let go.
+///
+/// **Why this value.** **Chosen**: so few ions fuse next to nothing, and hold little heat.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_LIT_S`].
+///
+/// **If you change it.** More, and more heat is left to be lost at once.
+pub const REACTOR_STELLARATOR_LET_GO: f64 = 0.2;
+
+/// The table its ions fly by: how many nodes across, both ways, and in how many layers round the half of the ring that the other is like.
+///
+/// **Why this value.** **Chosen**: with it the field is off by `4` parts in ten thousand at most, and it takes some seconds to make.
+///
+/// **Used by.** [`Shape`](crate::projects::fluids::stellarator_shape::Shape).
+///
+/// **If you change it.** Finer, and it takes longer to start.
+pub const REACTOR_STELLARATOR_TABLE: [usize; 2] = [97, 96];
+
+/// How many times as finely as they are drawn its coils are cut to reckon how hard its steel is strained.
+///
+/// **Why this value.** **Chosen**: so cut, the cases come out strained within a hundredth of what they do cut finer still; cut as they are drawn, by eight hundredths too little.
+///
+/// **Used by.** [`Shape`](crate::projects::fluids::stellarator_shape::Shape).
+///
+/// **If you change it.** One, and the panel has the steel strained less than it is. More, and it takes longer to start.
+pub const REACTOR_STELLARATOR_STRAIN_FINER: usize = 4;
+
+/// The plasma's average temperature its fusion is spread by, in keV.
+///
+/// **Why this value.** What it comes to as it is run. Where in the plasma it fuses hardly changes with it.
+///
+/// **Used by.** [`crate::render::stellarator`].
+///
+/// **If you change it.** Hotter, and helium is made a little further out.
+pub const REACTOR_STELLARATOR_KEV: f64 = 6.8;
+
+/// How far out the strongest field is looked for that its ions' step is set by, as a share of the plasma's volume.
+///
+/// **Why this value.** **Chosen**: past the edge by a fifth of its width. A corner of the table is beside a coil, where the field is many times stronger and no ion that is held gets.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_KEV`].
+///
+/// **If you change it.** Much more, and the ions hardly move.
+pub const REACTOR_STELLARATOR_STEP_WITHIN: f32 = 1.4;
+
+/// How much further than the plasma that table goes, in metres.
+///
+/// **Why this value.** **Chosen**: a helium nucleus's turn is `4 cm`. What gets further is lost.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_TABLE`].
+///
+/// **If you change it.** Much more, and its corners are inside a coil.
+pub const REACTOR_STELLARATOR_MARGIN_M: f64 = 0.3;
+
+/// The steps a field line that is drawn is followed in, through half the ring.
+///
+/// **Why this value.** **Chosen**: one every `30 cm`, which looks smooth.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_TABLE`].
+///
+/// **If you change it.** Fewer, and the lines have corners.
+pub const REACTOR_STELLARATOR_LINE_STEPS: usize = 128;
+
+/// How far a cut across it goes from the middle of its ring, in metres, up, down, in and out.
+///
+/// **Why this value.** The coils are within it.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_TABLE`].
+///
+/// **If you change it.** Less, and the outermost steel is cut off.
+pub const REACTOR_STELLARATOR_CUT_M: f64 = 9.6;
+
+/// How many squares such a cut is, each way.
+///
+/// **Why this value.** **Chosen**: `10 cm` each, about a pixel of the panel.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_TABLE`].
+///
+/// **If you change it.** More, and it takes longer to start. A multiple of eight.
+pub const REACTOR_STELLARATOR_CUT_SQUARES: usize = 160;
+
+/// How long its plasma takes to cool once past what it can hold, in seconds, and how long what is left then takes to go.
+///
+/// **Why this value.** **Chosen**, as no source for a reactor of this size was found: it has no current whose loss would throw the heat out in a thousandth of a second, so it is radiated away over a good part of the time it is held for.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR_LIT_S`].
+///
+/// **If you change it.** Shorter, and its wall is warmed by more.
+pub const REACTOR_STELLARATOR_COLLAPSE_S: (f64, f64) = (0.5, 0.5);
+
+/// The heat that may go into each metre of its ring, in watts: of its helium and from outside.
+///
+/// **Why this value.** `21 MW/m`, what our third reactor's divertor takes. By how its plates' heat is reckoned ([`REACTOR_STELLARATOR_PLATES_M2`]) they bear a little more than that, so this is what is met first.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR`].
+///
+/// **If you change it.** With `44 MW/m`, about what the Stellaris study allows, it could fuse over twice as much.
+pub const REACTOR_STELLARATOR_HEAT_W_M: f64 = 21.0e6;
+
+/// The most its plasma may press, over its field.
+///
+/// **Why this value.** **Chosen**: `3.5%`. What such a shape bears was not reckoned.
+///
+/// **Used by.** As [`REACTOR_STELLARATOR`].
+///
+/// **If you change it.** Nothing: it runs at a third of it.
+pub const REACTOR_STELLARATOR_BETA: f64 = 0.035;
 
 /// How many toroidal coils the model has.
 ///

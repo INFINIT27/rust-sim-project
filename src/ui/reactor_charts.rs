@@ -7,6 +7,7 @@ use bevy_egui::{egui, EguiContexts};
 use crate::input::menu::MenuState;
 use crate::projects::fluids::reactor::{History, Moment};
 use crate::render::reactor::ReactorView;
+use crate::render::stellarator::StellaratorView;
 use crate::ui::constants::{
     REACTOR_BIG_CHARTS_PX, REACTOR_CHART_PX, REACTOR_GAIN_TOP, REACTOR_KEY_SRGB, REACTOR_LINE_SRGB,
     REACTOR_SCALE_TEXT,
@@ -95,6 +96,14 @@ pub const CHARTS: [Chart; 5] = [
 
 /// Which of [`CHARTS`] is the mass.
 pub const MASS: usize = 4; // ALGORITHM CONSTANT: its place in the list above
+
+/// Which of them is the current.
+const CURRENT: usize = 3; // ALGORITHM CONSTANT: its place in the list above
+
+/// Those there are of a machine: a stellarator has no current to chart.
+pub fn charted(is_stellarator: bool) -> impl Iterator<Item = usize> {
+    (0..CHARTS.len()).filter(move |k| !(is_stellarator && *k == CURRENT))
+}
 
 /// What is enlarged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -411,10 +420,12 @@ pub fn laid_out(count: usize, wider: f32) -> (usize, usize) {
 pub fn reactor_charts_system(
     mut contexts: EguiContexts,
     view: Option<Res<ReactorView>>,
+    bent: Option<Res<StellaratorView>>,
     menu: Option<Res<MenuState>>,
     mut charts: ResMut<ReactorCharts>,
 ) {
-    let Some(view) = view else {
+    let tokamaks = view.as_ref().map(|view| &view.history);
+    let Some(history) = tokamaks.or(bent.as_ref().map(|view| &view.history)) else {
         if charts.open.is_some() {
             *charts = ReactorCharts::default();
         }
@@ -453,7 +464,7 @@ pub fn reactor_charts_system(
                 ui.set_max_size(inside);
                 ui.horizontal_wrapped(|ui| {
                     ui.heading("Over time");
-                    let each = CHARTS.iter().enumerate();
+                    let each = charted(bent.is_some()).map(|k| (k, &CHARTS[k]));
                     let tabs = std::iter::once((Enlarged::All, "All"))
                         .chain(each.map(|(k, chart)| (Enlarged::One(k), chart.title)));
                     for (which, name) in tabs {
@@ -467,7 +478,7 @@ pub fn reactor_charts_system(
                     ui.weak("Point at a chart to read it, at its title for what it means.");
                 });
                 let shown: Vec<usize> = match open {
-                    Enlarged::All => (0..CHARTS.len()).collect(),
+                    Enlarged::All => charted(bent.is_some()).collect(),
                     Enlarged::One(k) => vec![k],
                 };
                 let left = ui.available_size();
@@ -480,8 +491,7 @@ pub fn reactor_charts_system(
                 for row in shown.chunks(columns) {
                     ui.horizontal_top(|ui| {
                         for &k in row {
-                            let (here, clicked) =
-                                big_chart(ui, &view.history, k, each, charts.along);
+                            let (here, clicked) = big_chart(ui, history, k, each, charts.along);
                             along = along.or(here);
                             if clicked {
                                 next = Some(match open {

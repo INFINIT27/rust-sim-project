@@ -52,7 +52,11 @@ fn what_is_drawn_lies_where_it_is_reckoned_to() {
     use crate::projects::fluids::reactor::{hold, Burn, ReactorMachine, ReactorSettings};
     use crate::projects::fluids::reactor_frame::windings;
     use crate::render::reactor::ring_mesh;
-    for which in [ReactorMachine::Iter, ReactorMachine::Largest] {
+    for which in [
+        ReactorMachine::Iter,
+        ReactorMachine::Largest,
+        ReactorMachine::Slim,
+    ] {
         let settings = ReactorSettings::default().with_machine(which);
         let machine = settings.tokamak();
         let volume = Equilibrium::new(machine, 0.0).unwrap().volume_m3();

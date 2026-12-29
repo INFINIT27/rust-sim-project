@@ -24,7 +24,7 @@ use super::particles::{Contents, Plasma};
 /// What a plasma was pushed past.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {
-    /// Greenwald's density: its edge cools.
+    /// Greenwald's density, or in a stellarator Sudo's: its edge cools.
     Density,
     /// Troyon's normalised beta: too much pressure for the field.
     Pressure,
@@ -46,7 +46,7 @@ impl Limit {
     /// What is wrong while it is past this and still whole, for a reader.
     pub fn threatens(self) -> &'static str {
         match self {
-            Self::Density => "the plasma is too dense for its current",
+            Self::Density => "the plasma is too dense",
             Self::Pressure => "the plasma's pressure is too much for the field",
             Self::Kink => "too much current for the field, the plasma is kinking",
             Self::Balance => "the plasma's current cannot hold its pressure",
@@ -74,7 +74,7 @@ impl Limit {
     /// What happened, for a reader.
     pub fn told(self) -> &'static str {
         match self {
-            Self::Density => "too dense for its current, it cooled at the edge",
+            Self::Density => "too dense, it cooled at the edge",
             Self::Pressure => "its pressure was too much for the field",
             Self::Kink => "too much current for the field, it kinked",
             Self::Balance => "its current could not hold its pressure",
@@ -95,7 +95,7 @@ pub struct Disruption {
     pub since_s: f64,
     /// How long the heat takes to go.
     pub thermal_s: f64,
-    /// How long the current then takes.
+    /// How long the current then takes, or in a stellarator what is left of the plasma.
     pub current_s: f64,
     /// Whether it was made gentler.
     pub is_mitigated: bool,

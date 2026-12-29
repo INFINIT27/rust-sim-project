@@ -8,11 +8,12 @@ use crate::projects::fluids::reactor_parts::PartState;
 use bevy::math::DVec3;
 use std::sync::Arc;
 
-const COOLED: [(ReactorMachine, Tokamak); 4] = [
+const COOLED: [(ReactorMachine, Tokamak); 5] = [
     (ReactorMachine::Iter, ITER),
     (ReactorMachine::Own, REACTOR_OWN),
     (ReactorMachine::Large, REACTOR_LARGE),
     (ReactorMachine::Largest, REACTOR_LARGEST),
+    (ReactorMachine::Slim, REACTOR_SLIM),
 ];
 
 fn model(tokamak: &Tokamak) -> Arc<Model> {
@@ -388,7 +389,7 @@ fn nothing_that_cools_is_in_the_plasmas_chamber() {
                 assert!(!is_held(p), "{p:?}");
             }
             // And what is drawn is where the parts are: beside the opening off the face of the first, elsewhere in the middle of one.
-            for gap in gaps() {
+            for gap in flat_gaps() {
                 let turn = circuit.turn(gap).to_degrees();
                 let turn = turn.min(360.0 - turn);
                 let share = (turn / each).fract();

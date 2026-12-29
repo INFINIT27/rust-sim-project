@@ -1,7 +1,7 @@
-// A tokamak's ions, each followed along its own orbit. See `src/compute/plasma_ions.rs`.
+// The ions of a tokamak or a stellarator, each followed along its own orbit. See `src/compute/plasma_ions.rs`.
 //
 // - `push`: one thread an ion. Boris's step (`physics_utils::plasma::orbit` has the formulas and their
-//   source) in the field read from a table in (R, Z), as many steps as the frame asks. An ion that is
+//   source) in the field read from a table in (R, Z), or in (R, Z) and the way round where the ring is not alike all round, as many steps as the frame asks. An ion that is
 //   lost, or whose life is over, is born again at a place drawn from a list, moving in a random
 //   direction. Every few steps it leaves its place in its trail, a ring of points.
 // - `draw_trails`: one thread an ion. Writes the trail as segments, the newest brightest.
@@ -36,6 +36,8 @@ struct Params {
     // then for a hot group, how much faster the plasma turns about the axis than at the last steps, and how fast it
     // does, in radians a second
     cold: vec4<f32>,
+    // how many layers round one of the parts of the ring that are alike the table has, and how many such parts there are (1 and 1: it is alike all round)
+    round: vec4<u32>,
 }
 
 struct Ion {
@@ -62,7 +64,7 @@ struct Segment {
 @group(0) @binding(0) var<uniform> params: Params;
 // B_R, B_phi, B_Z, and the flux passed, 1 at the plasma's edge
 @group(0) @binding(1) var<storage, read> table: array<vec4<f32>>;
-// R, Z, and the speed: a hot group's spread along each axis, or the speed itself
+// R, Z, the speed (a hot group's spread along each axis, or the speed itself), and the way round in a ring that is not alike
 @group(0) @binding(2) var<storage, read> places: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> ions: array<Ion>;
 // a point, and the birth it belongs to (-1: none)
@@ -111,14 +113,27 @@ fn in_table(at: vec2<f32>) -> bool {
 }
 
 // The table between the four nodes round `at`.
-fn between(at: vec2<f32>) -> vec4<f32> {
+fn between_in(at: vec2<f32>, layer: u32) -> vec4<f32> {
     let last = vec2<f32>(params.counts.xy - vec2<u32>(2u));
     let base = clamp(floor(at), vec2<f32>(0.0), last);
     let t = clamp(at - base, vec2<f32>(0.0), vec2<f32>(1.0));
-    let k = u32(base.y) * params.counts.x + u32(base.x);
+    let k = (layer * params.counts.y + u32(base.y)) * params.counts.x + u32(base.x);
     let low = mix(table[k], table[k + 1u], t.x);
     let high = mix(table[k + params.counts.x], table[k + params.counts.x + 1u], t.x);
     return mix(low, high, t.y);
+}
+
+// And between the two layers that `p` is between, going round: the last is followed by the first.
+fn between(at: vec2<f32>, p: vec3<f32>) -> vec4<f32> {
+    if (params.round.x <= 1u) {
+        return between_in(at, 0u);
+    }
+    let layers = f32(params.round.x);
+    // The way the plasma's own ring is counted, against that of an angle from +x to +z.
+    let turns = atan2(-p.z, p.x) / TAU * f32(params.round.y);
+    let layer = (turns - floor(turns)) * layers;
+    let low = u32(layer) % params.round.x;
+    return mix(between_in(at, low), between_in(at, (low + 1u) % params.round.x), fract(layer));
 }
 
 // The way round the ring at `p`, as the plasma's current goes: e_y x the way out.
@@ -133,6 +148,11 @@ fn born(i: u32, births: u32, age: u32, let_in_now: bool) -> Ion {
     state = pcg(i ^ pcg(births ^ pcg(params.kind.y)));
     let place = places[min(u32(random() * f32(params.counts.w)), params.counts.w - 1u)];
     var around = TAU * random();
+    if (params.round.x > 1u) {
+        // In one of the parts that are alike, at its own place there.
+        let part_ = floor(around / TAU * f32(params.round.y));
+        around = -(place.w + part_ * TAU / f32(params.round.y));
+    }
     var where_at = place.xy;
     var velocity: vec3<f32>;
     if ((params.kind.w & THERMAL) != 0u) {
@@ -224,7 +244,7 @@ fn push(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         if (ion.speed > 0.0) {
             let at = table_place(ion.position);
-            let here = between(at);
+            let here = between(at, ion.position);
             let lost = !in_table(at) || ((params.kind.w & CONFINED) != 0u && here.w >= 1.0);
             if (lost) {
                 ion.velocity = vec3<f32>(0.0);

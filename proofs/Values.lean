@@ -35,7 +35,12 @@ def rows : List (String × Rat) :=
     ("needs", Needs.needs (267 / 10) (55 / 10) (99 / 10) 2 2),
     ("strained", Structure.strained (25 / 10) (3 / 10) (8 / 10) (3 / 10)),
     ("bending", Structure.bending 3 4 (7 / 2) 1 (-1 / 2)),
-    ("halo_pressure", Structure.haloPressure (58 / 100) 15 (53 / 10) (62 / 10) (34 / 10)) ]
+    ("halo_pressure", Structure.haloPressure (58 / 100) 15 (53 / 10) (62 / 10) (34 / 10)),
+    ("push_out", (Twist.push 23 (117 / 10) (3 / 10) (5 / 10) (12 / 10)).1),
+    ("push_up", (Twist.push 23 (117 / 10) (3 / 10) (5 / 10) (12 / 10)).2.2),
+    ("between_legs", Twist.betweenLegs 238 (11 / 1) (73 / 10)),
+    ("solid_squared", Twist.solidSquared 4777 600),
+    ("safety_with", Twist.safetyWith 4 (5 / 100)) ]
 
 def main : IO Unit := do
   IO.println "name,value"

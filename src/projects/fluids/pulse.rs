@@ -12,7 +12,7 @@
 //! - **Burn.** At full current the heating is all that is installed until the plasma is in
 //!   H-mode, has its fuel, and would stay in it on what is asked for, and then that.
 //! - **Down.** When the flux is used up, or when asked to, or when the machine is in danger ([`Ending`]), current and fuel go down together. The heating stays on until half the
-//!   current is gone.
+//!   current is gone, and so do the pellets and the gas.
 //! - **Over.** What is left is let go ([`Burn::let_go`]).
 //!
 //! With beams and waves driving some of the current ([`Scenario`]) the flux lasts longer: minutes where it was seconds, an hour where it
@@ -134,6 +134,11 @@ impl Pulse {
         self.left_wb(settings).max(0.0) / burn.flow.driving.loop_v.max(1.0e-9)
     }
 
+    /// Whether its current, on the way down, is still enough for the heating to be on.
+    fn is_heated_down(&self) -> bool {
+        self.current_ma > REACTOR_PULSE_HEATS * self.from_ma
+    }
+
     /// The heating of the moment, of the `settings`' own.
     fn heating_mw(&self, settings: &ReactorSettings) -> f64 {
         let asked = settings.heating_mw;
@@ -144,7 +149,7 @@ impl Pulse {
                 asked.max(settings.machine.installed_mw(settings.scenario))
             }
             Stage::Burning => asked,
-            Stage::Falling if self.current_ma > REACTOR_PULSE_HEATS * self.from_ma => asked,
+            Stage::Falling if self.is_heated_down() => asked,
             Stage::Falling | Stage::Over => 0.0,
         }
     }
@@ -167,7 +172,16 @@ impl Pulse {
 
     /// `settings` as they are run at this moment.
     pub fn run(&self, settings: &ReactorSettings) -> ReactorSettings {
+        // A pellet is as large as ever while the density the current allows shrinks: near the end one takes a large plasma a third of the
+        // way to its limit, and the gas alone holds it there. With no heating there is nothing left for the gas to cool.
+        let fuels = match self.stage {
+            Stage::Falling => self.is_heated_down(),
+            Stage::Over => false,
+            Stage::Rising | Stage::Burning => true,
+        };
         ReactorSettings {
+            pellets_per_s: if fuels { settings.pellets_per_s } else { 0.0 },
+            gas_pa_m3_s: if fuels { settings.gas_pa_m3_s } else { 0.0 },
             current_ma: self.current_ma,
             density_e20: self.density_e20(settings),
             heating_mw: self.heating_mw(settings),

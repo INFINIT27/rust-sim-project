@@ -81,6 +81,7 @@ impl Plant {
         let reactions_s = flow.fusion_w / fuses.energy_j();
         let heat_w = flow.radiated_w
             + flow.leaked_w
+            + flow.escaped_w
             + (flow.fusion_w - flow.charged_w)
             + reactions_s * BREEDING_KEV * JOULES_PER_KEV;
         let burned_kg_s = reactions_s * TRITON.mass_kg;

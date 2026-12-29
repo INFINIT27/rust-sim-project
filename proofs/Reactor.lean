@@ -7,4 +7,5 @@ import Reactor.Leg
 import Reactor.Needs
 import Reactor.Sideways
 import Reactor.Structure
+import Reactor.Twist
 import Reactor.Wear

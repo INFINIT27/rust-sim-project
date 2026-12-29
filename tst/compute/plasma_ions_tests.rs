@@ -32,6 +32,7 @@ fn group() -> IonGroup {
         count: 10,
         charge_per_mass: 4.8e7,
         births: vec![[6.2, 0.0, 1.0e6]],
+        around: Vec::new(),
         thermal: true,
         life_steps: 100,
         confined: true,

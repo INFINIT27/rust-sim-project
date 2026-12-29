@@ -24,14 +24,17 @@ use crate::projects::fluids::reactor_flow::Vessel;
 use crate::projects::fluids::reactor_frame::{checks, Check, Member};
 use crate::projects::fluids::reactor_magnets::{edges, shade};
 use crate::projects::fluids::reactor_parts::{struck, Harm, Loads, Part, PartState, VesselCut};
+use crate::render::constants::{
+    REACTOR_CUT_MACHINE_SRGB, REACTOR_CUT_OVER_SRGB, REACTOR_CUT_UNKNOWN_SRGB,
+};
 use crate::render::reactor::{heat_colour, ReactorView};
-use crate::render::reactor_magnets::{carried, field_colour, same, Mapped};
+use crate::render::reactor_magnets::{between_stops, carried, field_colour, same, Mapped};
 use crate::render::reactor_strain::Strained;
 use crate::ui::constants::{
     MENU_SECTION_GAP_PX, REACTOR_CUT_BAR_PX, REACTOR_CUT_BLANK_SRGB, REACTOR_CUT_HIGH_PX,
-    REACTOR_CUT_ICON_PX, REACTOR_CUT_MACHINE_SRGB, REACTOR_CUT_NOTE_PX, REACTOR_CUT_OVER_SRGB,
-    REACTOR_CUT_PAGE_PX, REACTOR_CUT_PLASMA_MOST, REACTOR_CUT_PRESSURES_PA, REACTOR_CUT_REFRESH_S,
-    REACTOR_CUT_TAB_PX, REACTOR_CUT_TEMPERATURES_K, REACTOR_CUT_UNKNOWN_SRGB,
+    REACTOR_CUT_ICON_PX, REACTOR_CUT_NOTE_PX, REACTOR_CUT_PAGE_PX, REACTOR_CUT_PLASMA_MOST,
+    REACTOR_CUT_PRESSURES_PA, REACTOR_CUT_REFRESH_S, REACTOR_CUT_TAB_PX,
+    REACTOR_CUT_TEMPERATURES_K,
 };
 use crate::ui::reactor_hud::{magnet_rows, million_degrees};
 
@@ -61,14 +64,7 @@ fn by_powers(value: f64, (least, most): (f64, f64)) -> f64 {
 
 /// The machine's colour at `share` of its scale.
 pub fn machine_colour(share: f64) -> egui::Color32 {
-    let stops = &REACTOR_CUT_MACHINE_SRGB;
-    let place = share.clamp(0.0, 1.0) * (stops.len() - 1) as f64;
-    let k = (place as usize).min(stops.len() - 2);
-    let t = place - k as f64;
-    let [r, g, b] = std::array::from_fn(|i| {
-        (f64::from(stops[k][i]) * (1.0 - t) + f64::from(stops[k + 1][i]) * t).round() as u8
-    });
-    egui::Color32::from_rgb(r, g, b)
+    grey(between_stops(&REACTOR_CUT_MACHINE_SRGB, share))
 }
 
 /// The plasma's colour at `share` of its scale: that of the cut in the scene.
@@ -78,12 +74,12 @@ pub fn plasma_colour(share: f64) -> egui::Color32 {
     egui::Color32::from_rgb(r, g, b)
 }
 
-fn grey([r, g, b]: [u8; 3]) -> egui::Color32 {
+pub(super) fn grey([r, g, b]: [u8; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(r, g, b)
 }
 
 /// A part's two colours, by temperature and by pressure.
-fn part_colours(state: PartState) -> [egui::Color32; 2] {
+pub(super) fn part_colours(state: PartState) -> [egui::Color32; 2] {
     let unknown = grey(REACTOR_CUT_UNKNOWN_SRGB);
     [
         state.temperature_c.map_or(unknown, |c| {
@@ -96,13 +92,10 @@ fn part_colours(state: PartState) -> [egui::Color32; 2] {
 }
 
 /// The most on the plasma's two scales: `°C` and pascals.
-fn plasma_most(machine: ReactorMachine) -> (f64, f64) {
+pub(super) fn plasma_most(machine: ReactorMachine) -> (f64, f64) {
     match machine {
-        ReactorMachine::Iter
-        | ReactorMachine::Own
-        | ReactorMachine::Large
-        | ReactorMachine::Largest => REACTOR_CUT_PLASMA_MOST[0],
         ReactorMachine::Sparc => REACTOR_CUT_PLASMA_MOST[1],
+        _ => REACTOR_CUT_PLASMA_MOST[0],
     }
 }
 
@@ -326,6 +319,7 @@ pub fn cut_rows(
         for (label, member) in [
             ("Coils' inner legs", Member::InnerLegs),
             ("Braces between coils", Member::Braces),
+            ("Shell between coils", Member::Shell),
         ] {
             rows.extend(strained(&[member]).map(|value| [label.to_string(), value]));
         }
@@ -413,7 +407,7 @@ fn icon(painter: &egui::Painter, area: egui::Rect, page: CutPage, colour: egui::
 }
 
 /// The icons that turn the pages, `now` the one that is open. The one that is pressed, if one is.
-fn page_icons(ui: &mut egui::Ui, now: CutPage) -> Option<CutPage> {
+pub(super) fn page_icons(ui: &mut egui::Ui, now: CutPage) -> Option<CutPage> {
     let mut pressed = None;
     ui.horizontal(|ui| {
         for page in CutPage::ALL {
@@ -517,7 +511,7 @@ fn repainted(
 }
 
 /// The scales of `page`'s colours.
-fn scales(ui: &mut egui::Ui, page: CutPage, machine: ReactorMachine) {
+pub(super) fn scales(ui: &mut egui::Ui, page: CutPage, machine: ReactorMachine) {
     let (hottest, hardest) = plasma_most(machine);
     let heat = |kelvin: f64| celsius_text(Some(kelvin - 273.15));
     let push = |pascals: f64| pressure_text(Some(pascals));
@@ -549,10 +543,10 @@ fn page_note(page: CutPage, machine: ReactorMachine) -> &'static str {
     match page {
         CutPage::Temperature => match machine {
             ReactorMachine::Iter => "The plates' heat is set to what they are designed for at 500 MW.",
-            ReactorMachine::Own | ReactorMachine::Large | ReactorMachine::Largest => {
+            _ if machine.is_ours() => {
                 "Drawn in ITER's vessel, made larger. Its blanket is molten salt; its plates and its vessel are cooled as ITER's."
             }
-            ReactorMachine::Sparc => {
+            _ => {
                 "Drawn in ITER's vessel. Its plates have no water: they soak up the heat of a shot, which lasts 10 s, and go on warming here."
             }
         },

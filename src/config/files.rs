@@ -1033,7 +1033,7 @@ impl GasFile {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ReactorFile {
-    /// `iter`, `sparc`, `own` (`7 m`), `own_large` (`10 m`) or `own_largest` (`12 m`).
+    /// `iter`, `sparc`, `own` (`7 m`), `own_large` (`10 m`), `own_largest` (`12 m`), `own_slim` (`13 m`, slim), `own_hybrid` (`13 m`, bent main coils) or `own_stellarator` (`13 m`).
     pub machine: String,
     /// `power`, `long` or `longest`: what it is run for.
     pub scenario: String,
@@ -1062,6 +1062,8 @@ pub struct ReactorFile {
     pub tritium_share: f64,
     /// How hard the pumps pull, over what the divertor was designed for.
     pub pumping: f64,
+    /// See [`ReactorSettings::wave_drive`].
+    pub wave_drive: f64,
     /// How well the plasma holds its heat, over the usual; left out, the scenario's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confinement: Option<f64>,
@@ -1162,6 +1164,7 @@ impl ReactorFile {
             gas_pa_m3_s: Some(settings.gas_pa_m3_s),
             tritium_share: settings.tritium_share,
             pumping: settings.pumping,
+            wave_drive: settings.wave_drive,
             confinement: Some(settings.confinement),
             drives_current: Some(settings.drives_current),
             cooling: Some(settings.cooling),
@@ -1243,6 +1246,7 @@ impl ReactorFile {
             gas_pa_m3_s: self.gas_pa_m3_s.unwrap_or(run.gas_pa_m3_s),
             tritium_share: self.tritium_share,
             pumping: self.pumping,
+            wave_drive: self.wave_drive,
             confinement: self.confinement.unwrap_or(run.confinement),
             drives_current: self.drives_current.unwrap_or(run.drives_current),
             cooling: self.cooling.unwrap_or(run.cooling),

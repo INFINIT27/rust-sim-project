@@ -24,8 +24,8 @@ fn settings(machine: ReactorMachine) -> ReactorSettings {
 
 /// `machine`'s field at full current: made once, as working it out takes a while. Its safety factor goes by the plasma of the moment.
 fn field(machine: ReactorMachine) -> &'static HeldPlasma {
-    static FIELDS: [OnceLock<HeldPlasma>; ReactorMachine::ALL.len()] =
-        [const { OnceLock::new() }; ReactorMachine::ALL.len()];
+    static FIELDS: [OnceLock<HeldPlasma>; ReactorMachine::TOKAMAKS.len()] =
+        [const { OnceLock::new() }; ReactorMachine::TOKAMAKS.len()];
     FIELDS[machine as usize].get_or_init(|| {
         let asked = settings(machine);
         let volume_m3 = Equilibrium::new(asked.tokamak(), 0.0).unwrap().volume_m3();
@@ -73,7 +73,7 @@ impl Run {
         let run = self
             .pulse
             .map_or_else(|| self.asked.clone(), |p| p.run(&self.asked));
-        self.now = self.guard.hold_back(run);
+        self.now = self.guard.hold_back(run, 0.0);
         let life = self.now.lifecycle(self.volume_m3);
         self.burn
             .advance(&life, self.now.heating_mw * 1.0e6, span_s);
@@ -212,11 +212,8 @@ fn what_cannot_be_saved_is_ended_gently_and_in_time() {
             run.burn.plasma,
         );
         let window = match machine {
-            ReactorMachine::Iter
-            | ReactorMachine::Own
-            | ReactorMachine::Large
-            | ReactorMachine::Largest => 0.05..0.15,
             ReactorMachine::Sparc => 3.2e-3..0.04,
+            _ => 0.05..0.15,
         };
         assert!(window.contains(&end.current_s), "{}", end.current_s);
         assert!(end.current_s > 2.0 * bare.current_s);
@@ -257,7 +254,7 @@ fn the_heating_is_held_off_while_it_is_near_and_let_on_again_well_under() {
     let asked = settings(ReactorMachine::Iter);
     let heated = |guard: &mut Protection, share: f64| {
         assert_eq!(guard.watch(&[(Limit::Pressure, share)], None, 1.0), None);
-        guard.hold_back(asked.clone()).heating_mw > 0.0
+        guard.hold_back(asked.clone(), 0.0).heating_mw > 0.0
     };
     assert!(heated(&mut guard, 0.88));
     assert!(!heated(&mut guard, 0.92));
@@ -462,7 +459,8 @@ fn our_own_burn_on_without_using_any_flux_or_filling_anything() {
     burns_on(ReactorMachine::Own, 1.8e8..3.2e8, 0.8);
     // Denser by design, 0.85 of what it can be, and a little over that after each pellet: under where its fuel is held back.
     burns_on(ReactorMachine::Large, 4.0e8..6.0e8, REACTOR_HOLDS_AT);
-    burns_on(ReactorMachine::Largest, 6.5e8..9.0e8, REACTOR_HOLDS_AT);
+    burns_on(ReactorMachine::Largest, 5.2e8..6.8e8, REACTOR_HOLDS_AT);
+    burns_on(ReactorMachine::Slim, 5.8e8..7.6e8, REACTOR_HOLDS_AT);
 }
 
 /// `machine`, once up, goes on as it is, fusing between `fuses` watts and no denser than `dense` of the limit.
@@ -494,4 +492,114 @@ fn burns_on(machine: ReactorMachine, fuses: std::ops::Range<f64>, dense: f64) {
         assert!(*share < most, "{limit:?} {share}");
     }
     assert!(run.guard.shut_down.is_none() && run.guard.turns_down.is_none());
+}
+
+/// `machine` as it burns once settled.
+fn settled(machine: ReactorMachine) -> Run {
+    let mut run = Run::new(settings(machine));
+    run.go(400.0);
+    assert_eq!(run.pulse.unwrap().stage, Stage::Burning);
+    run
+}
+
+#[test]
+fn what_the_waves_do_not_drive_uses_the_solenoid_up_over_hours() {
+    // How long the third burns, in hours, if its waves drive its current so many times as well as reckoned and heat it as they did.
+    let lasts_h = |drive: f64| {
+        let mut run = settled(ReactorMachine::Largest);
+        run.asked.wave_drive = drive;
+        run.go(30.0);
+        let from_wb = run.pulse.unwrap().used_wb;
+        run.go(270.0);
+        let pulse = run.pulse.unwrap();
+        assert_eq!(pulse.stage, Stage::Burning);
+        assert!(run.burn.flow.fusion_w > 5.2e8);
+        pulse.left_wb(&run.asked) / ((pulse.used_wb - from_wb) / 270.0).max(1.0e-9) / 3600.0
+    };
+    let [spare, short, half, none] = [0.6, 0.55, 0.4, 0.0].map(lasts_h);
+    println!("0.6: {spare:.0} h, 0.55: {short:.0}, 0.4: {half:.1}, 0: {none:.1}");
+    // Two fifths less is spared; past that the solenoid makes it up.
+    assert!(spare > 1.0e4);
+    assert!((100.0..1.0e3).contains(&short));
+    assert!((9.0..18.0).contains(&half));
+    assert!((3.0..4.5).contains(&none));
+}
+
+/// `run` with its waves off for `off_s`, and then on again for as long as it takes to settle. Returns the webers it used meanwhile.
+fn without_waves(run: &mut Run, off_s: f64) -> f64 {
+    let (waves_mw, used_wb) = (run.asked.heating_mw, run.pulse.unwrap().used_wb);
+    run.asked.heating_mw = 0.0;
+    run.go(off_s);
+    let used_wb = run.pulse.unwrap().used_wb - used_wb;
+    run.asked.heating_mw = waves_mw;
+    run.go(100.0);
+    used_wb
+}
+
+#[test]
+fn the_third_burns_on_after_a_minute_without_waves() {
+    let mut run = settled(ReactorMachine::Largest);
+    // For some seconds its own heat keeps it in H-mode.
+    assert!(without_waves(&mut run, 5.0) < 1.0);
+    assert!(run.burn.flow.fusion_w > 5.2e8);
+    // In a minute its fusion has long stopped, and cold plasma takes some fifty times the volts.
+    let used_wb = without_waves(&mut run, 60.0);
+    println!("a minute: {used_wb} Wb");
+    assert!((40.0..80.0).contains(&used_wb));
+    assert_eq!(run.pulse.unwrap().stage, Stage::Burning);
+    assert!(run.burn.flow.fusion_w > 5.2e8);
+}
+
+#[test]
+fn without_waves_for_good_the_solenoid_carries_the_third_for_minutes() {
+    let mut run = settled(ReactorMachine::Largest);
+    run.asked.heating_mw = 0.0;
+    let from_s = run.burn.time_s;
+    while run.pulse.unwrap().stage == Stage::Burning {
+        run.step(0.05);
+        assert!(run.burn.time_s < from_s + 1000.0);
+    }
+    let held_s = run.burn.time_s - from_s;
+    println!("held for {held_s} s");
+    assert_eq!(run.pulse.unwrap().ending, Some(Ending::FluxUsed));
+    assert!((150.0..300.0).contains(&held_s));
+}
+
+#[test]
+fn the_second_has_flux_to_spare_for_a_minute_without_waves() {
+    let mut run = settled(ReactorMachine::Large);
+    let left = run.pulse.unwrap().left_wb(&run.asked) / run.asked.machine.flux_wb().0;
+    let used_wb = without_waves(&mut run, 60.0);
+    println!("{left} left, a minute: {used_wb} Wb");
+    assert!(left > 0.3);
+    assert_eq!(run.pulse.unwrap().stage, Stage::Burning);
+    assert!(run.burn.flow.fusion_w > 4.0e8);
+}
+
+#[test]
+fn all_come_down_gently_when_asked_to() {
+    for machine in ReactorMachine::TOKAMAKS {
+        let mut run = if machine == ReactorMachine::Sparc {
+            held_for(machine, 5.0)
+        } else {
+            settled(machine)
+        };
+        run.most.clear();
+        run.pulse
+            .get_or_insert_with(|| Pulse::of_held(&run.asked, run.burn.time_s))
+            .end(Ending::Asked);
+        let from_s = run.burn.time_s;
+        while run.burn.disruption.is_none() {
+            run.step(0.05);
+            assert!(run.burn.time_s < from_s + 400.0);
+        }
+        println!(
+            "{machine:?}: {:?}, {:.2} MA",
+            run.most,
+            run.pulse.unwrap().current_ma
+        );
+        assert!(run.guard.shut_down.is_none(), "{machine:?}");
+        let end = run.burn.disruption.unwrap();
+        assert_eq!((end.limit, end.is_mitigated), (None, false), "{machine:?}");
+    }
 }
