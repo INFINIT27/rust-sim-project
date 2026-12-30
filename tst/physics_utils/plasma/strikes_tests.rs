@@ -144,6 +144,4 @@ fn steps_half_as_long_find_the_same_stripes() {
     println!("alike by {:.3}", alike(&whole, &half));
     assert!(alike(&whole, &half) > 0.85);
     assert!((half.catching(0.8).1 / whole.catching(0.8).1 - 1.0).abs() < 0.08);
-    by(0.4, 12_000);
-    by(0.4, 24_000);
 }

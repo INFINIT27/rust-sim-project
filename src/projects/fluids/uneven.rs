@@ -19,14 +19,14 @@ use crate::physics_utils::plasma::tables::FieldTable;
 use crate::physics_utils::plasma::traced::Spot;
 use crate::physics_utils::plasma::twisters::Evened;
 use crate::projects::fluids::constants::*;
-use crate::projects::fluids::reactor_frame::{coil, coil_a, coil_count};
+use crate::projects::fluids::reactor_frame::{coil, coil_a};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
 /// The main coils of `machine`, a tokamak whose coils are flat, as lines: `count` of them, that make its field together.
 pub fn flat_coils(machine: &Tokamak, count: usize) -> Vec<BentCoil> {
     let way = coil(machine).0;
-    let amps = coil_a(machine) * coil_count(machine) as f64 / count as f64;
+    let amps = coil_a(machine) * machine.coils as f64 / count as f64;
     // The inner leg, which `coil` leaves out as it is straight, cut as finely as the rest.
     let (top, bottom) = (way[0], way[way.len() - 1]);
     let pieces = ((top.1 - bottom.1) / REACTOR_RIPPLE_PIECE_M).ceil() as usize;

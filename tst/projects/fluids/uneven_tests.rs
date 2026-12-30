@@ -19,11 +19,11 @@ fn at_edge(machine: &Tokamak, count: usize) -> [f64; 2] {
 fn round_the_ring_single_coils_make_a_sheets_field() {
     // By Ampère's law, whatever their shape.
     for machine in [ITER, REACTOR_SLIM] {
-        let coils = flat_coils(&machine, REACTOR_COILS);
+        let coils = flat_coils(&machine, machine.coils);
         let r = machine.major_radius_m + 0.8 * machine.minor_radius_m;
         let mean: f64 = (0..64)
             .map(|k| {
-                let (s, c) = (TAU * k as f64 / (64 * REACTOR_COILS) as f64).sin_cos();
+                let (s, c) = (TAU * k as f64 / (64 * machine.coils) as f64).sin_cos();
                 let [x, y, _] = field_t(&coils, [r * c, r * s, 0.3]);
                 (y * c - x * s) / 64.0
             })
@@ -38,11 +38,11 @@ fn iters_field_ripples_as_it_is_said_to_and_ours_as_we_say() {
     // "Well over 1%" at its edge without iron (Kramer et al. 2009, §II).
     let [outer, _] = at_edge(&ITER, REACTOR_COILS);
     assert!((0.0100..0.0130).contains(&outer), "{outer}");
-    let [outer, top] = at_edge(&REACTOR_SLIM, REACTOR_COILS);
+    // Our fourth's, with the eighteen coils it had, and with what it has.
+    let [outer, top] = at_edge(&REACTOR_SLIM, 18);
     println!("{outer} {top}");
     assert!((outer - 0.005).abs() < 5.0e-4 && (top - 0.018).abs() < 5.0e-4);
-    // A third more coils, and it falls to under a third everywhere.
-    let more = at_edge(&REACTOR_SLIM, 24);
+    let more = at_edge(&REACTOR_SLIM, REACTOR_SLIM.coils);
     println!("{more:?}");
     assert!(more[0] < 0.3 * outer && more[1] < 0.3 * top);
 }
@@ -51,9 +51,10 @@ fn iters_field_ripples_as_it_is_said_to_and_ours_as_we_say() {
 fn its_ions_fly_in_the_field_of_its_own_coils() {
     let machine = REACTOR_SLIM;
     let plasma = Equilibrium::with_mean_pressure(machine, 2.6e5).unwrap();
-    let table = rippled(&plasma, 0.2, [128, 256], REACTOR_COILS);
-    assert_eq!((table.layers, table.alike), (REACTOR_RIPPLE_LAYERS, 18));
-    let coils = flat_coils(&machine, REACTOR_COILS);
+    let count = machine.coils;
+    let table = rippled(&plasma, 0.2, [128, 256], count);
+    assert_eq!((table.layers, table.alike), (REACTOR_RIPPLE_LAYERS, count));
+    let coils = flat_coils(&machine, count);
     let [wide, tall] = table.size;
     let mut worst: f64 = 0.0;
     for k in 0..REACTOR_RIPPLE_LAYERS {
@@ -64,7 +65,7 @@ fn its_ions_fly_in_the_field_of_its_own_coils() {
             }
             let r = table.corner_m[0] + (n % wide) as f64 * table.spacing_m[0];
             let z = table.corner_m[1] + (n / wide) as f64 * table.spacing_m[1];
-            let (s, c) = (TAU * k as f64 / (REACTOR_RIPPLE_LAYERS * 18) as f64).sin_cos();
+            let (s, c) = (TAU * k as f64 / (REACTOR_RIPPLE_LAYERS * count) as f64).sin_cos();
             let [x, y, high] = field_t(&coils, [r * c, r * s, z]);
             let (own_out, own_round, own_up) = plasma.field_components_t(r, z);
             let sheet = machine.field_t * machine.major_radius_m / r;

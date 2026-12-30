@@ -15,7 +15,14 @@ const REACTOR_ENUMS: [(&str, &str, &str); 4] = [
     ("cut", "src/projects/fluids/stellarator_shape.rs", "CutPart"),
 ];
 /// And the materials of its models.
-const REACTOR_MODELS: [&str; 4] = ["reactor", "reactor_lid", "reactor_long", "reactor_long_lid"];
+const REACTOR_MODELS: [&str; 6] = [
+    "reactor",
+    "reactor_lid",
+    "reactor_long",
+    "reactor_long_lid",
+    "reactor_long_24",
+    "reactor_long_24_lid",
+];
 /// What a section says that has not been gone through.
 const NOT_YET: &str = "Not yet gone through.";
 

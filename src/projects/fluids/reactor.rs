@@ -276,7 +276,8 @@ impl ReactorMachine {
             Self::Large => (REACTOR_LARGE_RUN, REACTOR_LARGE_FUEL),
             Self::Largest => (REACTOR_LARGEST_RUN, REACTOR_LARGEST_FUEL),
             // As many ions and as much surface as the third, to a hundredth.
-            Self::Slim | Self::Hybrid => (REACTOR_SLIM_RUN, REACTOR_LARGEST_FUEL),
+            Self::Slim => (REACTOR_SLIM_RUN, REACTOR_LARGEST_FUEL),
+            Self::Hybrid => (REACTOR_HYBRID_RUN, REACTOR_LARGEST_FUEL),
             Self::Stellarator => (REACTOR_STELLARATOR_RUN, REACTOR_STELLARATOR_FUEL),
         };
         Operation {

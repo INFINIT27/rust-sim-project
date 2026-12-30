@@ -39,6 +39,8 @@ pub mod reactor_flow;
 pub mod reactor_frame;
 pub mod reactor_magnets;
 pub mod reactor_parts;
+pub mod reactor_record;
+pub mod reactor_run;
 pub mod reactor_strain;
 pub mod reactor_water;
 pub mod setup;

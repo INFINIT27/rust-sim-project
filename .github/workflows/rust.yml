@@ -21,8 +21,9 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  # Everything that does not open a GPU. The runner has none.
-  check:
+  # Formatting, lints, the build, and every test but the unit tests, which take most of the time and
+  # have `unit` to themselves.
+  lint:
     runs-on: ubuntu-latest
 
     steps:
@@ -44,8 +45,11 @@ jobs:
         rustc --version
         cargo clippy --version
 
-    # Keeps compiled dependencies between runs, so only this crate is rebuilt after the first.
+    # Keeps compiled dependencies between runs, so only this crate is rebuilt after the first. This
+    # job saves them for `unit` too.
     - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: check
 
     - name: Formatting
       run: cargo fmt --check
@@ -57,11 +61,65 @@ jobs:
     - name: Build
       run: cargo build --locked
 
+    - name: Programs' and integration tests
+      run: cargo test --locked --no-default-features --bins --test '*'
+
+    - name: Doc tests
+      run: cargo test --locked --no-default-features --doc
+
+  # The unit tests that do not open a GPU: the runner has none. A quarter of them on each of four
+  # runners, every fourth name in the sorted list, so that each runs on one of them and a new one
+  # needs nothing done here. In one job they had grown to eighteen minutes by 2026-12-30.
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      PARTS: 4
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Bevy's system dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+
+    - name: Install Rust
+      run: rustup toolchain install
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: check
+        save-if: false
+
     # Without the `gpu-tests` feature. A test that opens a GPU without being marked as a GPU test
     # does not compile here, so it cannot slip in or be skipped unnoticed (see tst/README.md).
     # Without `heavy-tests` too: the tests that take minutes are run locally before a merge.
-    - name: Tests
-      run: cargo test --locked --no-default-features
+    - name: Build the tests
+      run: cargo test --locked --no-default-features --lib --no-run
+
+    - name: A quarter of the unit tests
+      shell: bash
+      run: |
+        cargo test --locked --no-default-features --lib -- --list --format terse > all.txt
+        sed -n 's/: test$//p' all.txt | LC_ALL=C sort | awk -v n="$PARTS" -v k="${{ matrix.part }}" 'NR % n == k' > part.txt
+        echo "$(wc -l < part.txt) of $(grep -c ': test$' all.txt)"
+        test -s part.txt
+        mapfile -t names < part.txt
+        cargo test --locked --no-default-features --lib -- --exact "${names[@]}"
+
+  # One name for all that has to pass, whatever it is split into: what a branch rule can ask for.
+  check:
+    if: always()
+    needs: [lint, unit]
+    runs-on: ubuntu-latest
+    steps:
+    - name: All of it passed
+      run: test "${{ needs.lint.result }} ${{ needs.unit.result }}" = "success success"
 
   # The GPU tests on lavapipe, a Vulkan driver that runs on the CPU (`mesa-vulkan-drivers`). Not
   # required: the suite has died here with a SIGSEGV whose cause is not known, and the driver runs

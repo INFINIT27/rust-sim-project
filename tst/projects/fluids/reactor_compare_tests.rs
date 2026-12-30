@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
+use crate::physics_utils::plasma::machine::Tokamak;
 use crate::projects::fluids::constants::*;
 use crate::projects::fluids::reactor::ReactorMachine;
+use crate::projects::fluids::reactor_design::own_needs_w;
 
 /// `machine` as shipped, settled: the mean of a minute, over its pellets, crashes and bursts.
 fn settled(machine: ReactorMachine) -> [f64; 8] {
@@ -126,7 +128,7 @@ fn only_the_third_burns_without_end_on_waves_no_better_than_measured() {
 }
 
 #[test]
-fn the_fourth_gives_more_than_the_third_but_not_if_it_holds_its_heat_a_tenth_worse() {
+fn the_fourth_gives_more_than_the_third_and_still_some_if_it_holds_its_heat_a_tenth_worse() {
     let shipped = ReactorSettings::default().with_machine(ReactorMachine::Slim);
     let third = settled(ReactorMachine::Largest);
     for (now, kept) in third.into_iter().zip(REACTOR_THIRD.each()) {
@@ -146,17 +148,17 @@ fn the_fourth_gives_more_than_the_third_but_not_if_it_holds_its_heat_a_tenth_wor
     });
     println!("a tenth worse: {tenth:?}\na fifth: {fifth:?}");
     let [fusion_w, _, _, grid_w, plates_w_m2, neon, ..] = fourth;
-    assert!((5.8e8..6.5e8).contains(&fusion_w));
-    assert!((2.5e7..4.5e7).contains(&grid_w) && grid_w > 2.0 * third[3]);
+    assert!((6.8e8..7.6e8).contains(&fusion_w));
+    assert!((6.0e7..8.0e7).contains(&grid_w) && grid_w > 2.0 * third[3]);
     assert!(plates_w_m2 < 0.9 * REACTOR_PLATES_BEAR_W_M2 && neon < third[5]);
-    // With its helium counted as lost it takes from the grid by then: it was chosen as if it lost none.
-    assert!(tenth[3] < 0.0 && fifth[3] < tenth[3]);
+    // A fifth worse, and it takes from the grid.
+    assert!(tenth[3] > 0.0 && fifth[3] < 0.0);
     // Its current is driven on waves as measured, and on some that are a twelfth worse.
     let measured = on_waves_that_give(REACTOR_WAVES_MEASURED_A_W_M2, shipped.clone());
     let least = on_waves_that_give(0.32e20, shipped);
     println!("on waves as measured {measured:?}, and worse {least:?}");
-    // Enough, but less than the tenth to spare it was chosen with.
-    assert!((1.05..REACTOR_ENDLESS.driven).contains(&measured.0));
+    // With the tenth to spare it was chosen with.
+    assert!(measured.0 >= REACTOR_ENDLESS.driven);
     assert!((0.98..1.05).contains(&least.0));
 }
 
@@ -190,8 +192,8 @@ fn the_hybrid_burns_without_end_but_takes_from_the_grid() {
             })
         });
     println!("{fusion_w:e} W, {gain}, {driven}, {grid_w:e} W, {plates_w_m2:e}; worse {worse:?}");
-    // It is the slim one with a little less power, as it loses more of its helium.
-    assert!((0.93..0.99).contains(&(fusion_w / REACTOR_FOURTH.fusion_w)));
+    // It is run as the slim one was with eighteen coils, on less than that is now, and loses more of its helium.
+    assert!((5.7e8..6.1e8).contains(&fusion_w) && fusion_w < REACTOR_FOURTH.fusion_w);
     assert!(driven > REACTOR_ENDLESS.driven && plates_w_m2 < REACTOR_FOURTH.plates_w_m2);
     assert!((-1.5e7..0.0).contains(&grid_w) && worse[3] < grid_w - 3.0e7);
 }
@@ -203,7 +205,7 @@ fn the_third_and_the_fourth_come_to_what_the_readme_has() {
     let (_, text) = text
         .split_once("| | Third, `12 m` | Fourth, `13 m` |")
         .unwrap();
-    let mut told = vec![Vec::new(); 6];
+    let mut told = [const { Vec::new() }; 6];
     for machine in [ReactorMachine::Largest, ReactorMachine::Slim] {
         let shipped = ReactorSettings::default().with_machine(machine);
         let [well, tenth, fifth] = [1.0, 0.9, 0.8].map(|confinement| {
@@ -235,7 +237,7 @@ fn the_third_and_the_fourth_come_to_what_the_readme_has() {
         "On the plates",
         "Neon to cool what goes there, over ITER's",
     ];
-    for (label, told) in labels.iter().zip(told) {
+    for (label, told) in labels.iter().zip(&told) {
         let row = text.lines().find(|l| l.contains(&format!("| {label} |")));
         let cells: Vec<_> = row
             .unwrap()
@@ -244,8 +246,28 @@ fn the_third_and_the_fourth_come_to_what_the_readme_has() {
             .take(2)
             .map(|c| c.trim().replace('`', ""))
             .collect();
-        assert_eq!(cells, told, "{label}");
+        assert_eq!(&cells, told, "{label}");
     }
+    // The fourth's again, beside the stellarator's.
+    let (_, text) = text
+        .split_once("| | Fourth, slim tokamak | Stellarator |")
+        .unwrap();
+    let beside = |label: &str| {
+        let row = text.lines().find(|l| l.contains(&format!("| {label} |")));
+        row.unwrap()
+            .split('|')
+            .nth(2)
+            .unwrap()
+            .trim()
+            .replace('`', "")
+    };
+    let fourth = told.map(|row| row[1].clone());
+    let (tenth, fifth) = fourth[2].split_once("; ").unwrap();
+    assert!(beside("Field, fusion, gain").ends_with(&fourth[0]));
+    assert_eq!(beside("To the grid"), fourth[1]);
+    assert_eq!(beside("…if it holds its heat `0.9` times as well"), tenth);
+    assert_eq!(beside("…`0.8`"), format!("{fifth} MW"));
+    assert_eq!(beside("On its plates where most lands"), fourth[4]);
 }
 
 #[test]
@@ -301,14 +323,20 @@ fn the_hybrids_table_is_what_comes_out() {
     assert_eq!(quoted("Most field in the winding"), most);
 }
 
-/// The share of its helium's energy the slim tokamak would lose with twenty-four coils: `0.03` within `0.3 s`, followed on the GPU, and what is taken to follow.
-const MORE_COILS_LOSE: f64 = 0.05;
+/// The slim tokamak with the eighteen coils it was first given: `0.26` of its helium's energy out within `0.3 s`, followed on the GPU, and what is taken to follow.
+const WITH_EIGHTEEN: Tokamak = Tokamak {
+    coils: 18,
+    loses_helium: 0.28,
+    ..REACTOR_SLIM
+};
 
-/// What `asked` comes to on waves as measured, with `loses` of its helium's energy lost: its figures, its normalised beta, and what crosses its edge over what H-mode takes. The mean of twenty seconds.
-fn on_measured_waves(asked: &ReactorSettings, loses: f64, volume_m3: f64) -> Option<[f64; 10]> {
+/// What `asked` comes to on waves as measured, with the coils of `held` and what helium they lose: its figures, its normalised beta, and what crosses its edge over what H-mode takes. The mean of twenty seconds.
+fn on_measured_waves(asked: &ReactorSettings, held: &Tokamak, volume_m3: f64) -> Option<[f64; 10]> {
+    // What its own coils take to keep cold is in its figures; those of `held` may take less.
+    let warmer_w = own_needs_w(&asked.machine.tokamak()) - own_needs_w(held);
     let heating_w = asked.heating_mw * 1.0e6;
     let mut life = asked.lifecycle(volume_m3);
-    life.discharge.machine.loses_helium = loses;
+    life.discharge.machine.loses_helium = held.loses_helium;
     life.discharge.pushed_a_m2 = heating_w * REACTOR_WAVES_MEASURED_A_W_M2;
     let mut burn = Burn::new(&life, 1.0, 8.0)?;
     burn.advance(&life, heating_w, 200.0);
@@ -326,6 +354,7 @@ fn on_measured_waves(asked: &ReactorSettings, loses: f64, volume_m3: f64) -> Opt
         let one = |i: usize| match i {
             8 => beta,
             9 => edge,
+            3 => figures[3] + warmer_w,
             _ => figures[i],
         };
         sum = std::array::from_fn(|i| sum[i] + one(i) / 40.0);
@@ -348,11 +377,11 @@ fn is_endless(f: &[f64; 10]) -> bool {
 #[ignore = "a survey, not a check"]
 fn each_run_as_suits_it() {
     let machines = [
-        ("13-T", ReactorMachine::Slim, REACTOR_SLIM.loses_helium),
-        ("13-T, 24 coils", ReactorMachine::Slim, MORE_COILS_LOSE),
-        ("13-H", ReactorMachine::Hybrid, REACTOR_HYBRID.loses_helium),
+        ("13-T, 18 coils", ReactorMachine::Slim, WITH_EIGHTEEN),
+        ("13-T", ReactorMachine::Slim, REACTOR_SLIM),
+        ("13-H", ReactorMachine::Hybrid, REACTOR_HYBRID),
     ];
-    for (name, machine, loses) in machines {
+    for (name, machine, held) in machines {
         let shipped = ReactorSettings::default().with_machine(machine);
         let volume_m3 = Equilibrium::new(shipped.tokamak(), 0.0)
             .unwrap()
@@ -361,7 +390,9 @@ fn each_run_as_suits_it() {
         for k in 0..12 {
             let current_ma = 8.75 + 0.25 * f64::from(k);
             for crowded in [0.80, 0.85] {
-                for heating_mw in [110.0, 120.0, 130.0, 140.0, 150.0, 160.0, 170.0, 180.0] {
+                for heating_mw in [
+                    110.0, 120.0, 130.0, 135.0, 140.0, 150.0, 160.0, 170.0, 180.0,
+                ] {
                     asked.push(ReactorSettings {
                         current_ma,
                         heating_mw,
@@ -373,12 +404,12 @@ fn each_run_as_suits_it() {
             }
         }
         let one = |s: &ReactorSettings| {
-            let as_reckoned = on_measured_waves(s, loses, volume_m3)?;
+            let as_reckoned = on_measured_waves(s, &held, volume_m3)?;
             let worse = ReactorSettings {
                 confinement: 0.9,
                 ..s.clone()
             };
-            let worse = on_measured_waves(&worse, loses, volume_m3)?;
+            let worse = on_measured_waves(&worse, &held, volume_m3)?;
             (is_endless(&as_reckoned) && worse[2] >= 1.0 && worse[4] <= REACTOR_PLATES_BEAR_W_M2)
                 .then(|| (s.clone(), as_reckoned, worse))
         };
@@ -425,14 +456,14 @@ fn by_other_fits(machine: ReactorMachine) -> [f64; 2] {
 #[ignore = "a survey, not a check"]
 fn how_much_worse_each_could_hold_its_heat() {
     use crate::projects::fluids::stellarator::settled as bent;
-    let holds = [0.9, 0.85, 0.8, 0.75, 0.7];
+    let holds = [1.0, 0.9, 0.85, 0.8, 0.75, 0.7];
     let slim = ReactorMachine::Slim;
     let machines = [
-        ("13-T", slim, REACTOR_SLIM.loses_helium),
-        ("13-T, 24 coils", slim, MORE_COILS_LOSE),
-        ("13-H", ReactorMachine::Hybrid, REACTOR_HYBRID.loses_helium),
+        ("13-T, 18 coils", slim, WITH_EIGHTEEN),
+        ("13-T", slim, REACTOR_SLIM),
+        ("13-H", ReactorMachine::Hybrid, REACTOR_HYBRID),
     ];
-    for (name, machine, loses) in machines {
+    for (name, machine, held) in machines {
         let shipped = ReactorSettings::default().with_machine(machine);
         let volume_m3 = Equilibrium::new(shipped.tokamak(), 0.0)
             .unwrap()
@@ -442,7 +473,7 @@ fn how_much_worse_each_could_hold_its_heat() {
             for current_ma in [9.25, 9.5, 9.75, 10.0, 10.25, 10.5] {
                 for heating_mw in [130.0, 140.0, 150.0, 160.0, 170.0, 180.0, 190.0] {
                     let asked = run_at(machine, (current_ma, heating_mw), confinement);
-                    match on_measured_waves(&asked, loses, volume_m3) {
+                    match on_measured_waves(&asked, &held, volume_m3) {
                         Some(f) if just_burns(&f) && f[3] > best.0 => {
                             best = (f[3], current_ma, heating_mw);
                         }
@@ -529,28 +560,23 @@ fn how_sure_each_is_of_feeding_the_grid_is_as_the_readme_has_it() {
     // Which, what it loses, its run, and how much of its heat it can hold and pay, with the run for that.
     let slim = ReactorMachine::Slim;
     let tokamaks = [
-        (
-            slim,
-            REACTOR_SLIM.loses_helium,
-            (10.25, 160.0),
-            0.80,
-            (10.5, 170.0),
-        ),
-        (slim, MORE_COILS_LOSE, (9.5, 140.0), 0.75, (10.5, 170.0)),
+        (slim, WITH_EIGHTEEN, (10.25, 160.0), 0.80, (10.5, 170.0)),
+        (slim, REACTOR_SLIM, (9.5, 135.0), 0.80, (10.5, 160.0)),
         (
             ReactorMachine::Hybrid,
-            REACTOR_HYBRID.loses_helium,
+            REACTOR_HYBRID,
             (10.5, 170.0),
             0.85,
             (10.5, 170.0),
         ),
     ];
     let [mut lost, mut runs, mut grid, mut worse, mut pays, mut wall] = [const { Vec::new() }; 6];
-    for (machine, loses, run, least, then) in tokamaks {
+    for (machine, held, run, least, then) in tokamaks {
+        let loses = held.loses_helium;
         let volume_m3 = Equilibrium::new(machine.tokamak(), 0.0)
             .unwrap()
             .volume_m3();
-        let of = |run, holds| on_measured_waves(&run_at(machine, run, holds), loses, volume_m3);
+        let of = |run, holds| on_measured_waves(&run_at(machine, run, holds), &held, volume_m3);
         let [well, tenth] = [1.0, 0.9].map(|h| of(run, h).unwrap());
         assert!(
             is_endless(&well) && just_burns(&tenth),
@@ -608,7 +634,7 @@ fn how_sure_each_is_of_feeding_the_grid_is_as_the_readme_has_it() {
     let [slim, hybrid] = [ReactorMachine::Slim, ReactorMachine::Hybrid].map(by_other_fits);
     let quoted = row("Would hold, by the other fits");
     assert_eq!(
-        [&quoted[0], &quoted[2], &quoted[3]],
+        [&quoted[1], &quoted[2], &quoted[3]],
         [&range(&slim), &range(&hybrid), &range(&theirs)]
     );
 }

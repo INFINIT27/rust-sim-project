@@ -454,7 +454,7 @@ fn the_coils_are_drawn_where_and_as_thick_as_they_are_reckoned() {
         ("reactor.obj", REACTOR_OWN),
         ("reactor_long.obj", REACTOR_LARGE),
         ("reactor_long.obj", REACTOR_LARGEST),
-        ("reactor_long.obj", REACTOR_SLIM),
+        ("reactor_long_24.obj", REACTOR_SLIM),
     ] {
         let model = read_model(&models_dir().join(file).to_string_lossy()).unwrap();
         let shell_of = shells(&model);
@@ -514,7 +514,8 @@ fn the_coils_are_drawn_where_and_as_thick_as_they_are_reckoned() {
         let (way, sections) = coil(&machine);
         for (material, share) in [("coil_case", 1.0), ("winding", REACTOR_COIL_WOUND)] {
             // Of all that is of it there, the coil has by far the most corners.
-            let all = cut(material, 170.0);
+            // The coil just short of half-way round.
+            let all = cut(material, 180.0 * (1.0 - 1.0 / machine.coils as f64));
             let outline = all.iter().max_by_key(|o| o.len()).unwrap();
             // How far off its thickness is at worst, as a share, and its middle, in metres.
             let mut worst = (0.0_f64, 0.0_f64);
@@ -589,22 +590,100 @@ fn across_m(
     (back > f64::MIN && out < f64::MAX).then_some((out - back, 0.5 * (out + back)))
 }
 
+/// The least room between the coils of `file` as modelled, reckoned as `machine`'s, turned by `turned` degrees, and what goes in and out between them: in metres of the model, under nought if one is in the other.
+fn room_between_coils_m(
+    file: &str,
+    machine: &crate::physics_utils::plasma::machine::Tokamak,
+    turned: f64,
+    of_these: &[&str],
+) -> f64 {
+    use crate::projects::fluids::reactor_flow::Vessel;
+    use crate::projects::fluids::reactor_frame::{coil, coil_wide_m};
+    let model = read_model(&models_dir().join(file).to_string_lossy()).unwrap();
+    let vessel = Vessel::of(machine);
+    let (way, sections) = coil(machine);
+    let way: Vec<_> = way.iter().map(|&p| vessel.model(p)).collect();
+    let deep: Vec<f64> = sections.iter().map(|s| s.deep_m / vessel.across).collect();
+    let pitch = std::f64::consts::TAU / machine.coils as f64;
+    let mut least = f64::INFINITY;
+    for (triangle, of) in model.triangles.iter().zip(&model.material_of) {
+        let name = model.materials[*of as usize].name.as_str();
+        if !of_these.contains(&name) {
+            continue;
+        }
+        let corners = triangle.map(|k| model.corners[k as usize].map(f64::from));
+        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+            let (a, b) = (corners[a], corners[b]);
+            let long = (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt();
+            let steps = (long / 0.05).ceil().max(1.0) as usize;
+            for k in 0..=steps {
+                let t = k as f64 / steps as f64;
+                let [x, y, z] = [0, 1, 2].map(|i| a[i] + t * (b[i] - a[i]));
+                let round = y.atan2(x) + turned.to_radians();
+                // From the middle of the nearest coil.
+                let off = (round / pitch).rem_euclid(1.0) * pitch - 0.5 * pitch;
+                let (r, aside) = (x.hypot(y) * off.cos(), x.hypot(y) * off.sin().abs());
+                let near = way.windows(2).zip(&deep).any(|(w, deep)| {
+                    let at = (0.5 * (w[0].0 + w[1].0), 0.5 * (w[0].1 + w[1].1));
+                    (at.0 - r).hypot(at.1 - z) < 0.5 * deep
+                });
+                if near {
+                    // The winding stands proud of the case by 2.5 cm.
+                    least = least.min(aside - 0.5 * coil_wide_m(machine, r) - 0.025);
+                }
+            }
+        }
+    }
+    least
+}
+
+#[test]
+fn nothing_that_goes_in_or_out_goes_through_a_coil() {
+    use crate::physics_utils::plasma::constants::ITER;
+    use crate::projects::fluids::constants::{REACTOR_LARGEST, REACTOR_SLIM};
+    let (ports, pipes) = (["port_steel", "pump_case"], ["guide_tube"]);
+    let mut through = Vec::new();
+    for (file, machine) in [
+        ("reactor.obj", ITER),
+        ("reactor_long.obj", REACTOR_LARGEST),
+        ("reactor_long_24.obj", REACTOR_SLIM),
+    ] {
+        let half = 180.0 / machine.coils as f64;
+        for these in [&ports[..], &pipes[..]] {
+            let room_m = room_between_coils_m(file, &machine, 0.0, these);
+            println!("{file}, {these:?}: {room_m:.3} m");
+            if room_m < 0.0 {
+                through.push((file, these[0]));
+            }
+            // The check can fail: with the coils further on, they would be in them.
+            let turned = [0.25, 0.5, 0.75, 1.0].map(|on| on * half);
+            let deepest = turned
+                .map(|by| room_between_coils_m(file, &machine, by, these))
+                .into_iter()
+                .fold(f64::INFINITY, f64::min);
+            assert!(deepest < -0.2, "{file}, {these:?}: {deepest}");
+        }
+    }
+    // All that does, by name: with eighteen coils the pellets' tube is drawn into the side of the one that stands at the opening's edge, which is seen only with the machine closed.
+    let known = ["reactor.obj", "reactor_long.obj"].map(|file| (file, "guide_tube"));
+    assert_eq!(through, known);
+}
+
 #[test]
 fn what_braces_and_carries_is_drawn_as_thick_as_it_is_reckoned() {
     use crate::physics_utils::plasma::constants::{ITER, LONG_LEG};
     use crate::projects::fluids::constants::{
-        REACTOR_CARRIER_NARROWS, REACTOR_CARRIER_SECTIONS, REACTOR_CASSETTES, REACTOR_COILS,
-        REACTOR_HELD, REACTOR_INNER_WALL_M, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN,
-        REACTOR_SLIM,
+        REACTOR_CARRIER_NARROWS, REACTOR_CARRIER_SECTIONS, REACTOR_HELD, REACTOR_INNER_WALL_M,
+        REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN, REACTOR_SLIM,
     };
-    use crate::projects::fluids::reactor_flow::Vessel;
+    use crate::projects::fluids::reactor_flow::{Divertor, Vessel};
     use crate::projects::fluids::reactor_frame::{braced, carrier};
     for (file, machine) in [
         ("reactor.obj", ITER),
         ("reactor.obj", REACTOR_OWN),
         ("reactor_long.obj", REACTOR_LARGE),
         ("reactor_long.obj", REACTOR_LARGEST),
-        ("reactor_long.obj", REACTOR_SLIM),
+        ("reactor_long_24.obj", REACTOR_SLIM),
     ] {
         let size = machine.major_radius_m;
         let model = read_model(&models_dir().join(file).to_string_lossy()).unwrap();
@@ -629,7 +708,8 @@ fn what_braces_and_carries_is_drawn_as_thick_as_it_is_reckoned() {
             *corner = [x * r / from, y * r / from, z];
         }
         let as_placed = Vessel::of(&ITER);
-        let near: Vec<_> = outlines(&placed, &shell_of, 160.0)
+        let bay = 180.0 - 360.0 / machine.coils as f64;
+        let near: Vec<_> = outlines(&placed, &shell_of, bay)
             .into_iter()
             .filter(|(of, _)| model.materials[*of as usize].name == "brace")
             .map(|(_, outline)| outline)
@@ -637,7 +717,7 @@ fn what_braces_and_carries_is_drawn_as_thick_as_it_is_reckoned() {
         for brace in &braces[..6] {
             let k = (brace.joints.0 + brace.joints.1) / 2;
             let (at, from, to) = (joints[k], joints[k - 1], joints[k + 1]);
-            let round = std::f64::consts::PI / REACTOR_COILS as f64
+            let round = std::f64::consts::PI / machine.coils as f64
                 - (0.5 * sections[k].wide_m / at.0).asin();
             let at = (at.0 * round.cos(), at.1);
             let (thick, aside) = near
@@ -672,7 +752,7 @@ fn what_braces_and_carries_is_drawn_as_thick_as_it_is_reckoned() {
         }
 
         // The carrier, in the middle of a cassette.
-        let each = 360.0 / REACTOR_CASSETTES as f64;
+        let each = 360.0 / Divertor::of(&machine).cassettes as f64;
         let (way, stretches) = carrier(&machine);
         let drawn = cut("carrier", 24.5 * each);
         for (section, pair) in stretches.iter().zip(way.windows(2)) {

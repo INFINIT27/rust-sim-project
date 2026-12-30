@@ -331,6 +331,7 @@ pub const ITER: Tokamak = Tokamak {
     gap_m: 1.08,
     leg: SHORT_LEG,
     field_t: 5.3,
+    coils: 18,
     current_a: 15.0e6,
     coils_twist: 0.0,
     needs_current: true,
@@ -352,6 +353,7 @@ pub const SPARC: Tokamak = Tokamak {
     gap_m: 0.18,
     leg: SHORT_LEG,
     field_t: 12.2,
+    coils: 18,
     current_a: 8.7e6,
     coils_twist: 0.0,
     needs_current: true,
@@ -686,7 +688,7 @@ pub const ROUTE_SALT: Route = Route {
 ///
 /// **Why this value.** ITER's in this sandbox's own field of it: a test holds it.
 ///
-/// **Used by.** [`OuterLeg::relief`], and every machine but our second and third.
+/// **Used by.** [`OuterLeg::relief`], and every machine but our later ones.
 ///
 /// **If you change it.** Longer or further out, and a long leg gains less over it.
 pub const SHORT_LEG: OuterLeg = OuterLeg {

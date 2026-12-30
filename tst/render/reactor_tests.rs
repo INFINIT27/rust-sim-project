@@ -72,7 +72,7 @@ fn the_models_up_is_the_worlds_and_its_opening_stays_about_x() {
 
 #[test]
 fn the_machine_as_modelled_goes_round_the_plasma_and_not_into_it() {
-    for file in ["reactor.obj", "reactor_long.obj"] {
+    for file in ["reactor.obj", "reactor_long.obj", "reactor_long_24.obj"] {
         goes_round_the_plasma(file);
     }
 }
@@ -127,11 +127,21 @@ fn round_a_slimmer_plasma_it_closes_in_without_touching_it() {
 #[test]
 fn the_lid_fills_the_opening_and_nothing_else() {
     // The outer rim of a coil's case, at its middle.
-    lid_fits(["reactor.obj", "reactor_lid.obj"], (11.2, 0.0));
-    lid_fits(["reactor_long.obj", "reactor_long_lid.obj"], (13.68, -0.8));
+    lid_fits(["reactor.obj", "reactor_lid.obj"], (11.2, 0.0), (18, 0.36));
+    let long = (13.68, -0.8);
+    lid_fits(
+        ["reactor_long.obj", "reactor_long_lid.obj"],
+        long,
+        (18, 0.36),
+    );
+    lid_fits(
+        ["reactor_long_24.obj", "reactor_long_24_lid.obj"],
+        long,
+        (24, 0.31),
+    );
 }
 
-fn lid_fits([machine, lid]: [&str; 2], (rim, up): (f32, f32)) {
+fn lid_fits([machine, lid]: [&str; 2], (rim, up): (f32, f32), (coils, half_wide): (usize, f32)) {
     let model = read_model(&models_dir().join(lid).to_string_lossy()).unwrap();
     let corners = machine_corners(&model, &AS_MODELLED);
     let plasma = Equilibrium::new(ITER, 0.0).unwrap();
@@ -147,17 +157,17 @@ fn lid_fits([machine, lid]: [&str; 2], (rim, up): (f32, f32)) {
     // To the opening's edges, and past them by no more than what stood across one: at most the braces that go on to the next coil, a bay off.
     let edge = REACTOR_HALF_CUT_DEG as f32;
     assert!((edge..edge + 20.0).contains(&widest), "{widest}");
-    // Every coil of the eighteen is in one model or the other.
+    // Every coil is in one model or the other.
     let rest = read_model(&models_dir().join(machine).to_string_lossy()).unwrap();
     let rest = machine_corners(&rest, &AS_MODELLED);
-    for k in 0..18 {
-        let turn = (20.0 * k as f32 + 10.0).to_radians();
+    for k in 0..coils {
+        let turn = (360.0 * (k as f32 + 0.5) / coils as f32).to_radians();
         let stands = |all: &[Vec3]| {
             all.iter().any(|c| {
                 let along = c.x * turn.cos() + c.z * turn.sin();
                 let across = c.z * turn.cos() - c.x * turn.sin();
                 (along - rim).abs() < 0.02
-                    && (across.abs() - 0.36).abs() < 0.01
+                    && (across.abs() - half_wide).abs() < 0.01
                     && (c.y - up).abs() < 0.1
             })
         };
@@ -167,9 +177,12 @@ fn lid_fits([machine, lid]: [&str; 2], (rim, up): (f32, f32)) {
 
 #[test]
 fn what_goes_in_and_out_is_drawn_through_the_modelled_ports() {
-    use crate::projects::fluids::constants::{REACTOR_LONG_DIVERTOR, REACTOR_SHORT_DIVERTOR};
+    use crate::projects::fluids::constants::{
+        REACTOR_LONG_DIVERTOR, REACTOR_SHORT_DIVERTOR, REACTOR_SLIM_DIVERTOR,
+    };
     ports_are_modelled(&REACTOR_SHORT_DIVERTOR);
     ports_are_modelled(&REACTOR_LONG_DIVERTOR);
+    ports_are_modelled(&REACTOR_SLIM_DIVERTOR);
 }
 
 fn ports_are_modelled(divertor: &Divertor) {
@@ -193,11 +206,11 @@ fn ports_are_modelled(divertor: &Divertor) {
     }
     assert!(has(REACTOR_DOME_M, None, 0.02), "the dome");
     // The ends of round pipes: as far off as they are wide.
-    assert!(has(REACTOR_TUBE_MOUTH_M, Some(REACTOR_TUBE_DEG), 0.05));
-    for degrees in REACTOR_GAS_VALVES_DEG {
+    assert!(has(REACTOR_TUBE_MOUTH_M, Some(divertor.tube_deg), 0.05));
+    for degrees in divertor.valves_deg {
         assert!(has(REACTOR_GAS_MOUTH_M, Some(degrees), 0.06), "{degrees}");
     }
-    for degrees in REACTOR_PUMPS_DEG {
+    for degrees in divertor.pumps_deg {
         for k in [0, 4] {
             assert!(
                 has(divertor.duct_m[k], Some(degrees), 0.45),
@@ -206,7 +219,7 @@ fn ports_are_modelled(divertor: &Divertor) {
         }
     }
     // The check itself can fail.
-    assert!(!has(REACTOR_TUBE_MOUTH_M, Some(-REACTOR_TUBE_DEG), 0.05));
+    assert!(!has(REACTOR_TUBE_MOUTH_M, Some(-divertor.tube_deg), 0.05));
     let (r, z) = REACTOR_TUBE_HEADING;
     assert!((r.hypot(z) - 1.0).abs() < 1e-9);
 }

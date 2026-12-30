@@ -48,11 +48,11 @@ fn iters_coil_stretched_down_for_a_long_leg_would_break() {
             .windows(2)
             .zip(&modelled)
             .map(|(real, model)| Section {
-                wide_m: REACTOR_COIL_WIDE_M * real[0].0 / model.0 .0,
+                wide_m: coil_wide_m(&machine, model.0 .0) * real[0].0 / model.0 .0,
                 deep_m: model.1 * vessel.across,
             })
             .collect();
-        let load_n = coil_load_n(&machine, REACTOR_COILS);
+        let load_n = coil_load_n(&machine, machine.coils);
         let was = borne(&way, &sections, load_n, Ends::Clamped).most_pa;
         println!("as first drawn: {:.0} MPa", was * 1.0e-6);
         assert!(was > 2.0 * COIL_CASE_MAY_PA);
@@ -128,7 +128,7 @@ fn the_solenoids_as_drawn_give_what_they_are_taken_to() {
 fn more_points_change_nothing() {
     let machine = REACTOR_LARGEST;
     let (way, sections) = coil(&machine);
-    let load_n = coil_load_n(&machine, REACTOR_COILS);
+    let load_n = coil_load_n(&machine, machine.coils);
     let all = borne(&way, &sections, load_n, Ends::Clamped).most_pa;
     let half: Vec<_> = way.iter().copied().step_by(2).collect();
     let bars: Vec<_> = sections.iter().copied().step_by(2).collect();
@@ -152,7 +152,7 @@ fn held() -> [(&'static str, Sway); 6] {
         ("7 m", REACTOR_OWN, 1.5, -60.0),
         ("10 m", REACTOR_LARGE, 1.5, -80.0),
         ("12 m", REACTOR_LARGEST, 1.5, 7.0),
-        ("13 m", REACTOR_SLIM, 1.75, 0.0),
+        ("13 m", REACTOR_SLIM, 1.8, 0.0),
     ]
     .map(|(name, machine, beta_n, linked_wb)| (name, swayed(machine, beta_n, linked_wb)))
 }
@@ -183,6 +183,60 @@ fn pushed_sideways_too_coils_and_braces_bear_it() {
     }
     // All that is over its limit, by name. The first machine is kept as it was, to compare with: its cases, of ITER's shape, are thin at the shoulders.
     assert_eq!(over, [("7 m", Member::Coils)]);
+}
+
+#[test]
+fn cases_as_narrow_all_round_as_at_the_leg_would_have_too_little_to_spare() {
+    let sway = swayed(REACTOR_SLIM, 1.8, 0.0);
+    let machine = sway.machine;
+    let (way, sections) = coil(&machine);
+    let count = sway.joints.len();
+    let pushes: Vec<f64> = (0..count)
+        .map(|i| {
+            let (a, b) = (sway.joints[i], sway.joints[(i + 1) % count]);
+            sway.pushes_n_m[i] * (b.0 - a.0).hypot(b.1 - a.1)
+        })
+        .collect();
+    let (leg, else_) = REACTOR_SLIM_COIL_WIDE_M;
+    // The most strain there is with cases `else_` wide away from the leg, over what there may be, in the middle of each stretch.
+    let used = |wide_m: f64| {
+        let vessel = Vessel::of(&machine);
+        let narrower = |i: usize, s: &Section| {
+            let at = 0.5 * (sway.joints[i].0 + sway.joints[(i + 1) % count].0);
+            let on = from_leg(vessel.model((at, 0.0)).0);
+            let [is, was] = [wide_m, else_].map(|w| leg + (w - leg) * on);
+            Section {
+                wide_m: s.wide_m * is / was,
+                ..*s
+            }
+        };
+        let all: Vec<Section> = (0..count).map(|i| narrower(i, &sway.sections[i])).collect();
+        let steel = (STEEL_YOUNGS_PA, STEEL_POISSON);
+        let borne = wrung(
+            &sway.joints,
+            &all,
+            &pushes,
+            &sway.braces,
+            machine.coils,
+            steel,
+        )
+        .unwrap();
+        let load_n = coil_load_n(&machine, machine.coils);
+        let (_, pulled) = borne_all_along(&way, &all[..sections.len()], load_n, Ends::Clamped);
+        let most = (0..pulled.len())
+            .map(|i| {
+                let found = &borne.stretches[i];
+                together_pa(
+                    pulled[i].most_pa + all[i].bent_over_pa(found.bending_n_m),
+                    all[i].sheared_pa(found.twist_n_m),
+                )
+            })
+            .fold(0.0, f64::max);
+        most / COIL_CASE_MAY_PA
+    };
+    let [narrow, ours] = [leg, else_].map(used);
+    println!("{narrow:.3}, {ours:.3}");
+    assert!(narrow > 0.9 && ours < 0.85);
 }
 
 #[test]
@@ -253,7 +307,7 @@ fn without_plates_between_them_the_coils_would_not_bear_it() {
             &sway.sections,
             &pushes,
             &without,
-            REACTOR_COILS,
+            sway.machine.coils,
             steel,
         )
         .unwrap();

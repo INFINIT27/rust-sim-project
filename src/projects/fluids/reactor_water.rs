@@ -90,20 +90,20 @@ impl Circuit {
     }
 
     /// Where the parts it is in are, round the ring: how far each is from the next, and where the first beside the opening begins, in degrees. `None`: all round.
-    fn parts_deg(self) -> Option<(f64, f64)> {
+    fn parts_deg(self, tokamak: &Tokamak) -> Option<(f64, f64)> {
         match self {
             Self::Vessel => None,
-            Self::Divertor => Some(REACTOR_CASSETTES_DEG),
+            Self::Divertor => Some(Divertor::of(tokamak).cassettes_deg()),
             Self::Blanket => Some(REACTOR_MODULES_DEG),
         }
     }
 
     /// Where round the ring its water is that comes by the gap at `gap_rad`: in the middle of the part nearest to it, or beside the opening just off the face of the first.
-    fn turn(self, gap_rad: f64) -> f64 {
+    fn turn(self, gap_rad: f64, tokamak: &Tokamak) -> f64 {
         let from_front = gap_rad.min(TAU - gap_rad);
         let beside =
-            from_front < (REACTOR_HALF_CUT_DEG + 360.0 / REACTOR_COILS as f64).to_radians();
-        let turn = match (self.parts_deg(), beside) {
+            from_front < (REACTOR_HALF_CUT_DEG + 360.0 / tokamak.coils as f64).to_radians();
+        let turn = match (self.parts_deg(tokamak), beside) {
             (None, false) => from_front,
             (Some((each, _)), false) => {
                 let each = each.to_radians();
@@ -295,7 +295,13 @@ fn branch(circuit: Circuit, back: bool, tokamak: &Tokamak, gap_rad: f64) -> Vec<
         (0.0, 0.0)
     };
     let (ring, off_deg, high) = manifold(circuit, back);
-    let turn = gap_rad + off_deg.to_radians();
+    // The narrower the gap, the nearer to its middle.
+    let narrower = if tokamak.is_hybrid() {
+        1.0
+    } else {
+        REACTOR_COILS as f64 / tokamak.coils as f64
+    };
+    let turn = gap_rad + narrower * off_deg.to_radians();
     let ring = (ring.0 + by.0, ring.1 + by.1);
     let places = if above {
         // Out and up at half a right angle, through the coils, and up.
@@ -304,7 +310,9 @@ fn branch(circuit: Circuit, back: bool, tokamak: &Tokamak, gap_rad: f64) -> Vec<
     } else {
         // Out beside the duct, through the coils, and down.
         let level = REACTOR_SHORT_DIVERTOR.duct_m[6].1 + by.1 + high;
-        let start = REACTOR_WATER_LOW_M + by.0;
+        // As much further out as the duct, or it would first go in again where the vessel is deeper.
+        let out = Divertor::of(tokamak).duct_m[4].0 - REACTOR_SHORT_DIVERTOR.duct_m[4].0;
+        let start = REACTOR_WATER_LOW_M + out;
         let wall = vessel_wall(long, REACTOR_WATER_IN_RAD + 0.5 * high, 0.0);
         vec![wall, (start, level), (ring.0, level), ring]
     };
@@ -330,7 +338,7 @@ fn manifold(circuit: Circuit, back: bool) -> ((f64, f64), f64, f64) {
 /// Bent ones leave room in some gaps and not in others, and not in the same ones above and below: each wide one below goes with the next above, and the water goes round the ring between them in the wall.
 fn gaps(machine: &Tokamak) -> Vec<[f64; 2]> {
     if !machine.is_hybrid() {
-        return flat_gaps().map(|gap| [gap; 2]).collect();
+        return flat_gaps(machine.coils).map(|gap| [gap; 2]).collect();
     }
     let vessel = Vessel::of(machine);
     let front = REACTOR_HALF_CUT_DEG.to_radians();
@@ -350,15 +358,13 @@ fn gaps(machine: &Tokamak) -> Vec<[f64; 2]> {
     under.into_iter().zip(over).map(|(a, b)| [a, b]).collect()
 }
 
-/// The middles of the gaps between two flat coils that are not in the opening, in radians.
-fn flat_gaps() -> impl Iterator<Item = f64> {
-    let each = TAU / REACTOR_COILS as f64;
-    (0..REACTOR_COILS)
-        .map(move |k| k as f64 * each)
-        .filter(|around| {
-            let from_front = around.min(TAU - around);
-            from_front > REACTOR_HALF_CUT_DEG.to_radians()
-        })
+/// The middles of the gaps between two of so many flat coils that are not in the opening, in radians.
+fn flat_gaps(coils: usize) -> impl Iterator<Item = f64> {
+    let each = TAU / coils as f64;
+    (0..coils).map(move |k| k as f64 * each).filter(|around| {
+        let from_front = around.min(TAU - around);
+        from_front > REACTOR_HALF_CUT_DEG.to_radians()
+    })
 }
 
 /// `places` in the world, those far apart round the ring with others between.
@@ -402,7 +408,7 @@ pub fn courses(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<Course> {
     let share_of_all = if tokamak.is_hybrid() {
         (1.0 - REACTOR_HALF_CUT_DEG / 180.0) / ways.len() as f64
     } else {
-        1.0 / REACTOR_COILS as f64
+        1.0 / tokamak.coils as f64
     };
     let mut all = Vec::new();
     for &circuit in Circuit::of(machine) {
@@ -410,7 +416,7 @@ pub fn courses(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<Course> {
         for gap in &ways {
             let [there, back] = [false, true]
                 .map(|b| branch(circuit, b, tokamak, gap[usize::from(is_above(circuit, b))]));
-            let turn = circuit.turn(gap[0]);
+            let turn = circuit.turn(gap[0], tokamak);
             for (share, places) in &within {
                 let mut points = Vec::new();
                 let mut warmed = Vec::new();
@@ -456,7 +462,7 @@ pub fn channels(machine: ReactorMachine, tokamak: &Tokamak) -> Vec<Channel> {
             };
         for (_, places) in inside(circuit, long) {
             for gap in [first, TAU - first] {
-                let turn = circuit.turn(gap);
+                let turn = circuit.turn(gap, tokamak);
                 let towards = if gap < PI { -1.0 } else { 1.0 };
                 let [x, _, z] = placed((1.0, 0.0), turn + towards * 0.5 * PI);
                 let places: Vec<Turned> = places.iter().map(|(place, _)| (*place, turn)).collect();

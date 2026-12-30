@@ -2,7 +2,8 @@
 
 Run inside Blender (5.3 was used), as tools/blender/README.md says: `build_reactor(root)` rebuilds a
 scene named "Reactor", writes `assets/models/reactor.obj` with its materials in `.mtl`, the wedge left out of it as
-`reactor_lid.obj`, both again with a long leg to the divertor (`reactor_long.obj`, `reactor_long_lid.obj`), and the scene to `assets/models/reactor.blend`. It uses the helpers of `gas_shapes.py` beside it.
+`reactor_lid.obj`, both again with a long leg to the divertor (`reactor_long.obj`, `reactor_long_lid.obj`) and with twenty-four coils besides (`reactor_long_24.obj`,
+`reactor_long_24_lid.obj`), and the scene to `assets/models/reactor.blend`. It uses the helpers of `gas_shapes.py` beside it.
 
 Metres, z up, the machine's middle at the origin and its axis along z. A wedge `CUT_DEG` wide about +x is
 left out, for the app's camera to look in through; the lid is what would fill it, for the machine seen whole.
@@ -101,6 +102,11 @@ SHORT_STRUTS = (
     (MIDDLE, [(5.90, -5.23), (6.16, -5.12), (6.10, -4.75), (5.78, -4.94)]),
     (MIDDLE, [(6.72, -4.81), (7.15, -4.48), (6.90, -4.21), (6.50, -4.51)]),
 )
+# The long one with more coils, each as wide at its inner leg, and elsewhere, as `MORE_WIDE` has it, and what goes in and out in the gaps they leave: all
+# but the pellets' tube in the middle of one. As `REACTOR_SLIM_DIVERTOR` in the Rust, where angles run the other way.
+MORE_COILS, MORE_WIDE, MORE_CASSETTES = 24, (0.54, 0.62), 48
+MORE_PUMPS_DEG = (60.0, 105.0, 150.0, 210.0, 255.0, 300.0)
+MORE_GAS_DEG, MORE_TUBE_DEG = (60.0, 135.0, 225.0, 300.0), 50.2
 LONG_DUCT_BY = (1.06, -1.07)
 LONG_TUBE = (
     (12.6, -6.3), (9.4, -6.4), (8.0, -6.5), (6.8, -6.62), (5.8, -6.45), (5.2, -5.95), (4.66, -5.25), (4.40, -4.75),
@@ -235,15 +241,16 @@ def bar(way, deep):
 
 def brace(middle, from_, to, thick, half_width, turn, pitch, material):
     """A plate along the closed coil outline `middle` between the points of it nearest `from_` and `to`, from the side of the coil at angle `turn` to that of the
-    next one, `pitch` further round."""
+    next one, `pitch` further round. `half_width(R)`: how far in the coil that is, from its middle."""
     p = np.asarray(middle, float)
     first, last = (int(np.argmin(np.hypot(*(p - np.asarray(q)).T))) for q in (to, from_))  # the outline goes the other way
     way = [p[(first + i) % len(p)] for i in range((last - first) % len(p) + 1)]
     outline = bar(way, thick)
+    halves = [half_width(r) for r, _ in way]
     corners = []
     for side in (0, 1):
-        for r, z in outline:
-            edge = math.asin(half_width / r)
+        for (r, z), half in zip(outline, halves + halves[::-1]):
+            edge = math.asin(half / r)
             corners.append(at(r, z, turn + edge if side == 0 else turn + pitch - edge))
     n = len(outline)
     faces = [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
@@ -297,15 +304,15 @@ def swept_shell(outer, inner, start, stop, material, segments):
     return corners, faces, [material] * len(faces)
 
 
-def plate(outer, inner, half_width, turn, material):
-    """A coil standing in the plane at angle `turn`: what is between two (R, z) outlines, so thick."""
+def plate(outer, inner, half_widths, turn, material):
+    """A coil standing in the plane at angle `turn`: what is between two (R, z) outlines, half as thick at each of their points as `half_widths` has it."""
     n = len(outer)
     side = (-math.sin(turn), math.cos(turn), 0.0)
     corners = []
-    for w in (-half_width, half_width):
-        for r, z in list(outer) + list(inner):
+    for sign in (-1, 1):
+        for (r, z), half in zip(list(outer) + list(inner), list(half_widths) * 2):
             x, y, h = at(r, z, turn)
-            corners.append((x + w * side[0], y + w * side[1], h))
+            corners.append((x + sign * half * side[0], y + sign * half * side[1], h))
     faces, m = [], 2 * n
     for i in range(n):
         j = (i + 1) % n
@@ -422,9 +429,11 @@ def tube_bar(way, radius, turn, material, sides=32):
     return corners, faces, [material] * len(faces)
 
 
-def reactor(lid=False, long=False):
+def reactor(lid=False, long=False, more=False):
     """The machine's shells but for the opening; with `lid`, all that the opening leaves out and nothing else.
-    `long`: with a long outer leg to the divertor."""
+    `long`: with a long outer leg to the divertor. `more`: that, with more and narrower coils."""
+    count = MORE_COILS if more else TF_COILS
+    pumps_deg, gas_deg, tube_deg = (MORE_PUMPS_DEG, MORE_GAS_DEG, MORE_TUBE_DEG) if more else (PUMPS_DEG, GAS_DEG, TUBE_DEG)
     formed = deepened if long else list
     by = LONG_DUCT_BY if long else (0.0, 0.0)
     duct = [(r + by[0] * (r < 12.0), z + by[1]) for r, z in DUCT]
@@ -432,14 +441,14 @@ def reactor(lid=False, long=False):
     low_z = duct[-1][1]
     cut = math.radians(CUT_DEG)
     start, stop = 0.5 * cut, 2 * math.pi - 0.5 * cut
-    first, last, pieces = (-start, start, 40) if lid else (start, stop, 104)
+    first, last, pieces = (-start, start, 40) if lid else (start, stop, 100 if more else 104)  # so that no duct's hole is cut along an edge
     shells = []
 
     # The vacuum vessel: two shells, with a hole through both for each pump's duct.
     middle = 0.5 * (DUCT_IN + DUCT_OUT)
     holes = [
         tube_bar(duct_hole, middle, math.radians(degrees), "vessel_steel")
-        for degrees in (() if lid else PUMPS_DEG)
+        for degrees in (() if lid else pumps_deg)
     ]
     outside = formed(d_shape(**VESSEL))
     shell = swept_shell(outside, inward(outside, SHELL_M), first, last, "vessel_steel", pieces)
@@ -499,13 +508,14 @@ def reactor(lid=False, long=False):
                            (5.12, -4.52), (5.04, -4.75)]),
         ("tungsten", [foot_out, (5.75, -4.98), (6.4, -4.6), (7.05, -4.12), (7.1, -4.0), top_out]),
     )  # fmt: skip
-    each = 2 * math.pi / CASSETTES
+    cassettes = MORE_CASSETTES if more else CASSETTES
+    each = 2 * math.pi / cassettes
     held = [("strut", span, outline) for spans, outline in (STRUTS if long else SHORT_STRUTS) for span in spans]
     if long:
         held.append(("carrier", CARRIER_SPAN[0], bar(CARRIER[: CARRIER_NARROWS + 1], CARRIER_DEEP[0])))
         held.append(("carrier", CARRIER_SPAN[1], bar(CARRIER[CARRIER_NARROWS:], CARRIER_DEEP[1])))
         shells += [swept(rail, first, last, "carrier", pieces) for rail in RAILS]
-    for k in range(CASSETTES):
+    for k in range(cassettes):
         left, right = (k + 0.04) * each, (k + 0.96) * each
         if (left >= start and right <= stop) != lid:
             for tone, outline in parts:
@@ -515,7 +525,7 @@ def reactor(lid=False, long=False):
 
     # The pumps: a duct from the vessel out between two coils, and a pump at its end, both open along the side
     # that looks up and to the opening.
-    for degrees in () if lid else PUMPS_DEG:
+    for degrees in () if lid else pumps_deg:
         turn = math.radians(degrees)
         towards = math.radians(135.0 if degrees < 180.0 else 45.0)
         slot = (towards - math.radians(60.0), towards + math.radians(60.0))
@@ -528,11 +538,11 @@ def reactor(lid=False, long=False):
 
     # The pellets' guide tube and the injector it comes from, beside the opening; the gas valves at the top.
     if not lid:
-        turn = math.radians(TUBE_DEG)
+        turn = math.radians(tube_deg)
         way = LONG_TUBE if long else TUBE
         shells.append(pipe(way, 0.045, turn, "guide_tube"))
-        shells.append(pipe([(12.5, way[0][1]), (14.2, way[0][1])], 0.32, turn, "guide_tube", 24))
-    for degrees in () if lid else GAS_DEG:
+        shells.append(pipe([(12.5, way[0][1]), (14.2, way[0][1])], 0.25 if more else 0.32, turn, "guide_tube", 24))
+    for degrees in () if lid else gas_deg:
         turn = math.radians(degrees)
         shells.append(pipe(GAS_PIPE, 0.05, turn, "guide_tube"))
         shells.append(pipe([(5.9, 7.15), (5.95, 7.6)], 0.2, turn, "guide_tube", 20))
@@ -544,21 +554,29 @@ def reactor(lid=False, long=False):
         half = lambda r: 0.5 * (COIL_DEEP[0] + (COIL_DEEP[1] - COIL_DEEP[0]) * eased((r - COIL_LEG) / 0.6))
         case = (beside(middle, lambda r: -half(r)), beside(middle, half))
     winding = (between(*case, 0.28), between(*case, 0.72))
-    for k in range(TF_COILS):
-        turn = 2 * math.pi * (k + 0.5) / TF_COILS
-        if (start < turn < stop) != lid:
-            shells.append(plate(*case, 0.36, turn, "coil_case"))
-            shells.append(plate(*winding, 0.385, turn, "winding"))
+
+    def half_wide(r):
+        """Half as wide as a case is where its middle is `r` out."""
+        return 0.5 * (MORE_WIDE[0] + (MORE_WIDE[1] - MORE_WIDE[0]) * eased((r - COIL_LEG) / 0.6)) if more else 0.36
+
+    # A coil so near the opening that its inner side would stand in it goes with what is cut out.
+    first_coil, last_coil = (start + math.radians(3.0), stop - math.radians(3.0)) if more else (start, stop)
+    halves = [half_wide(r) for r, _ in (middle if long else case[0])]
+    for k in range(count):
+        turn = 2 * math.pi * (k + 0.5) / count
+        if (first_coil < turn < last_coil) != lid:
+            shells.append(plate(*case, halves, turn, "coil_case"))
+            shells.append(plate(*winding, [half + 0.025 for half in halves], turn, "winding"))
 
     # What braces them, in each bay between two.
     middle = between(*case, 0.5)
-    pitch = 2 * math.pi / TF_COILS
-    for k in range(TF_COILS):
+    pitch = 2 * math.pi / count
+    for k in range(count):
         # With the coils it is fast to: what is by the opening goes with the coil that is cut out.
-        kept = all(start < (k + side) * pitch < stop for side in (-0.5, 0.5))
+        kept = all(first_coil < (k + side) * pitch < last_coil for side in (-0.5, 0.5))
         if kept != lid:
             for from_, to, thick in LONG_BRACES if long else BRACES:
-                shells.append(brace(middle, from_, to, thick, 0.35, (k - 0.5) * pitch, pitch, "brace"))
+                shells.append(brace(middle, from_, to, thick, lambda r: half_wide(r) - 0.01, (k - 0.5) * pitch, pitch, "brace"))
 
     # The poloidal field coils: rings outside those.
     for r, z, wide, high_ in (
@@ -592,8 +610,8 @@ def reactor(lid=False, long=False):
         shells.append(hoop(rim, (0, 0, 0), (0, 0, 1), "coil_case", 72))
 
     # Ports at the midplane, between the coils.
-    for k in range(TF_COILS):
-        turn = 2 * math.pi * k / TF_COILS
+    for k in range(count):
+        turn = 2 * math.pi * k / count
         if (start + 0.15 < turn < stop - 0.15) != lid:
             end = 14.2 if long else 12.6  # past the coils
             shells.append(block(9.45, end, 0.85, 1.05, turn, "port_steel"))
@@ -614,13 +632,13 @@ def build_reactor(root):
     try:
         if window:
             window.scene = scene
-        for name in ("reactor_long_lid", "reactor_long", "reactor_lid", "reactor"):
+        for name in ("reactor_long_24_lid", "reactor_long_24", "reactor_long_lid", "reactor_long", "reactor_lid", "reactor"):
             old = bpy.data.objects.get(name)
             if old:
                 mesh = old.data
                 bpy.data.objects.remove(old)
                 bpy.data.meshes.remove(mesh)
-            shells = reactor(lid=name.endswith("lid"), long="long" in name)
+            shells = reactor(lid=name.endswith("lid"), long="long" in name, more="24" in name)
             mesh = GAS["mesh_of"](name, shells)
             GAS["write_obj"](mesh, os.path.join(models, name), name, "reactor.py")
             ob = bpy.data.objects.new(name, mesh)

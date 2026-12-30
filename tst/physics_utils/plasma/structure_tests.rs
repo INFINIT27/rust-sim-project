@@ -167,6 +167,16 @@ fn moving_its_hinges_strains_an_arch_and_less_if_it_is_thinner() {
 fn the_formulas_are_the_ones_proved_of() {
     use crate::physics_utils::plasma::proved::holds;
     holds("strained", section(0.8, 0.3).strained_pa(2.5, 0.3));
+    // As many coils more, each as much narrower: bent sideways the more, pulled and bent in its plane no more.
+    holds("bent_over", section(0.3, 0.8).bent_over_pa(2.5));
+    let share = 18.0 / 24.0;
+    let more = section(share * 0.3, 0.8);
+    holds("bent_over_more", more.bent_over_pa(share * 2.5));
+    let [few, many] = [
+        section(0.3, 0.8).strained_pa(2.5, 0.3),
+        more.strained_pa(share * 2.5, share * 0.3),
+    ];
+    assert!((many / few - 1.0).abs() < 1.0e-12, "{many} {few}");
     let pressure = halo_pressure_pa(&ITER, 3.4) * 2.0 * PI * 1.0e-6;
     holds("halo_pressure", pressure);
     // `bending`, of a bar that goes from hinge to hinge by (1, −½), thrust and all: what the sum over its pieces comes to.

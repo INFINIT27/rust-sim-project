@@ -65,7 +65,7 @@ mod gpu_tests;
 
 - **`cargo test`** includes them (the `gpu-tests` feature is on by default), and they fail without
   a GPU. They never skip themselves.
-- **`cargo test --no-default-features`** leaves them out. CI's required job runs this.
+- **`cargo test --no-default-features`** leaves them out. CI's required jobs run this, the unit tests in four parts.
 - **Forgetting to mark one is a compile error, not a gap.** Without the feature,
   `GpuDevice::request` and `GpuParticles::request` do not exist in a unit-test build. Two things
   get round this, so do neither: opening a raw `wgpu::Instance` in a test, or opening a GPU from an
@@ -87,11 +87,11 @@ experiment run for hundreds of frames, carries
 ```
 
 - **`cargo test`** runs them: the `heavy-tests` feature is on by default.
-- **Both CI jobs leave the feature off**, so there they are compiled, linted and listed as ignored,
+- **CI leaves the feature off**, so there they are compiled, linted and listed as ignored,
   but not run. Run `cargo test` locally before a merge; that is the only place they run.
 - **Keep the quick version in CI.** A heavy test should have a lighter sibling that covers the
   same kernel or law on a small scene, so CI still catches a break in it.
-- The heavy tests today: `the_giant_impact_on_the_gpu_comes_out_as_on_the_cpu_with_every_algorithm`
+- `git grep -A9 heavy-tests -- tst` lists them. Among them: `the_giant_impact_on_the_gpu_comes_out_as_on_the_cpu_with_every_algorithm`
   (about 170 s on an RTX 4070 SUPER), `the_moon_forming_impact_on_the_gpu_keeps_its_angular_momentum_with_either_solver`
   (20 s), `gravity_every_few_ticks_follows_gravity_every_tick` (11 s) and
   `every_experiment_runs_without_going_invalid` (over a minute, no GPU).

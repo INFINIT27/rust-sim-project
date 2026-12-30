@@ -10,7 +10,7 @@
 //!
 //! # What is left out
 //!
-//! That the toroidal coils are eighteen and not a sheet: the field ripples a little near them, and leaks out between. What the plasma adds to their field or takes, some hundredths at most, but on the map. The currents in the vessel's walls, as in [`Rings`]. How many surfaces there are says nothing of the strength: the colour does.
+//! That the toroidal coils are so many and not a sheet: the field ripples a little near them, and leaks out between. What the plasma adds to their field or takes, some hundredths at most, but on the map. The currents in the vessel's walls, as in [`Rings`]. How many surfaces there are says nothing of the strength: the colour does.
 
 use std::f64::consts::TAU;
 

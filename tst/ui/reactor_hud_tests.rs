@@ -360,7 +360,7 @@ fn what_lost_helium_does_to_the_wall_is_told_where_any_is_lost() {
     assert_eq!(
         text,
         format!(
-            "28% of its heat, {:.1} to {:.1} MW/m² where most lands; ITER's wall bears 0.5",
+            "5% of its heat, {:.1} to {:.1} MW/m² where most lands; ITER's wall bears 0.5",
             17.0 * even,
             34.0 * even
         )

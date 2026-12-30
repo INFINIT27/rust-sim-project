@@ -118,16 +118,33 @@ pub struct Divertor {
     pub ways: [&'static [Stage]; 2],
     /// The duct, from its mouth to a pump.
     pub duct_m: [(f64, f64); 7],
+    /// Where round the ring the pumps are, in degrees: each between two of the model's coils.
+    pub pumps_deg: [f64; 6],
+    /// Where the gas valves are.
+    pub valves_deg: [f64; 4],
+    /// Where the pellets' tube is.
+    pub tube_deg: f64,
+    /// How many cassettes it is made of. The ducts go by between them, and so as many are to each coil.
+    pub cassettes: usize,
 }
 
 impl Divertor {
     /// `machine`'s.
     pub fn of(machine: &Tokamak) -> &'static Self {
-        if machine.leg == LONG_LEG {
+        if machine.leg == LONG_LEG && machine.coils == REACTOR_SLIM.coils {
+            &REACTOR_SLIM_DIVERTOR
+        } else if machine.leg == LONG_LEG {
             &REACTOR_LONG_DIVERTOR
         } else {
             &REACTOR_SHORT_DIVERTOR
         }
+    }
+
+    /// How far one cassette is from the next round the ring, and where the first beside the opening begins, in degrees.
+    pub fn cassettes_deg(&self) -> (f64, f64) {
+        let each = 360.0 / self.cassettes as f64;
+        let first = (REACTOR_HALF_CUT_DEG / each - REACTOR_CASSETTES_APART).ceil();
+        (each, (first + REACTOR_CASSETTES_APART) * each)
     }
 
     /// Whether `(R, Z)` has met a plate: it is under the line of one, or on the inner side under both.
@@ -225,17 +242,20 @@ pub(super) fn placed((r, z): (f64, f64), around: f64) -> [f64; 3] {
 
 /// Where round the ring `machine`'s pumps are, in radians. The hybrid's bent coils leave other gaps than flat ones do.
 pub fn pumps_rad(machine: &Tokamak) -> [f64; 6] {
-    REACTOR_PUMPS_DEG.map(|degrees| fitted(machine, degrees, Fitting::Duct))
+    Divertor::of(machine)
+        .pumps_deg
+        .map(|degrees| fitted(machine, degrees, Fitting::Duct))
 }
 
 /// Where its gas valves are, the same way.
 pub fn valves_rad(machine: &Tokamak) -> [f64; 4] {
-    REACTOR_GAS_VALVES_DEG.map(|degrees| fitted(machine, degrees, Fitting::Valve))
+    let valves = Divertor::of(machine).valves_deg;
+    valves.map(|degrees| fitted(machine, degrees, Fitting::Valve))
 }
 
 /// Where the tube its pellets come by is.
 pub fn tube_rad(machine: &Tokamak) -> f64 {
-    fitted(machine, REACTOR_TUBE_DEG, Fitting::Tube)
+    fitted(machine, Divertor::of(machine).tube_deg, Fitting::Tube)
 }
 
 /// What goes through between two of its main coils.
