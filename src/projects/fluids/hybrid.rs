@@ -18,6 +18,7 @@ use crate::physics_utils::plasma::twisters::{surfaces, Evened, Mains};
 use crate::projects::fluids::reactor_flow::{fitted, Fitting, Vessel};
 use crate::projects::fluids::reactor_frame;
 use crate::projects::fluids::reactor_parts::{shells, Part, VesselCut};
+use crate::projects::fluids::uneven::{self, Uneven};
 use std::f64::consts::{PI, TAU};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -386,123 +387,31 @@ pub fn strained(
     cage(&ones, &pushes, [Likeness::X, Likeness::Y], holding)
 }
 
-/// What its bent coils' field differs by from flat ones', `(B_R, B_φ, B_Z)` in teslas at the field [`REACTOR_HYBRID`] has: over the box from `low` to `high`, `(R, Z)` in metres, layer by layer round one of the parts of the ring that are alike.
-struct Uneven {
-    low: Spot,
-    spacing_m: Spot,
-    layers: usize,
-    nodes: Vec<[f64; 3]>,
-}
-
-impl Uneven {
-    fn new(low: Spot, high: Spot, layers: usize) -> Self {
-        let mains = &REACTOR_HYBRID_MAINS;
-        let [wide, tall] = REACTOR_HYBRID_UNEVEN;
-        let spacing_m = (
-            (high.0 - low.0) / (wide - 1) as f64,
-            (high.1 - low.1) / (tall - 1) as f64,
-        );
-        let m = &REACTOR_HYBRID;
-        let theirs = Evened::new(mains.coils(), mains.alike, low, high);
-        let layer = |k: usize| -> Vec<[f64; 3]> {
-            let (s, c) = (TAU * k as f64 / (layers * mains.alike) as f64).sin_cos();
-            (0..wide * tall)
-                .map(|n| {
-                    let r = low.0 + (n % wide) as f64 * spacing_m.0;
-                    let z = low.1 + (n / wide) as f64 * spacing_m.1;
-                    let (across, up) = (mains.about_m.0 - r, z - mains.about_m.1);
-                    if across.hypot(up) > mains.out_m(up.atan2(across)) - REACTOR_HYBRID_WALL_M {
-                        return [0.0; 3];
-                    }
-                    let [x, y, up] = theirs.field_t([r * c, r * s, z]);
-                    let flat = m.field_t * m.major_radius_m / r;
-                    [x * c + y * s, y * c - x * s - flat, up]
-                })
-                .collect()
-        };
-        let threads = std::thread::available_parallelism().map_or(1, usize::from);
-        let numbers: Vec<usize> = (0..layers).collect();
-        let nodes = std::thread::scope(|scope| {
-            let work: Vec<_> = numbers
-                .chunks(layers.div_ceil(threads))
-                .map(|part| {
-                    let layer = &layer;
-                    scope.spawn(move || part.iter().flat_map(|k| layer(*k)).collect::<Vec<_>>())
-                })
-                .collect();
-            work.into_iter()
-                .flat_map(|w| w.join().unwrap_or_default())
-                .collect()
-        });
-        Self {
-            low,
-            spacing_m,
-            layers,
-            nodes,
-        }
-    }
-
-    /// Layer `k`'s at `(R, Z)`, in straight lines between its nodes.
-    fn at(&self, k: usize, (r, z): Spot) -> [f64; 3] {
-        let [wide, tall] = REACTOR_HYBRID_UNEVEN;
-        let place = |at: f64, from: f64, apart: f64, count: usize| {
-            let nodes = (at - from) / apart;
-            let first = nodes.floor().clamp(0.0, (count - 2) as f64);
-            (first as usize, (nodes - first).clamp(0.0, 1.0))
-        };
-        let (i, x) = place(r, self.low.0, self.spacing_m.0, wide);
-        let (j, y) = place(z, self.low.1, self.spacing_m.1, tall);
-        let first = (k * tall + j) * wide + i;
-        let [a, b, c, d] = [0, 1, wide, wide + 1].map(|on| self.nodes[first + on]);
-        std::array::from_fn(|n| {
-            (1.0 - y) * ((1.0 - x) * a[n] + x * b[n]) + y * ((1.0 - x) * c[n] + x * d[n])
-        })
-    }
-}
-
 /// The field its ions fly in: `plasma`'s own over the box round it and `margin_m` more, with what the bent coils make uneven. `size` is the nodes along `R` and `Z`, and the layers.
 ///
 /// How far out a place is is the plasma's own measure, as if the coils were flat: its surfaces are not reckoned anew.
 pub fn table(plasma: &Equilibrium, margin_m: f64, size: [usize; 3]) -> FieldTable {
-    let [wide, tall, layers] = size;
-    let even = FieldTable::of_size(plasma, margin_m, [wide, tall]);
-    let [low, high] = [0.0, 1.0].map(|t| {
-        (
-            even.corner_m[0] + t * (wide - 1) as f64 * even.spacing_m[0],
-            even.corner_m[1] + t * (tall - 1) as f64 * even.spacing_m[1],
-        )
-    });
     // The coils stand where they do whatever the plasma is, and so does the box.
     static KEPT: Mutex<Option<Arc<Uneven>>> = Mutex::new(None);
-    let uneven = {
+    uneven::table(plasma, margin_m, size, |low, high| {
         let mut kept = KEPT.lock().unwrap_or_else(|broken| broken.into_inner());
         match &*kept {
-            Some(one) if one.low == low && one.layers == layers => one.clone(),
+            Some(one) if one.is_over(low, high, size[2]) => one.clone(),
             _ => kept
-                .insert(Arc::new(Uneven::new(low, high, layers)))
+                .insert(Arc::new(Uneven::new(
+                    &REACTOR_HYBRID,
+                    REACTOR_HYBRID_MAINS.coils(),
+                    REACTOR_HYBRID_MAINS.alike,
+                    &|(r, z)| {
+                        let mains = &REACTOR_HYBRID_MAINS;
+                        let (across, up) = (mains.about_m.0 - r, z - mains.about_m.1);
+                        across.hypot(up) <= mains.out_m(up.atan2(across)) - REACTOR_HYBRID_WALL_M
+                    },
+                    (low, high, size[2]),
+                )))
                 .clone(),
         }
-    };
-    let stronger = plasma.machine().field_t / REACTOR_HYBRID.field_t;
-    let nodes = (0..layers)
-        .flat_map(|k| (0..wide * tall).map(move |n| (k, n)))
-        .map(|(k, n)| {
-            let at = (
-                low.0 + (n % wide) as f64 * even.spacing_m[0],
-                low.1 + (n / wide) as f64 * even.spacing_m[1],
-            );
-            let add = uneven.at(k, at);
-            let [out, round, up, level] = even.nodes[n];
-            let with = |b: f32, i: usize| b + (stronger * add[i]) as f32;
-            [with(out, 0), with(round, 1), with(up, 2), level]
-        })
-        .collect();
-    FieldTable {
-        layers,
-        alike: REACTOR_HYBRID_MAINS.alike,
-        nodes,
-        ..even
-    }
+    })
 }
 
 /// The closed surfaces of `plasma`, held by `mains` or, without any, by a tokamak's, from its middle out, and where that is.

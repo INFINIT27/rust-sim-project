@@ -5,6 +5,7 @@ import Reactor.Cooling
 import Reactor.Energy
 import Reactor.Leg
 import Reactor.Needs
+import Reactor.Ripple
 import Reactor.Sideways
 import Reactor.Structure
 import Reactor.Twist

@@ -149,6 +149,13 @@ pub fn plates_w_m2(flow: &PowerFlow, machine: &Tokamak) -> f64 {
     flow.leaked_w * (1.0 - REACTOR_LEGS_RADIATE) / plates_m2
 }
 
+/// What the helium that gets out of the plasma of `machine`, a tokamak, heats its wall by where most of it lands, in watts a square metre: from and to, as unevenly as ITER's.
+pub fn helium_on_wall_w_m2(flow: &PowerFlow, machine: &Tokamak) -> (f64, f64) {
+    let even = flow.escaped_w / machine.surface_m2();
+    let (least, most) = REACTOR_HELIUM_LANDS;
+    (least * even, most * even)
+}
+
 /// The neon it takes to cool what goes to the plates of `discharge`, over what ITER's take.
 pub fn neon_over_iter(discharge: &Discharge, crossing_w: f64) -> f64 {
     discharge.machine.leg.relief(discharge) * discharge.neon_asked(crossing_w) / REACTOR_ITER_NEON

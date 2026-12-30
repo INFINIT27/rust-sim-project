@@ -12,6 +12,9 @@ one exists. The convention is specified in
 ### Added
 
 - **A hybrid of our own, Perenna 13-H** (`own_hybrid`, `REACTOR_HYBRID`, `fluids::hybrid`, `render::hybrid`): the slim tokamak with sixteen main coils bent along the ring, so that they twist its field a little beside its current. It is a full machine as the others are: coils, cases and the shell that holds them, its vessel, ducts, ports and pipes fitted to the gaps they leave, its strain, its field, its plant. **It does not pay**: `591 MW` of fusion and `-6 MW` to the grid for 13-T's `673` and `+64`, as its uneven field lets some `40%` of the helium's energy out, it drives `107%` of its current where our others were chosen to drive `110`, and it has a third of the twist said to guard a plasma from a sudden end.
+- **What single coils let out of a tokamak** (`fluids::uneven`): the field between separate coils is weaker, and helium drifts out there. Followed on the GPU, ITER's loss and ripple come out as published, and 13-T's eighteen coils let some `28%` of the helium's energy out. The panel says what is lost and what it brings the wall where most lands.
+- **How sure each of the three `13 m` reactors is of feeding the grid** (`src/projects/fluids/README.md`): each run as suits it best, how much worse it could hold its heat and still pay, and what six rival fits for a tokamak (two are new) and three for a stellarator (`BentFit`) say of it.
+- **Why more coils even the field is proved in Lean** (`proofs/Reactor/Ripple.lean`), and real coils are tested against it.
 - **What stood in its way is written down**, thirteen challenges with what was found and done: `src/projects/fluids/README.md`.
 - **Why coils beside a tokamak's own cannot do it is proved in Lean** (`proofs/Reactor/Twist.lean`), with how much twist there is room for; `plasma::twisters` holds the same formulas.
 - **The ions can be followed in a tokamak's uneven field** (`hybrid::table`), and are born all round a ring that is not alike all round.
@@ -19,10 +22,12 @@ one exists. The convention is specified in
 
 ### Changed
 
+- **13-T and the `12 m` reactor now lose helium** (`28%` and `12%`; none was counted): 13-T fuses `615 MW` for `673` and gives the grid `+32 MW` for `+64`; the other `569` for `589` and `+10` for `+21`. 13-T drives `109%` of its current on waves as measured, short of the `110%` it was chosen by, and takes from the grid if it holds its heat a tenth worse.
 - What the panel says of the field at the large coils' winding is the most there is in it (`reactor_magnets::winding_most_t`), which for bent coils is not on the inner side.
 
 ### Fixed
 
+- The hybrid's loss of helium was put down to its bent coils. Over half of it is that there are only sixteen.
 - The stellarator said for a frame now and then that its divertor was given too much heat: a pellet makes its helium slow down at once, and its heating was turned down only at the next step. The test ran it in longer steps than the app does.
 - The stellarator was worked out twice if it was left before it was done and come back to, the one behind the other. It is worked out once now (`Shape::kept`). On CI's few cores the two took over the minute its GPU test waited, which failed; that waits five now.
 

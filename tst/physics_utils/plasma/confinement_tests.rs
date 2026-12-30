@@ -28,3 +28,24 @@ fn all_of_them_have_iter_hold_its_heat_for_some_seconds() {
         assert!((2.5..4.5).contains(&held_s), "{fit:?} {held_s}");
     }
 }
+
+#[test]
+fn murari_et_al_s_fits_give_their_own_table_of_reactors() {
+    // Their Tables 5 to 7: ARIES-CS, HSR4/18 and HSR5/22.
+    let machines = [
+        ((1.7, 7.75), 462.0, 40.0, (5.7, 0.7)),
+        ((2.0, 18.0), 486.0, 26.0, (5.0, 0.917)),
+        ((1.8, 22.0), 594.0, 21.0, (4.75, 0.947)),
+    ];
+    let theirs = [[0.83, 1.74, 1.39], [2.28, 2.76, 2.13], [1.67, 1.78, 1.38]];
+    for ((size, power_mw, line_e19, field), theirs) in machines.into_iter().zip(theirs) {
+        for (fit, held_s) in BentFit::ALL.into_iter().zip(theirs) {
+            let ours = fit.held_s(size, power_mw, line_e19, field);
+            // Their powers are given to two places, which is worth that much at this size.
+            assert!(
+                (ours / held_s - 1.0).abs() < 0.035,
+                "{fit:?} {ours} {held_s}"
+            );
+        }
+    }
+}

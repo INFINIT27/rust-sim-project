@@ -342,6 +342,33 @@ fn what_is_known_of_the_water_is_told() {
 }
 
 #[test]
+fn what_lost_helium_does_to_the_wall_is_told_where_any_is_lost() {
+    let told = |machine: ReactorMachine| {
+        let run = ReactorSettings::default().with_machine(machine);
+        let life = run.lifecycle(1970.0);
+        let mut burn = Burn::new(&life, 1.0, 8.0).unwrap();
+        burn.advance(&life, run.heating_mw * 1.0e6, 60.0);
+        let row = plant_rows(&run, &burn)
+            .into_iter()
+            .find(|r| r.label == "Helium let out")?;
+        Some((row.value, burn.flow.escaped_w, run.tokamak().surface_m2()))
+    };
+    let (text, escaped_w, surface_m2) = told(ReactorMachine::Slim).unwrap();
+    println!("{text}: {escaped_w:e} W over {surface_m2} m²");
+    // By hand: seventeen to thirty-four times what it would be spread evenly.
+    let even = escaped_w / surface_m2 * 1.0e-6;
+    assert_eq!(
+        text,
+        format!(
+            "28% of its heat, {:.1} to {:.1} MW/m² where most lands; ITER's wall bears 0.5",
+            17.0 * even,
+            34.0 * even
+        )
+    );
+    assert!(told(ReactorMachine::Own).is_none() && told(ReactorMachine::Iter).is_none());
+}
+
+#[test]
 fn what_the_hybrids_coils_do_is_told_and_of_no_other() {
     use crate::projects::fluids::constants::{REACTOR_HYBRID, REACTOR_SLIM};
     assert!(bent_rows(&REACTOR_SLIM, 4.0).is_empty());
@@ -355,7 +382,6 @@ fn what_the_hybrids_coils_do_is_told_and_of_no_other() {
             "13% of the twist at its edge",
             "3.5 with it, 4.0 without",
             "22 of its 28 m² across",
-            "40%",
         ]
     );
     let field = &magnet_rows(&REACTOR_HYBRID, None)[0].value;
