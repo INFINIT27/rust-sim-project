@@ -102,7 +102,7 @@ fn what_leaves_goes_round_the_plasma_to_both_plates_and_ends_at_a_pump() {
             let (r, z, around) = polar(*path.points().last().unwrap());
             let (to_r, to_z) = vessel.place(Divertor::of(&machine).duct_m[6]);
             assert!((r - to_r).abs() < 1e-9 && (z - to_z).abs() < 1e-9);
-            assert!(REACTOR_PUMPS_DEG.iter().any(|d| {
+            assert!(Divertor::of(&machine).pumps_deg.iter().any(|d| {
                 let off = (around - d.to_radians()).rem_euclid(TAU);
                 off.min(TAU - off) < 1e-9
             }));
@@ -264,9 +264,9 @@ fn as_many_streaks_are_lit_as_asked_and_they_move_on_at_their_speed() {
 
 #[test]
 fn the_pump_ahead_is_the_first_one_that_way_with_room_to_turn() {
-    use crate::projects::fluids::constants::REACTOR_SLIM;
+    use crate::projects::fluids::constants::REACTOR_LARGEST;
     let degrees =
-        |around: f64, sense| pump_ahead(&REACTOR_SLIM, around.to_radians(), sense).to_degrees();
+        |around: f64, sense| pump_ahead(&REACTOR_LARGEST, around.to_radians(), sense).to_degrees();
     for (around, sense, pump) in [
         (70.0, 1.0, 100.0),
         (85.0, -1.0, 60.0),

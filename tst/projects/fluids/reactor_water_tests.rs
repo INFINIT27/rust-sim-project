@@ -70,8 +70,10 @@ fn as_much_flows_as_is_published_but_for_what_the_opening_leaves_out() {
                 .filter(|c| c.circuit == circuit)
                 .map(|c| c.kg_s / circuit.kg_s(machine))
                 .sum();
-            // Thirteen of the eighteen gaps between the coils.
-            assert!((share - 13.0 / 18.0).abs() < 1e-9, "{circuit:?} {share}");
+            // Thirteen of the eighteen gaps between the coils, or seventeen of twenty-four.
+            let open = if tokamak.coils == 24 { 17.0 } else { 13.0 };
+            let meant = open / tokamak.coils as f64;
+            assert!((share - meant).abs() < 1e-9, "{circuit:?} {share}");
         }
         for course in &all {
             assert_eq!(course.warmed.len(), course.path.points().len());
@@ -220,7 +222,7 @@ fn no_pipe_goes_through_what_is_modelled_but_the_vessels_wall() {
                         .map(|p| (*name, *p / vessel.across))
                 })
         };
-        let half_a_gap = PI / REACTOR_COILS as f64;
+        let half_a_gap = PI / tokamak.coils as f64;
         for pipe in water_pipes(machine, &tokamak) {
             let found = met(&pipe, 0.0);
             assert!(
@@ -245,6 +247,35 @@ fn no_pipe_goes_through_what_is_modelled_but_the_vessels_wall() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn no_pipe_goes_back_into_the_vessel() {
+    for (machine, tokamak) in COOLED {
+        let long = Divertor::of(&tokamak).led_from_m.is_some();
+        let wall: Vec<(f64, f64)> = (0..2880)
+            .map(|k| vessel_wall(long, TAU * f64::from(k) / 2880.0, 0.0))
+            .collect();
+        let round: Vec<_> = wall
+            .iter()
+            .zip(wall.iter().cycle().skip(1))
+            .map(|(a, b)| [*a, *b])
+            .collect();
+        for &circuit in Circuit::of(machine) {
+            for back in [false, true] {
+                let way = branch(circuit, back, &tokamak, PI);
+                for pair in way.windows(2) {
+                    let ((from, _), (to, _)) = (pair[0], pair[1]);
+                    for k in 1..=100 {
+                        let t = f64::from(k) / 100.0;
+                        let at = (from.0 + t * (to.0 - from.0), from.1 + t * (to.1 - from.1));
+                        assert!(!is_within(at, &round), "{machine:?} {circuit:?}: {at:?}");
+                    }
+                }
+            }
+        }
+        assert!(is_within((6.2, 0.5), &round));
     }
 }
 
@@ -359,7 +390,7 @@ fn nothing_that_cools_is_in_the_plasmas_chamber() {
             .collect();
         assert_eq!(rows, 11);
         for circuit in [Circuit::Divertor, Circuit::Blanket] {
-            let (each, first) = circuit.parts_deg().unwrap();
+            let (each, first) = circuit.parts_deg(&tokamak).unwrap();
             // Through the first part beside the opening: just in from its face, a pair of struts, and its middle.
             let begins = (first / each).floor() * each;
             let solid: Vec<_> = [first + 0.05, begins + 0.2 * each, begins + 0.5 * each]
@@ -389,8 +420,8 @@ fn nothing_that_cools_is_in_the_plasmas_chamber() {
                 assert!(!is_held(p), "{p:?}");
             }
             // And what is drawn is where the parts are: beside the opening off the face of the first, elsewhere in the middle of one.
-            for gap in flat_gaps() {
-                let turn = circuit.turn(gap).to_degrees();
+            for gap in flat_gaps(tokamak.coils) {
+                let turn = circuit.turn(gap, &tokamak).to_degrees();
                 let turn = turn.min(360.0 - turn);
                 let share = (turn / each).fract();
                 let off_face = (first - turn) > 0.0 && (first - turn) < 0.5;

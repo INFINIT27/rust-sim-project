@@ -4,7 +4,7 @@ use super::*;
 use crate::physics_utils::plasma::constants::{ITER, VACUUM_PERMEABILITY};
 use crate::physics_utils::plasma::equilibrium::Equilibrium;
 use crate::projects::fluids::constants::{
-    REACTOR_COILS, REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN, REACTOR_SLIM,
+    REACTOR_LARGE, REACTOR_LARGEST, REACTOR_OWN, REACTOR_SLIM,
 };
 use crate::projects::fluids::reactor_frame::{coil_a, windings};
 
@@ -67,7 +67,7 @@ fn a_line_keeps_to_its_flux() {
 #[test]
 fn the_large_coils_make_the_field_the_plasma_is_meant_to_have() {
     // Ampère's law round a circle: all the coils' current is inside it.
-    let all_a = REACTOR_COILS as f64 * coil_a(&ITER);
+    let all_a = ITER.coils as f64 * coil_a(&ITER);
     for r_m in [4.0, 6.2, 8.0] {
         let by_law = VACUUM_PERMEABILITY * all_a / (TAU * r_m);
         assert!((toroidal_t(&ITER, r_m) - by_law).abs() < 1e-9);

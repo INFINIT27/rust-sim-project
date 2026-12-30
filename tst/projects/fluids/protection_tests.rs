@@ -8,6 +8,7 @@ use crate::projects::fluids::reactor::{
     hold, limit_passed, BurstChoice, EdgeChoice, ReactorMachine, Scenario,
 };
 use crate::projects::fluids::reactor_parts::{harms, loads, machine_failed};
+use crate::projects::fluids::reactor_run::Run;
 use std::sync::OnceLock;
 
 fn settings(machine: ReactorMachine) -> ReactorSettings {
@@ -33,94 +34,16 @@ fn field(machine: ReactorMachine) -> &'static HeldPlasma {
     })
 }
 
-/// A guarded reactor, run as the view runs it, but for its field, which stays as it is.
-struct Run {
-    asked: ReactorSettings,
-    now: ReactorSettings,
-    volume_m3: f64,
-    pulse: Option<Pulse>,
-    burn: Burn,
-    held: &'static HeldPlasma,
-    guard: Protection,
-    loads: Loads,
-    /// The nearest it came to each limit.
-    most: Vec<(Limit, f64)>,
-}
-
-impl Run {
-    fn new(asked: ReactorSettings) -> Self {
-        let volume_m3 = Equilibrium::new(asked.tokamak(), 0.0).unwrap().volume_m3();
-        let pulse = asked.pulse.then(|| Pulse::new(&asked));
-        let now = pulse.map_or_else(|| asked.clone(), |p| p.run(&asked));
-        let life = now.lifecycle(volume_m3);
-        let burn = Burn::new(&life, 1.0, 2.0).unwrap();
-        let held = field(asked.machine);
-        let loads = loads(&now, held, &life, &burn);
-        Self {
-            asked,
-            now,
-            volume_m3,
-            pulse,
-            burn,
-            held,
-            guard: Protection::default(),
-            loads,
-            most: Vec::new(),
-        }
-    }
-
-    fn step(&mut self, span_s: f64) {
-        let run = self
-            .pulse
-            .map_or_else(|| self.asked.clone(), |p| p.run(&self.asked));
-        self.now = self.guard.hold_back(run, 0.0);
-        let life = self.now.lifecycle(self.volume_m3);
-        self.burn
-            .advance(&life, self.now.heating_mw * 1.0e6, span_s);
-        let plant = self.now.cooling_plant();
-        self.burn.soak(plant, span_s);
-        self.loads = loads(&self.now, self.held, &life, &self.burn);
-        if self.burn.disruption.is_none() {
-            let near = nearness(&self.now, self.held, &self.burn, &self.loads);
-            if self.most.len() != near.len() {
-                self.most.clone_from(&near);
-            }
-            for (most, now) in self.most.iter_mut().zip(&near) {
-                most.1 = most.1.max(now.1);
-            }
-            let limit = limit_passed(&self.now, self.held, &self.burn.discharge, self.burn.heat)
-                .or_else(|| machine_failed(&self.now, &self.loads));
-            self.guard.ease(&near, &self.burn, plant);
-            match self.guard.watch(&near, limit, span_s) {
-                Some(Order::ShutDown(limit)) => self
-                    .pulse
-                    .get_or_insert_with(|| Pulse::of_held(&self.asked, self.burn.time_s))
-                    .end(Ending::Protected(limit)),
-                Some(Order::Mitigate(limit)) => {
-                    self.burn.mitigate(limit, self.asked.machine.mitigated_s());
-                }
-                None => {}
-            }
-            self.burn.watch(limit, span_s);
-        }
-        if let Some(pulse) = &mut self.pulse {
-            pulse.advance(&self.asked, &mut self.burn, span_s);
-        }
-    }
-
-    /// `span_s` more, or until its plasma is gone.
-    fn go(&mut self, span_s: f64) {
-        let until = self.burn.time_s + span_s;
-        while self.burn.time_s < until && self.burn.disruption.is_none() {
-            self.step(0.05);
-        }
-    }
+/// `asked` about to begin.
+fn begun(asked: ReactorSettings) -> Run<'static> {
+    let held = field(asked.machine);
+    Run::new(asked, held)
 }
 
 #[test]
 fn an_ordinary_pulse_is_left_alone() {
     for machine in [ReactorMachine::Iter, ReactorMachine::Sparc] {
-        let mut run = Run::new(settings(machine));
+        let mut run = begun(settings(machine));
         let mut held_back = false;
         while run.burn.disruption.is_none() {
             run.step(0.05);
@@ -137,8 +60,8 @@ fn an_ordinary_pulse_is_left_alone() {
 }
 
 /// `machine` held at full current for as long as wanted, warmed for `span_s`.
-fn held_for(machine: ReactorMachine, span_s: f64) -> Run {
-    let mut run = Run::new(ReactorSettings {
+fn held_for(machine: ReactorMachine, span_s: f64) -> Run<'static> {
+    let mut run = begun(ReactorSettings {
         pulse: false,
         ..settings(machine)
     });
@@ -239,7 +162,7 @@ fn a_coil_is_saved_from_its_own_push_but_not_from_warming() {
 
 #[test]
 fn natural_bursts_shut_it_down() {
-    let mut run = Run::new(ReactorSettings {
+    let mut run = begun(ReactorSettings {
         pulse: false,
         bursts: BurstChoice::Natural,
         ..settings(ReactorMachine::Iter)
@@ -315,7 +238,7 @@ fn one_that_warms_faster_than_its_fuel_runs_down_is_ended_gently() {
 
 /// A whole pulse of `machine` in `scenario`, guarded: how long it burned, and its average fusion power in megawatts.
 fn burned(machine: ReactorMachine, scenario: Scenario, span_s: f64) -> (f64, f64) {
-    let mut run = Run::new(settings(machine).with_scenario(scenario));
+    let mut run = begun(settings(machine).with_scenario(scenario));
     let (mut made_j, mut held_back) = (0.0, false);
     while run.burn.disruption.is_none() {
         run.step(span_s);
@@ -342,7 +265,7 @@ fn burned(machine: ReactorMachine, scenario: Scenario, span_s: f64) -> (f64, f64
 /// ITER in `scenario`, guarded, till its helium has settled, and then with little flux left: how long the whole would have burned at the
 /// rate it settled to, and its average fusion power in megawatts since. The whole takes minutes to work through.
 fn settled_burn(scenario: Scenario) -> (f64, f64) {
-    let mut run = Run::new(settings(ReactorMachine::Iter).with_scenario(scenario));
+    let mut run = begun(settings(ReactorMachine::Iter).with_scenario(scenario));
     let mut held_back = false;
     let mut go = |run: &mut Run, until: &dyn Fn(&Pulse) -> bool| {
         let mut made_j = 0.0;
@@ -402,7 +325,7 @@ fn sparcs_tiles_would_come_near_melting_in_a_long_pulse_without_water() {
     // edge all but melt them, and the guard turns the heating off.
     let mut asked = settings(ReactorMachine::Sparc).with_scenario(Scenario::Long);
     asked.scenario = Scenario::Power;
-    let mut run = Run::new(asked);
+    let mut run = begun(asked);
     run.pulse.as_mut().unwrap().used_wb = f64::NEG_INFINITY;
     while run.guard.holds_heat.is_none() {
         run.step(0.05);
@@ -415,10 +338,10 @@ fn sparcs_tiles_would_come_near_melting_in_a_long_pulse_without_water() {
 }
 
 /// ITER's long run with the cooling towers it is built with, its basin nearly full.
-fn nearly_full() -> Run {
+fn nearly_full() -> Run<'static> {
     let mut asked = settings(ReactorMachine::Iter).with_scenario(Scenario::Long);
     asked.cooling = 1.0;
-    let mut run = Run::new(asked);
+    let mut run = begun(asked);
     run.go(200.0);
     run.burn.warmed_j = 0.89 * run.asked.cooling_plant().unwrap().holds_j;
     run
@@ -465,7 +388,7 @@ fn our_own_burn_on_without_using_any_flux_or_filling_anything() {
 
 /// `machine`, once up, goes on as it is, fusing between `fuses` watts and no denser than `dense` of the limit.
 fn burns_on(machine: ReactorMachine, fuses: std::ops::Range<f64>, dense: f64) {
-    let mut run = Run::new(settings(machine));
+    let mut run = begun(settings(machine));
     // Up, into H-mode, and settled.
     run.go(400.0);
     let pulse = run.pulse.unwrap();
@@ -495,8 +418,8 @@ fn burns_on(machine: ReactorMachine, fuses: std::ops::Range<f64>, dense: f64) {
 }
 
 /// `machine` as it burns once settled.
-fn settled(machine: ReactorMachine) -> Run {
-    let mut run = Run::new(settings(machine));
+fn settled(machine: ReactorMachine) -> Run<'static> {
+    let mut run = begun(settings(machine));
     run.go(400.0);
     assert_eq!(run.pulse.unwrap().stage, Stage::Burning);
     run

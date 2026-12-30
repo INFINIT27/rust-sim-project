@@ -374,7 +374,13 @@ fn keeping_its_coils_cold_goes_by_their_own_skin() {
     let [hybrid, slim] = [REACTOR_HYBRID, REACTOR_SLIM].map(|m| own_needs_w(&m));
     println!("{:.1} and {:.1} MW", hybrid * 1e-6, slim * 1e-6);
     // Fewer coils but thicker; the buildings and all else are the same.
-    assert!((1.15..1.35).contains(&(hybrid / slim)), "{hybrid} {slim}");
+    assert!((1.05..1.25).contains(&(hybrid / slim)), "{hybrid} {slim}");
+    // And the slim one's twenty-four, though each is narrower, have more skin than eighteen would.
+    let few = own_needs_w(&Tokamak {
+        coils: 18,
+        ..REACTOR_SLIM
+    });
+    assert!((6.0e6..1.6e7).contains(&(slim - few)), "{few}");
 }
 
 #[test]

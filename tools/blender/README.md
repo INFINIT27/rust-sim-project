@@ -48,7 +48,7 @@ generic sizes. Their places are also in `src/projects/fluids/constants.rs`, and 
 `src/render/reactor.rs` (`REACTOR_HALF_CUT_DEG`, in `src/projects/fluids/constants.rs`), and a test holds the model clear of the plasma and of the opening.
 SPARC is drawn with this model scaled down: its own vessel is not modelled.
 
-`build_reactor` also writes `reactor_long.*` and `reactor_long_lid.*`, for our second and third reactors: the same machine with a long outer leg to its divertor
+`build_reactor` also writes `reactor_long.*` and `reactor_long_lid.*`, for our second and third reactors, and `reactor_long_24.*` and `reactor_long_24_lid.*`, with twenty-four coils, for our fourth (`MORE_*`): the same machine with a long outer leg to its divertor
 (`LONG_*`). Its vessel reaches `1.6 m` deeper there and `1.1 m` further out, in ITER's metres; where the leg ends is reckoned (`LONG_LEG`), and the walls round it are chosen.
 Its coils are not ITER's stretched, which would break, but the shape their own pull does not bend (`long_coil`, for the machine `COIL_FOR`), and the ring coils stand further out for them.
 

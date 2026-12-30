@@ -38,6 +38,8 @@ water's device, `StreamDevice`); without one their panels say so.
 | `reactor.rs` | `experiment_14`, a fusion reactor. `ReactorSettings` (`config/reactor.toml`), `ReactorMachine` (ITER, SPARC or our own, and how each is run), `Scenario` (full power, or a longer pulse, and the heating that drives its current), `SectionQuantity`. `Burn`: what is in the plasma, how hot its ions and electrons are, its power and how fast it turns, moved on by `particles::Lifecycle`, and all that has gone in and out. `History`: what it held, made and took since the start, a `Moment` at a time, for the panel's charts. `ions_drawn`: how many ions to draw of what is there. `hold`: the field in balance with the plasma at a temperature, and what is drawn from it (`HeldPlasma`: the ions' table, where fuel lies and fuses, field lines, surfaces, the ways out to the pumps, the edge's safety factor); it takes most of a second, so the view calls it off the frame. `section_values`, `fuel_births`, `product_speeds_m_s`; `starved` and `choked`, for what the panel cautions of; `limits_passed`, for what would end a real plasma; `limit_passed` and `Burn::watch`, for what ends this one. |
 | `reactor_design.rs` | Choosing our own reactor. `appraise` runs a machine of a given size, field, current, density and heating until it is settled, and says whether it could burn without end. |
 | `reactor_compare.rs` | Our designs held against each other. `Figures`: what a reactor comes to as it burns, in the figures it was chosen for. The first design's are kept in `REACTOR_FIRST`. |
+| `reactor_run.rs` | `Run`: a tokamak run from cold with no window, its pulse, its guard and its plasma stepped as the view steps them. For tests and recordings. |
+| `reactor_record.rs` | What a reactor of either kind does over time: `Running::record` does something to it (`Happening`) and notes the same `Sample` each second. For comparing them; the app does not use it. |
 | `protection.rs` | `Protection`: the guard. `nearness` to every limit; `hold_back` of fuel and heating, `ease` (the plasma turned down by its fuel), then the `Order` to shut down, then to mitigate. |
 | `pulse.rs` | `Pulse`: a run from beginning to end. The current is brought up, the fuel burns, the current is brought down and what is left is let go (`Stage`), and it counts the coils' flux that takes. `run` gives the settings of the moment; `quickened` how much faster a ramp is shown. |
 | `reactor_frame.rs` | Whether a machine's steel bears what pulls and pushes on it: `checks`, its coils, the braces between them, its vessel's inner wall, and what carries a long-legged divertor, each beside what it may bear. `sway`: what the plasma and the rings push the coils sideways with, and how coils and braces bear it. The shapes are the model's (`coil`, `carrier`, `braced`, `windings`). |
@@ -85,7 +87,7 @@ water's device, `StreamDevice`); without one their panels say so.
 | `REACTOR_OWN`, `REACTOR_OWN_RUN` | `7 m`, `6 T`, `11 MA`; `0.43e20 /m³`, `90 MW` | **Chosen** by `reactor_design`, below. |
 | `REACTOR_LARGE`, `REACTOR_LARGE_RUN` | `10 m` by `2.4`, `7.5 T`, `10.5 MA`; `0.435e20 /m³`, `100 MW` | **Chosen** by `reactor_design`, below. |
 | `REACTOR_LARGEST`, `REACTOR_LARGEST_RUN` | `12 m` by `2.5`, `8 T`, `10 MA`; `0.383e20 /m³`, `130 MW` | **Chosen** by `reactor_design`, below. |
-| `REACTOR_SLIM`, `REACTOR_SLIM_RUN` | `13 m` by `2.3`, `7.65 T`, `9.25 MA`; `0.42e20 /m³`, `130 MW` | **Chosen** by `reactor_design`, below. |
+| `REACTOR_SLIM`, `REACTOR_SLIM_RUN` | `13 m` by `2.3`, `7.65 T`, `9.5 MA`, twenty-four coils; `0.431e20 /m³`, `135 MW` | **Chosen** by `reactor_design`, below. |
 | `REACTOR_STELLARATOR`, `REACTOR_STELLARATOR_RUN` | `13 m` by `2.2`, `8.28 T`, no current; `1.1e20 /m³`, `80 MW` | **Chosen**, below. |
 | `REACTOR_HYBRID`, `REACTOR_HYBRID_MAINS`, `REACTOR_HYBRID_HOLDING` | `REACTOR_SLIM` with a twist of `0.036` from sixteen bent coils and `40%` of its helium's energy lost; a shell of `1.5 m` between their cases | The coils were searched for, the steel **chosen** and checked: below. |
 | `REACTOR_WAVES_MEASURED_A_W_M2` | `0.35e20 A/(W m²)` | The best measured of lower hybrid waves, in JT-60U: Ushigusa (1999), JAERI 1339. |
@@ -95,8 +97,8 @@ water's device, `StreamDevice`); without one their panels say so.
 | `REACTOR_FIRST`, `REACTOR_SECOND` | `249 MW` of fusion, `57 MW` from the grid, and six more; `489`, `33` to it | What `REACTOR_OWN` and `REACTOR_LARGE` came to on 2026-12-27. A test says when one parts from that by `3%`. |
 | `REACTOR_NEEDS_W` | `26.7`, `5.5` and `9.9 MW` | What ITER takes for cold, buildings and the rest: its *Plant Description Document*, chapter 3.4, table 3.4.4-1. How they grow with a machine (`own_needs_w`) is **chosen**. |
 | `REACTOR_SALT_C`, `REACTOR_SALT_J_KG_K` | `527` in, `627 °C` out; `2400` | ARC's salt: Sorbom et al. (2015), §5.4.2 and Table 5. |
-| `REACTOR_MODULES_DEG`, `REACTOR_CASSETTES_DEG` | `9°` and `6.67°` apart, from `54.27°` and `53.6°` | As modelled: where what cools them may be. |
-| `REACTOR_SHORT_DIVERTOR`, `REACTOR_LONG_DIVERTOR` | the plates, the gas's ways, the ducts and the model of each | ITER's; the long one is `LONG_LEG`, its walls **chosen**. `tools/blender/reactor.py` has the same, and tests hold them together. |
+| `REACTOR_MODULES_DEG`, `REACTOR_CASSETTES` | `9°` apart from `54.27°`; `54`, and `48` for 13-T | As modelled: where what cools them may be. |
+| `REACTOR_SHORT_DIVERTOR`, `REACTOR_LONG_DIVERTOR`, `REACTOR_SLIM_DIVERTOR` | the plates, the gas's ways, the ducts and the model of each | ITER's; the long one is `LONG_LEG`, its walls **chosen**. `tools/blender/reactor.py` has the same, and tests hold them together. |
 | `REACTOR_ENDLESS` | a tenth more current driven than needed, plates at `0.9` of `10 MW/m²`, `β_N` under `2`, a gain of `2.5`, `11.85 T` at the coils | What it had to keep to. **Chosen**. |
 | `REACTOR_OWN_COILS`, `REACTOR_STRONG_COILS` | `11.85 T`; `20 T` | ITER's, and ARC's: Auclair et al. (2026), Table 2. |
 | `REACTOR_ITER_NEON` | `13.5` | This sandbox's ITER, by a formula good for comparing only. |
@@ -235,31 +237,35 @@ why it has its value, what uses it, and what changing it does.
   - **What it costs is the grid**: more power goes in, and less is fused. At `120 MW` it gave `+27 MW`, when no helium was counted as lost, and drives `109%` on waves as measured, a little under the tenth to spare asked for.
   - **If it holds its heat only `0.8` times as well**, it still needs no flux, even on waves as measured, but takes `86 MW` from the grid; at `0.9`, `36`.
   - **It needs a solenoid of its own** (`REACTOR_LARGEST_FLUX_WB`): with ITER's flux its pulse ended before it was up.
-- **Our fourth reactor is larger round and slimmer** (`machine = "own_slim"`, 2026-12-28): `13 m` by `2.3`, `7.65 T`, `9.25 MA`, `130 MW` of waves. Of the `1008` machines `the_search_at_thirteen_metres` asks about, `157` are endless on waves as measured; it is the one that gives the grid most
+- **Our fourth reactor is larger round and slimmer** (`machine = "own_slim"`, 2026-12-28; twenty-four coils since 2026-12-30): `13 m` by `2.3`, `7.65 T`, `9.5 MA`, `135 MW` of waves. Of `1008` machines asked about, `157` were endless on waves as measured; its size, shape and field are those of the one that gave the grid most
   should it hold its heat a tenth worse, with every part of its steel under nine tenths of what it may bear. In the full simulation, crashes and bursts and all:
 
   | | Third, `12 m` | Fourth, `13 m` |
   | --- | --- | --- |
-  | Fusion, gain | `569 MW`, `4.4` | `615 MW`, `4.7` |
-  | To the grid | `+10 MW` | `+32 MW` |
-  | …if it holds its heat `0.9` times as well; `0.8` | `−36 MW`; `−86` | `−16 MW`; `−68` |
-  | Current driven, by waves as measured | `115%` | `109%` |
-  | On the plates | `8.1 MW/m²` | `7.0 MW/m²` |
-  | Neon to cool what goes there, over ITER's | `3.2` | `2.0` |
+  | Fusion, gain | `569 MW`, `4.4` | `720 MW`, `5.3` |
+  | To the grid | `+10 MW` | `+69 MW` |
+  | …if it holds its heat `0.9` times as well; `0.8` | `−36 MW`; `−86` | `+14 MW`; `−46` |
+  | Current driven, by waves as measured | `115%` | `112%` |
+  | On the plates | `8.1 MW/m²` | `8.8 MW/m²` |
+  | Neon to cool what goes there, over ITER's | `3.2` | `2.6` |
 
-  - **It loses helium between its coils**, `28%` of its energy, which was not known when it was chosen (`673 MW` and `+64 MW` without). It is short of a margin for it, and its wall gets about all it may bear where most lands: see *How sure any of this is*, below. Our third loses `12%`. Every search here counts none lost.
-  - **Its coils set its field.** At `8.25 T` it would give the grid some `16 MW` more by quick figures, but its coils' cases, whose shape is made for a machine of `11 m`, would be over what they may bear. Shaped for one of `12 m` by `2.3`, all three of our later machines would keep under `88%`, and this one could go to `7.75 T`; the model has to be made again for that.
-  - **What it gives up**: its safety factor is `4` at the edge, not `5`, so it is nearer to where a plasma breaks up; and its `R/a` of `5.6` is further than any of ours from the machines the fits were made of.
+  - **It has twenty-four coils, not eighteen.** With eighteen it let `28%` of its helium's energy out between them, which was not known when it was chosen: it gave `615 MW` and `+32 MW`, was short of a margin and may have been over what its wall bears. With these it loses `5%` (*How sure any of this is*, below). Our third loses `12%`.
+    - **What it costs**: some `8 MW` to keep more coils cold, and the least of the ways between them for a duct or a port is `0.45 m` (in the model's metres), for `0.95` with eighteen.
+    - **Each is three quarters as wide at its inner leg**, as that is the room there is, and `0.86` elsewhere (`REACTOR_SLIM_COIL_WIDE_M`). In its own plane each is strained as before, but sideways the more, the more there are (`proofs/Reactor/MoreCoils.lean`): three quarters all round they would be at `93%` of what they may bear, and are at `81%`.
+    - **All that goes between them is placed anew**: six ducts, four gas pipes, ports, the pellets' tube, the braces, and the water and the salt. Its divertor is of `48` blocks, two to a coil, not `54`: with those, ducts would go through what carries one.
+    - **Was it still the right size?** The same search with these coils finds one that would give some `4 MW` more if it held its heat a tenth worse, slimmer (`2.2 m`) and with its inner legs at `89%`. It was not worth another machine.
+  - **Its coils set its field.** At `8.25 T` its coils' inner legs would be at `99%` of what they may bear; with eighteen, whose cases were narrower for what they bore, the cases were over it.
+  - **What it gives up**: its safety factor is `3.9` at the edge, not `5`, so it is nearer to where a plasma breaks up; and its `R/a` of `5.6` is further than any of ours from the machines the fits were made of.
 - **Our stellarator needs no current** (`machine = "own_stellarator"`, 2026-12-28): `13 m`, as the fourth, so that the two can be compared. Twenty-four coils of six kinds, bent every way, twist the field by themselves, so there is nothing to drive, no solenoid, and nothing that runs out. The plasma's shape is published (Landreman and Paul, arXiv:2108.03711); the coils were found here for it.
 
   | | Fourth, slim tokamak | Stellarator |
   | --- | --- | --- |
-  | Field, fusion, gain | `7.65 T`, `615 MW`, `4.7` | `8.28 T`, `935 MW`, `11.7` |
-  | To the grid | `+32 MW` | `+220 MW` |
-  | …if it holds its heat `0.9` times as well | `−16 MW` | `+148 MW`, run denser and on `110 MW` |
-  | …`0.8` | `−68 MW` | `+12 MW`, on `143 MW` and at `0.98` of its density limit |
-  | Its steel at its worst | `89%` of what it may bear | `89%` |
-  | On its plates where most lands | `7.0 MW/m²` | `7.4 MW/m²`, by a simulation of another's |
+  | Field, fusion, gain | `7.65 T`, `720 MW`, `5.3` | `8.28 T`, `935 MW`, `11.7` |
+  | To the grid | `+69 MW` | `+220 MW` |
+  | …if it holds its heat `0.9` times as well | `+14 MW` | `+148 MW`, run denser and on `110 MW` |
+  | …`0.8` | `−46 MW` | `+12 MW`, on `143 MW` and at `0.98` of its density limit |
+  | Its steel at its worst | `84%` of what it may bear | `89%` |
+  | On its plates where most lands | `8.8 MW/m²` | `7.4 MW/m²`, by a simulation of another's |
 
   - **What it is run within**: `0.84` of Sudo's density limit, `1%` of its field's pressure of a chosen `3.5`, `18.5 MW` for each metre of its ring of the `21` a divertor is taken to bear.
   - **Its helium.** The field is not quite even, and a tenth of the helium's energy gets out before it has warmed the plasma (followed on the GPU, ion by ion). One part in a hundred more or less moves what the grid gets by some `12 MW`. Coils found for an evener field brought it down from `17%`.
@@ -297,20 +303,20 @@ why it has its value, what uses it, and what changing it does.
 
   | At its worst, of what it may (MPa) | ITER | `7 m` | `10 m` | `12 m` | `13 m` |
   | --- | --- | --- | --- | --- | --- |
-  | Toroidal coils' cases, of `867` | `806` | `934` | `630` | `709` | `768` |
-  | …by their own pull alone | `535` | `734` | `408` | `508` | `602` |
+  | Toroidal coils' cases, of `867` | `806` | `934` | `630` | `709` | `704` |
+  | …by their own pull alone | `535` | `734` | `408` | `508` | `528` |
   | Their inner legs, of `667` | `520` | `392` | `489` | `568` | `558` |
-  | Braces between them, of `867` | `185` | `147` | `167` | `162` | `164` |
-  | Vessel's inner wall, of `176` | `133` | `106` | `105` | `100` | `84` |
-  | Divertor's carriers, of `240` | | | `104` | `82` | `62` |
-  | Struts under its blocks, of `240` | | | `197` | `156` | `121` |
+  | Braces between them, of `867` | `185` | `147` | `167` | `162` | `165` |
+  | Vessel's inner wall, of `176` | `133` | `106` | `105` | `100` | `86` |
+  | Divertor's carriers, of `240` | | | `104` | `82` | `64` |
+  | Struts under its blocks, of `240` | | | `197` | `156` | `124` |
 
   - **ITER's coils stretched down for the long leg would have broken**: `2384 MPa` at `10 m`, `2991` at `12`, by their own pull alone. They are drawn anew in the shape their own pull does not bend (`plasma::structure::unbent`), which one model has for both sizes.
   - **The divertor's struts are at `82%` of what they may bear in the second and `65%` in the third**, near their tops, where they are thinnest. Until 2026-12-28 they were looked at only at their feet, which gave a third.
   - **The divertor stands on something**: each cassette's blocks on struts, those on a carrier, that on two rails on the vessel, as ITER's do. Its carriers must be pinned at both ends, as ITER found of its own: with one end free to slide they are at `236 MPa` and `188`, next to the most they may. Each millimetre the rails move apart adds some `7`.
   - The method gives ITER's published pull on half a coil within `1%` (`207 MN` for `205`), and the pressure on its vessel (`3.9 MPa`).
   - **The coils are pushed sideways too** (`plasma::sideways`, `plasma::rings`): the field of the plasma, the rings and the solenoid pushes each along the ring, one way above and the other below. Wedged inner legs, keys above and below them and four plates between each two neighbours hold them, after ITER's; without the plates they would move `9 cm` in ITER and `22` in our later two, not `1.5` to `2`. Where the plates go, and how thick ours are, is **chosen**.
-  - **The first machine's coils are over their limit**: at `108%` of what they may bear, at the lower shoulder of ITER's shape, where the case is thin; ITER's own by the same sum are at `93%`, the second's at `73%`, the third's at `82%`, the fourth's at `89%`. Until 2026-12-28 the case was taken for up to a seventh thicker there than it is drawn, which gave `94%`. It is kept as it was, to compare with.
+  - **The first machine's coils are over their limit**: at `108%` of what they may bear, at the lower shoulder of ITER's shape, where the case is thin; ITER's own by the same sum are at `93%`, the second's at `73%`, the third's at `82%`, the fourth's at `81%`. Until 2026-12-28 the case was taken for up to a seventh thicker there than it is drawn, which gave `94%`. It is kept as it was, to compare with.
   - **Against ITER's own figures** for the same moment (*Plant Description Document*, ch. 2.1): the keys bear `59` and `83 MN` a side, where it has `60` to `76`; the plates above and below the middle bear `14` and `18`, where it has `22.7` and `25.6`. Ours are too soft there, so that the coils bear more by this sum than they would.
   - **What the rings and the solenoid carry** is the least that holds the plasma where it is: a fit, and not a machine's own programme.
   - **It is shown** as a third picture in the panel with the cut through the machine (`reactor_strain`), beside temperature and pressure: along each coil and through it, by how much of what its own steel may bear. The vessel and the divertor are as they would be if the plasma were lost now. Grey is not worked out.
@@ -371,53 +377,81 @@ Perenna 13-H (`own_hybrid`, [`hybrid.rs`](hybrid.rs)) is the slim tokamak with i
 | 3 | **The first figures were too good.** | Followed in finer steps, `0.101` became `0.089`. The twist at "the last closed surface" jumps from one run to the next, as that surface does. | The twist is given at a fixed area, `20 m²` of some `28`. |
 | 4 | **Coils that twist well are coils that cannot be built.** | With nothing in the way the best searches gave `0.05` to `0.06`, bent at `1.75 m` and less than a case's width apart. | Searched again with room for the winding and its case between neighbours: `0.036`, bent at `2.7 m`, `1.67 m` apart for cases of `1.63`. |
 | 5 | **The plasma shrinks.** | Outside `22 m²` of the slim tokamak's `28` the field lines no longer close. Coils bent `5%` more or less keep `22`, with thin chains of islands. | Shown as found. The power is still reckoned for the whole plasma, which is **kind to it**. |
-| 6 | **Sixteen thicker coils in place of eighteen.** | The winding stands in `17 T`, and the field holds a third more energy than the stellarator's (`389` for `292 GJ`). | The cases are `2.1 m` deep. |
+| 6 | **Sixteen thicker coils in place of the eighteen 13-T then had.** | The winding stands in `17 T`, and the field holds a third more energy than the stellarator's (`389` for `292 GJ`). | The cases are `2.1 m` deep. |
 | 7 | **There is no room for a hub.** The stellarator's coils lean on one in the bore; the first reckoning gave the hybrid one too. | That was a mistake: a tokamak's solenoid stands there. Without it and with the stellarator's `0.9 m` shell the steel bears `120%` of what it may. | A shell of `1.5 m`, in which the inner legs lean on each other as the stones of an arch do. It bears some `80%`. |
 | 8 | **The openings.** | A slot all round the outside, as the stellarator has, puts the cases at `132` to `207%`. | Openings of a size, only where something goes through: at the middle in every other gap, at the ducts' height in every gap. They cost next to nothing. |
 | 9 | **The cases stood askew.** Each faced its coil's own middle, as the stellarator's do. | On the inner side they were up to `17°` off, and their corners cut `6 cm` into the vessel and as far as `15 cm` into the solenoid. It was not seen until the drawn vessel was held against them. | They stand square to the surface the coils lie on. `0.1 m` is left to the vessel and `0.13` to the solenoid. |
-| 10 | **What goes in and out was made for flat coils.** | The gaps between bent ones are from `0.4` to `7 m` wide, and those that are wide below are not the ones that are wide above. | Each duct, port, valve and tube stands in the gap with most room near it; there are eight ports for the slim one's eighteen, and five ways for the water and the salt for its thirteen, which then comes in by one gap and goes out by the next. |
+| 10 | **What goes in and out was made for flat coils.** | The gaps between bent ones are from `0.4` to `7 m` wide, and those that are wide below are not the ones that are wide above. | Each duct, port, valve and tube stands in the gap with most room near it; there are eight ports for the eighteen the slim one then had, and five ways for the water and the salt for its thirteen, which then comes in by one gap and goes out by the next. |
 | 11 | **Twist cannot be added without end.** | With the current's own, at a safety factor of `4`, another `0.05` brings it to `3.3` and `0.10` to `2.9` (`how_much_twist_there_is_room_for`). | More twist would need less current, and so less power. |
-| 12 | **Its coils let the helium out.** What a fusion makes has to stay long enough to warm the plasma. Sixteen bent coils make the field up to `17%` uneven at the plasma's edge. | Followed one by one on the GPU, helium nuclei take some `40%` of their energy out before they have slowed down, `25%` within `8 ms`. The same plasma in an even field loses none, and the stellarator, whose coils were found for an even field, a tenth. | Counted. **Over half of it is that there are only sixteen coils, and not that they are bent**: left flat, sixteen lose `14%` in `30 ms` where the bent ones lose `25%`. This was put down to the bending alone until 13-T's own eighteen were followed, and found to lose `21%`. The plasma is cooler and fuses less. Coils sought for an even field as well as for twist might do better; that search was not made. |
-| 13 | **Thicker coils are dearer to keep cold.** | Their skin is a quarter larger than the slim one's. | Counted: some `25 MW` more than 13-T is reckoned to take, of which `6` are only that its own is reckoned by its size and not by its skin. |
+| 12 | **Its coils let the helium out.** What a fusion makes has to stay long enough to warm the plasma. Sixteen bent coils make the field up to `17%` uneven at the plasma's edge. | Followed one by one on the GPU, helium nuclei take some `40%` of their energy out before they have slowed down, `25%` within `8 ms`. The same plasma in an even field loses none, and the stellarator, whose coils were found for an even field, a tenth. | Counted. **Over half of it is that there are only sixteen coils, and not that they are bent**: left flat, sixteen lose `14%` in `30 ms` where the bent ones lose `25%`. This was put down to the bending alone until the eighteen 13-T then had were followed, and found to lose `21%`. The plasma is cooler and fuses less. Coils sought for an even field as well as for twist might do better; that search was not made. |
+| 13 | **Thicker coils are dearer to keep cold.** | Their skin is a quarter larger than that of the eighteen the slim one then had. | Counted: some `12 MW` more than 13-T takes with its twenty-four. |
 
 What it comes to, settled, beside the machine it is made from (`the_hybrids_table_is_what_comes_out`):
 
 | | 13-T | 13-H |
 | --- | --- | --- |
-| Fusion | `615 MW` | `591 MW` |
-| Gain | `4.7` | `4.5` |
-| To the grid | `+32 MW` | `-6 MW` |
-| …if it holds its heat `0.9` times as well | `-16 MW` | `-51 MW` |
-| …`0.8` | `-68 MW` | `-101 MW` |
-| Its current driven, by waves as measured | `109%` | `107%` |
-| On its plates | `7.0 MW/m²` | `6.3 MW/m²` |
+| Fusion | `720 MW` | `591 MW` |
+| Gain | `5.3` | `4.5` |
+| To the grid | `+69 MW` | `-6 MW` |
+| …if it holds its heat `0.9` times as well | `+14 MW` | `-51 MW` |
+| …`0.8` | `-46 MW` | `-101 MW` |
+| Its current driven, by waves as measured | `112%` | `107%` |
+| On its plates | `8.8 MW/m²` | `6.3 MW/m²` |
 | Most field in the winding | `10.8 T` | `17.1 T` |
 
-It burns without end, but with less to spare than the `110%` our other designs were chosen by. This holds it to 13-T's density and heating; each run as suits it best is in the next section.
+It burns without end, but with less to spare than the `110%` our other designs were chosen by. This holds it to what 13-T was run at with eighteen coils (`9.25 MA`, `130 MW`); each run as suits it best is in the next section.
 
 What is **not** known: whether `0.036` does any good against a sudden end (small experiments that saw it do so were not read, only what others say of them: some `0.07` to `0.11`); whether twist from coils adds to a current's as is taken here (a plasma's answer to them was not solved in three dimensions); whether it holds its heat as well as the slim one, as is taken; and the holes of gas pipes through the shell are not reckoned.
 
+## What each does over time
+
+The three of `13 m` run from cold with no window ([`reactor_run.rs`](reactor_run.rs), `stellarator_run.rs`), left `15` minutes to settle, and then each done the same to ([`reactor_record.rs`](reactor_record.rs)). Each is guarded, run as suits it best, and its waves drive as measured. What it gives the grid, averaged over the `15` minutes after:
+
+| | 13-T | 13-H | 13-S |
+| --- | --- | --- | --- |
+| Nothing happens | `+72 MW` | `+100 MW` | `+219 MW` |
+| …but a minute later it is pushed as hard as it goes | `+152 MW` | `+105 MW` | `+276 MW` |
+| It holds its heat `0.9` times as well | `+16 MW` | `+42 MW` | `−46 MW` |
+| …`0.9`, and a minute later it is pushed so | `+110 MW` | `+47 MW` | `+130 MW` |
+| …`0.8` times | `−46 MW` | `−25 MW` | `−154 MW` |
+| …`0.8`, and a minute later it is pushed so | `+29 MW` | `−25 MW` | `−14 MW` |
+| A fifth of its heating is lost | `+86 MW` | `+113 MW` | `+38 MW` |
+| All of it is, for `5 s` | `+71 MW` | `+99 MW` | lost |
+| …for `60 s` | `+60 MW` | `+85 MW` | lost |
+| No pellets for `30 s` | `+60 MW` | `+86 MW` | `+203 MW` |
+| It is asked to stop | `−112 MW` | `−123 MW` | `−164 MW` |
+
+- **Pushed as hard as it goes**, each is run at its own best for the case with nothing to spare (all its current driven and no more, its plates at what they bear, or its guard holding it), and once settled the three give `+158`, `+105` and `+280 MW`; at `0.9` of their heat `+118`, `+47` and `+143`; at `0.8` `+34`, `−25` and `−4`. **So the stellarator's lead shrinks the worse heat is held, and at `0.8` the slim tokamak is ahead.** That one is run at up to `10.5 MA` then: its steel bears it (`84%`), and its safety factor is `3.6` at the edge for `4.0`.
+- **The stellarator gives most and is the steadiest**, but **it cannot be without its heating for more than half a second**. The most it can hold (Sudo's limit) falls as what heats it does, and its plasma is ended on purpose. So it was at every density tried, down to `0.7` of its own. It outlives losing half its heating, though its burn then sinks to some `200 MW`; with a tenth left it is lost. Supplies that cannot all fail at once are what it needs. How long a plasma may be past a limit is chosen, and a real one's limit is not so sharp.
+- **A tokamak rides that out**: the most it can hold goes by its current, and its solenoid keeps that up. A minute without waves costs `59 Wb` of it (13-H `67`), and it is back in some ten seconds.
+- **Losing the lead it is run with**: a tenth less heat held costs the tokamaks some `57 MW` and the stellarator `265`, until it is answered.
+- **Guarded, 13-S gives less at its worst than its settled figures below say**: run as those are, `+129 MW` for `+148` at `0.9`, and `−8` for `+12` at `0.8`, as the guard keeps it at `0.9` of its density limit.
+- **With a fifth less heating the tokamaks give more**, as waves are dear, but use their solenoid up: 13-T `1.7 Wb` in those `15` minutes. It was given its heating for the tenth to spare. Its waves drive as measured in its steady burn, and from there go with the plasma's heat and density as reckoned.
+- **Why these are over the figures below** (`+66`, `+93`): those are of `20 s`, half the time between two crashes of the core, with which what a tokamak gives swings by some `23` to `30 MW` from least to most. Over five minutes they come to the same as here.
+- **What is not alike**: the tokamaks have crashes, bursts and a pulse, and the stellarator is taken to have none; each kind has its own fit, its own density limit and its own reckoning of its plates. A plasma once lost is not lit again here; from cold 13-S is at full power in some `5 s` and the tokamaks in `45`.
+- **How exact**: a step a third as long moves the fusion by less than a hundredth or so, and what the grid gets by some `5 MW` at most. The recordings are made by `each_is_written_down_through_the_same`, into `target/reactor-records`.
+
 ## How sure any of this is
 
-Three things were not known when the three ways were first compared. As found on 2026-12-29:
+Three things were not known when the three ways were first compared. As found on 2026-12-29 and 30:
 
-| | 13-T | 13-T with 24 coils | 13-H | 13-S |
+| | 13-T with 18 coils | 13-T | 13-H | 13-S |
 | --- | --- | --- | --- | --- |
 | Helium's heat let out | `28%` | `5%` | `40%` | `10%` |
-| Run as suits it best | `10.25 MA, 160 MW` | `9.5 MA, 140 MW` | `10.5 MA, 170 MW` | as shipped |
-| To the grid, so run | `+114 MW` | `+76 MW` | `+93 MW` | `+220 MW` |
-| …if it holds its heat a tenth worse | `+60 MW` | `+22 MW` | `+40 MW` | `+148 MW` |
+| Run as suits it best | `10.25 MA, 160 MW` | `9.5 MA, 135 MW` | `10.5 MA, 170 MW` | as shipped |
+| To the grid, so run | `+113 MW` | `+66 MW` | `+93 MW` | `+220 MW` |
+| …if it holds its heat a tenth worse | `+59 MW` | `+12 MW` | `+40 MW` | `+148 MW` |
 | On the wall where most helium lands, `MW/m²` | `0.5 to 1.0` | `0.1 to 0.1` | `0.7 to 1.4` | not reckoned |
-| Can hold this much of its heat and still pay | `0.80` | `0.75` | `0.85` | `0.80` |
-| Would hold, by the other fits | `0.74 to 1.07` | as 13-T | `0.72 to 1.07` | `1.11 to 1.56` |
+| Can hold this much of its heat and still pay | `0.80` | `0.80` | `0.85` | `0.80` |
+| Would hold, by the other fits | `0.74 to 1.07`, as it was run | `0.78 to 1.08` | `0.72 to 1.07` | `1.11 to 1.56` |
 
-- **What helium a tokamak loses.** Separate coils leave the field weaker between them ([`uneven.rs`](uneven.rs)), and helium drifts out there. In ITER the ripple and the loss come out as published (Kramer et al. 2009, PPPL-4363). 13-T's coils are as many as ITER's on a ring twice as long, and its field ripples by `0.5%` at its plasma's outer edge and `1.8%` at its top.
-  Six coils more take the same part of the ripple away again (`proofs/Reactor/Ripple.lean`): with twenty-four it is `0.08%` and `0.4%`.
-- **What is lost lands on the wall.** The row above has it land as unevenly as ITER's, which is **taken**; ITER's wall is made for `0.5 MW/m²`, of which light and neutrons take some `0.2`. So **13-T with eighteen coils may be over what its wall bears, and 13-H is**, run so. Their lead over 13-T with twenty-four is only that what goes to the wall spares the plates, which are what limits that one.
-- **Each run as suits it best** (`each_run_as_suits_it`, a survey): of `192` runs asked of each on waves as measured, the one that gives the grid most should its plasma hold its heat a tenth worse, within every margin of `REACTOR_ENDLESS`. 13-S was not asked again. The app still ships 13-T and 13-H as they were run before.
-- **How well each holds its heat** (`plasma::confinement`): by six other fits for a tokamak and three for a stellarator. For a tokamak the two newest, made to be carried on to larger machines, say least (Butt et al. 2026, arXiv:2604.22728): by the lowest, 13-T with eighteen coils loses and with twenty-four comes out about even. All three say 13-S holds its heat better than is taken (Murari et al. 2022, doi:10.3390/app12062862), **but that is the least certain of all**: nineteen times in twenty the true time is between `0.3` and `3.3` times what two of the three say.
+- **What helium a tokamak loses.** Separate coils leave the field weaker between them ([`uneven.rs`](uneven.rs)), and helium drifts out there. In ITER the ripple and the loss come out as published (Kramer et al. 2009, PPPL-4363). With as many as ITER's on a ring twice as long, 13-T's field rippled by `0.5%` at its plasma's outer edge and `1.8%` at its top.
+  Six coils more take the same part of the ripple away again (`proofs/Reactor/Ripple.lean`): with its twenty-four it is `0.08%` and `0.4%`. That is why it was given them.
+- **What is lost lands on the wall.** The row above has it land as unevenly as ITER's, which is **taken**; ITER's wall is made for `0.5 MW/m²`, of which light and neutrons take some `0.2`. So **13-T with eighteen coils may be over what its wall bears, and 13-H is**, run so. Their lead over 13-T as it is now is only that what goes to the wall spares the plates, which are what limits that one, and that fewer coils are cheaper to keep cold.
+- **Each run as suits it best** (`each_run_as_suits_it`, a survey): of `216` runs asked of each on waves as measured, the one that gives the grid most should its plasma hold its heat a tenth worse, within every margin of `REACTOR_ENDLESS`. 13-S was not asked again. The app runs 13-T so; 13-H is as it was.
+- **How well each holds its heat** (`plasma::confinement`): by six other fits for a tokamak and three for a stellarator. For a tokamak the two newest, made to be carried on to larger machines, say least (Butt et al. 2026, arXiv:2604.22728): by the lowest, 13-T with eighteen coils loses and as it is now comes out about even. All three say 13-S holds its heat better than is taken (Murari et al. 2022, doi:10.3390/app12062862), **but that is the least certain of all**: nineteen times in twenty the true time is between `0.3` and `3.3` times what two of the three say.
 - **What each could bear** (`how_much_worse_each_could_hold_its_heat`, a survey in steps of `0.05`) is with nothing to spare: all its current driven and no more, its plates at what they bear.
-- **Left out**: iron between the coils, which evens ITER's field; whether twenty-four coils leave room for the ports (some `4.4 m` between them outside, by the ring's length alone); what they cost to keep cold, taken to be the same; and that the helium was followed without collisions.
+- **Left out**: iron between the coils, which evens ITER's field; and that the helium was followed without collisions.
 
 ## Where the tests are
 

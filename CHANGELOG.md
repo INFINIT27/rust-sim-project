@@ -7,6 +7,27 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-30
+
+### Changed
+
+- **Perenna 13-T has twenty-four main coils, not eighteen**, so that its helium stays in: `5%` of its energy gets out between them, for `28%`. It is run at `9.5 MA`, `0.431e20 /m³` and `135 MW` (it was `9.25`, `0.42` and `130`), and gives `720 MW` of fusion and `+69 MW` to the grid for `615` and `+32`, and `+14` for `-16` if it holds its heat a tenth worse. It keeps every margin of `REACTOR_ENDLESS` again. Its plates get `8.8 MW/m²` for `7.0`.
+- Its coils, braces, ducts, ports, gas and water pipes and the pellets' tube are drawn and reckoned anew for that (`reactor_long_24.obj`), and its divertor has `48` cassettes, two to a coil. What a machine's coils are is now its own (`Tokamak::coils`, `Divertor::cassettes`).
+- What a machine of ours takes to keep its coils cold goes by their skin as well as its size.
+- A tokamak run with no window is now in the library (`reactor_run.rs`), where the protection's tests had one of their own.
+- 13-H is run as 13-T was until now, and comes to what it did.
+- **CI runs the unit tests on four runners at once** (`.github/workflows/rust.yml`, `unit`), every one of them still: in one job they had grown to `18` minutes. `check` is now the job that passes when the rest have. The slowest, channel flow in three dimensions at two resolutions, is a heavy test, with a quick one at the coarser of the two in its place.
+
+### Added
+
+- **What the three `13 m` reactors do over time, recorded alike** (`reactor_record.rs`): the same eleven things done to each, and the same twelve measures noted each second. 13-S gives most and is the steadiest, but is lost if its heating fails for over half a second, which the tokamaks ride out. Kept to its own guard it gives `+129 MW`, not `+148`, if it holds its heat a tenth worse, and `-8`, not `+12`, a fifth worse. Pushed as hard as each goes, 13-T comes near it at a tenth worse (`+118` for `+143`) and is ahead at a fifth (`+34` for `-4`).
+- **What more coils cost is proved in Lean** (`proofs/Reactor/MoreCoils.lean`): in their own plane no more strain, sideways as many times more as there are of them, and more skin to keep cold.
+- Tests that nothing that goes in or out is drawn through a coil, and that no water pipe turns back into the vessel.
+
+### Fixed
+
+- The README's table of 13-T beside the stellarator was held by no test; it is now.
+
 ## 2026-12-29
 
 ### Added

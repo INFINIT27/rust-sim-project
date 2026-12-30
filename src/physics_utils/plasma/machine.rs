@@ -24,6 +24,8 @@ pub struct Tokamak {
     pub leg: OuterLeg,
     /// `B₀`: the coils' field at `R₀`.
     pub field_t: f64,
+    /// How many coils round the ring make it.
+    pub coils: usize,
     /// `I_p`: the current through the plasma. Nought in a stellarator.
     pub current_a: f64,
     /// `ι` where two thirds of the way out: how far coils bent every way twist its field, by themselves. Nought in a tokamak whose coils are flat.

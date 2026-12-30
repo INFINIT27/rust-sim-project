@@ -109,7 +109,7 @@ fn cold_skin_m2(coils: &[BentCoil], holding: Holding) -> f64 {
 }
 
 /// That of a tokamak's flat ones.
-fn flat_cold_skin_m2(machine: &Tokamak) -> f64 {
+pub(super) fn flat_cold_skin_m2(machine: &Tokamak) -> f64 {
     let (way, sections) = coil(machine);
     let round: f64 = way
         .windows(2)
@@ -118,7 +118,7 @@ fn flat_cold_skin_m2(machine: &Tokamak) -> f64 {
         .sum();
     let (top, bottom) = (way[0], way[way.len() - 1]);
     let leg = (top.0 - bottom.0).hypot(top.1 - bottom.1);
-    REACTOR_COILS as f64 * (round + leg * 2.0 * (sections[0].wide_m + sections[0].deep_m))
+    machine.coils as f64 * (round + leg * 2.0 * (sections[0].wide_m + sections[0].deep_m))
 }
 
 /// What keeping `coils` cold in their cases takes, in watts: ITER's, by the skin.

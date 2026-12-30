@@ -401,9 +401,19 @@ fn poiseuille_errors(ny: usize) -> (f64, f64) {
     (worst, gradient / exact - 1.0)
 }
 
-/// The parabola and the pressure gradient are the viscosity's, the walls half a node out, to second
-/// order, with the same bounds as in two dimensions.
+/// The parabola and the pressure gradient are the viscosity's, the walls half a node out, with the same bounds as in two dimensions.
 #[test]
+fn poiseuille_flow_on_twenty_rows_is_near_its_parabola_and_its_pressure_gradient() {
+    let coarse = poiseuille_errors(20);
+    assert!(coarse.0 < 2e-3 && coarse.1.abs() < 1e-3, "{coarse:?}");
+}
+
+/// And that to second order: on twice as many rows both are off by a third or less.
+#[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: runs locally, see tst/README.md"
+)]
 fn poiseuille_flow_holds_its_parabola_and_its_pressure_gradient() {
     let (coarse, fine) = (poiseuille_errors(20), poiseuille_errors(40));
     eprintln!("Poiseuille 3D: {coarse:?} at 20 rows, {fine:?} at 40");

@@ -23,7 +23,7 @@ use crate::projects::fluids::constants::*;
 use crate::projects::fluids::hybrid;
 use crate::projects::fluids::reactor::{Burn, BurstChoice, EdgeChoice, ReactorSettings};
 use crate::projects::fluids::reactor_flow::{vessel_scale, Vessel};
-use crate::projects::fluids::stellarator::cold_w;
+use crate::projects::fluids::stellarator::{cold_w, flat_cold_skin_m2};
 
 /// What a machine's toroidal coils are, and the field they are known to hold at.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +72,8 @@ pub struct Candidate {
     pub confinement: f64,
     /// The most its waves are taken to drive, in `A/(W m²)`, however well they are reckoned to.
     pub waves_most_a_w_m2: f64,
+    /// How many toroidal coils it has, and the share of their energy its helium nuclei get out with between them.
+    pub held_by: (usize, f64),
 }
 
 /// What a [`Candidate`] comes to once settled.
@@ -162,7 +164,7 @@ pub fn neon_over_iter(discharge: &Discharge, crossing_w: f64) -> f64 {
 }
 
 /// What `machine` takes itself, in watts, plasma or not, but for pumping its coolant. ITER's needs ([`REACTOR_NEEDS_W`]), grown: the cold by the surface of the coils
-/// that it leaks in through, so by how much larger the machine is round and across; the buildings by the ground they stand on; the rest not at all. That they grow so is **chosen**, not from a plant.
+/// that it leaks in through, so by how much larger the machine is round and across, and by how much more skin its coils have than if they were as many as ITER's; the buildings by the ground they stand on; the rest not at all. That they grow so is **chosen**, not from a plant.
 pub fn own_needs_w(machine: &Tokamak) -> f64 {
     let [cold, buildings, rest] = REACTOR_NEEDS_W;
     let round = vessel_scale(machine);
@@ -170,7 +172,12 @@ pub fn own_needs_w(machine: &Tokamak) -> f64 {
         // Its coils are not ITER's made larger.
         cold_w(&hybrid::mains(machine).coils(), REACTOR_HYBRID_HOLDING)
     } else {
-        cold * round * Vessel::of(machine).across
+        let as_iters = Tokamak {
+            coils: ITER.coils,
+            ..*machine
+        };
+        let skin = flat_cold_skin_m2(machine) / flat_cold_skin_m2(&as_iters);
+        cold * round * Vessel::of(machine).across * skin
     };
     cold_w + buildings * round * round + rest
 }
@@ -182,6 +189,8 @@ pub fn appraise(candidate: &Candidate, volume_m3: f64) -> Option<Appraisal> {
         field_t: candidate.field_t,
         gap_m: candidate.coils.design.gap_m,
         leg: candidate.leg,
+        coils: candidate.held_by.0,
+        loses_helium: candidate.held_by.1,
         ..ITER
     };
     let scale = vessel_scale(&machine);

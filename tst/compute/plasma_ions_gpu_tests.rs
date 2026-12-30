@@ -666,6 +666,7 @@ fn the_hybrids_bent_coils_let_some_of_the_helium_out() {
     ignore = "a long GPU run; runs with the heavy-tests feature"
 )]
 fn eighteen_coils_hold_iters_helium_and_not_our_slim_ones() {
+    use crate::projects::fluids::constants::REACTOR_SLIM;
     use crate::projects::fluids::uneven::rippled;
     let share = |machine: ReactorMachine, kev: f64, coils: usize, for_s: f64| {
         let run = ReactorSettings::default().with_machine(machine);
@@ -677,13 +678,10 @@ fn eighteen_coils_hold_iters_helium_and_not_our_slim_ones() {
     // Without the iron that evens its field ITER loses "0.5% or less" in its short run: Kramer et al. (2009), §IV.
     let iter = share(ReactorMachine::Iter, 8.9, 18, 0.02);
     assert!((0.0005..0.0075).contains(&iter), "{iter}");
-    // Three quarters of what ours is reckoned to lose are gone by then, and with more coils next to none.
-    let slim = share(ReactorMachine::Slim, 11.0, 18, 0.03);
-    let reckoned = ReactorMachine::Slim.tokamak().loses_helium;
-    assert!(
-        (0.65 * reckoned..0.9 * reckoned).contains(&slim),
-        "{slim} of {reckoned}"
-    );
-    let more = share(ReactorMachine::Slim, 11.0, 24, 0.03);
-    assert!(more < 0.1 * slim, "{more}");
+    // With as many, three quarters of the 0.28 our slim one was reckoned to lose are gone by then; with its own, next to none.
+    let few = share(ReactorMachine::Slim, 11.0, 18, 0.03);
+    assert!((0.65 * 0.28..0.9 * 0.28).contains(&few), "{few}");
+    let slim = REACTOR_SLIM;
+    let own = share(ReactorMachine::Slim, 11.0, slim.coils, 0.03);
+    assert!(own < 0.1 * few && own < slim.loses_helium, "{own}");
 }

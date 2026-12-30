@@ -4,6 +4,7 @@ import Reactor.Burn
 import Reactor.Cooling
 import Reactor.Energy
 import Reactor.Leg
+import Reactor.MoreCoils
 import Reactor.Needs
 import Reactor.Ripple
 import Reactor.Sideways

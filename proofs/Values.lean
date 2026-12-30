@@ -33,6 +33,8 @@ def rows : List (String × Rat) :=
     ("leg_spreads", Leg.spreads (7 / 10) (24 / 10) (884 / 100)),
     ("leg_room", Leg.room 40 (84 / 100) 150),
     ("needs", Needs.needs (267 / 10) (55 / 10) (99 / 10) 2 2),
+    ("bent_over", MoreCoils.bentOver (25 / 10) (3 / 10) (8 / 10)),
+    ("bent_over_more", MoreCoils.bentOver (25 / 10 * (3 / 4)) (3 / 10 * (3 / 4)) (8 / 10)),
     ("strained", Structure.strained (25 / 10) (3 / 10) (8 / 10) (3 / 10)),
     ("bending", Structure.bending 3 4 (7 / 2) 1 (-1 / 2)),
     ("halo_pressure", Structure.haloPressure (58 / 100) 15 (53 / 10) (62 / 10) (34 / 10)),

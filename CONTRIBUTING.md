@@ -47,7 +47,7 @@ cargo test --locked --doc -- --test-threads=4        # doc tests
 CI requires the suite without the GPU tests and runs those in a second job that cannot fail the
 workflow, so your machine is what checks them. Neither job runs the heavy tests (the
 `heavy-tests` feature, on by default, off in CI; see [`tst/README.md`](tst/README.md#heavy-tests)):
-`cargo test --locked --all-targets` here is the only place they run. CI runs the doc tests inside a single `cargo test`.
+`cargo test --locked --all-targets` here is the only place they run. CI splits the unit tests over four runners (the `unit` job), each running every fourth of them by name, so that a new test needs nothing done there; the `check` job passes when all of them and `lint` have.
 Here they run on their own with four threads,
 because compiling all of them at once fails spuriously on Windows. `--locked` fails if
 `Cargo.lock` would change, as it does in CI.

@@ -28,7 +28,7 @@ use crate::physics_utils::plasma::structure::{
 };
 use crate::projects::fluids::constants::*;
 use crate::projects::fluids::hybrid;
-use crate::projects::fluids::reactor_flow::Vessel;
+use crate::projects::fluids::reactor_flow::{Divertor, Vessel};
 use crate::projects::fluids::stellarator::used;
 use std::f64::consts::{PI, TAU};
 use std::sync::LazyLock;
@@ -106,8 +106,9 @@ pub struct Strut {
 }
 
 impl Strut {
-    /// `share` of the way from its foot up, in `vessel`: its middle there, the way up it, and its section.
-    fn cut(&self, share: f64, vessel: &Vessel) -> ((f64, f64), (f64, f64), Section) {
+    /// `share` of the way from its foot up, in `machine`: its middle there, the way up it, and its section.
+    fn cut(&self, share: f64, machine: &Tokamak) -> ((f64, f64), (f64, f64), Section) {
+        let vessel = Vessel::of(machine);
         let edge = |k: usize| {
             let (foot, top) = (self.foot[k], self.top[k]);
             vessel.place((
@@ -120,7 +121,7 @@ impl Strut {
         let deep_m = (b.0 - a.0).hypot(b.1 - a.1);
         let up = (-(b.1 - a.1) / deep_m, (b.0 - a.0) / deep_m);
         let section = Section {
-            wide_m: self.share * pitch_m(at.0),
+            wide_m: self.share * pitch_m(machine, at.0),
             deep_m,
         };
         (at, up, section)
@@ -158,12 +159,27 @@ pub fn coil(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>) {
             let [a, b] =
                 [1.0, -1.0].map(|s| vessel.place((middle.0 + s * side.0, middle.1 + s * side.1)));
             Section {
-                wide_m: REACTOR_COIL_WIDE_M * out,
+                wide_m: coil_wide_m(machine, middle.0) * out,
                 deep_m: straight_through_m(a, b, (real[1].0 - real[0].0, real[1].1 - real[0].1)),
             }
         })
         .collect();
     (way, sections)
+}
+
+/// How wide the case of one of `machine`'s flat coils is round the ring, in metres in ITER, where its middle is `model_r` out in the model.
+pub fn coil_wide_m(machine: &Tokamak, model_r: f64) -> f64 {
+    if Divertor::of(machine) != &REACTOR_SLIM_DIVERTOR {
+        return REACTOR_COIL_WIDE_M;
+    }
+    let (leg, else_) = REACTOR_SLIM_COIL_WIDE_M;
+    leg + (else_ - leg) * from_leg(model_r)
+}
+
+/// How far a long-legged machine's coil has come, `model_r` out in the model, from what it is at its inner leg to what it is elsewhere: `0` to `1`, smoothly.
+fn from_leg(model_r: f64) -> f64 {
+    let t = ((model_r - REACTOR_COIL_LEG_M) / REACTOR_COIL_DEEPENS_M).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// How thick what goes `along` is between `a` on one of its faces and `b` on the other: straight through, and not from the one to the other, which may be aslant and so further.
@@ -213,9 +229,8 @@ static LONG_COIL: LazyLock<CoilWay> = LazyLock::new(|| {
     let half = unbent(leg_m, outer_m, REACTOR_COIL_POINTS / 2);
     let modelled = |r: f64, z: f64| {
         let (r, z) = vessel.model((r, z));
-        let t = ((r - REACTOR_COIL_LEG_M) / REACTOR_COIL_DEEPENS_M).clamp(0.0, 1.0);
         let (leg, else_) = REACTOR_COIL_DEEP_M;
-        let deep = leg + (else_ - leg) * t * t * (3.0 - 2.0 * t);
+        let deep = leg + (else_ - leg) * from_leg(r);
         ((r, z - REACTOR_COIL_LOW_M), deep)
     };
     half.iter()
@@ -236,7 +251,9 @@ pub fn carrier(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>) {
             let narrow = usize::from(k >= REACTOR_CARRIER_NARROWS);
             let (deep_m, share) = REACTOR_CARRIER_SECTIONS[narrow];
             Section {
-                wide_m: share * REACTOR_CARRIER_SOLID * pitch_m(0.5 * (pair[0].0 + pair[1].0)),
+                wide_m: share
+                    * REACTOR_CARRIER_SOLID
+                    * pitch_m(machine, 0.5 * (pair[0].0 + pair[1].0)),
                 deep_m: deep_m * vessel.across,
             }
         })
@@ -245,8 +262,8 @@ pub fn carrier(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>) {
 }
 
 /// A cassette's share of the ring, `radius_m` from the axis.
-fn pitch_m(radius_m: f64) -> f64 {
-    TAU * radius_m / REACTOR_CASSETTES as f64
+fn pitch_m(machine: &Tokamak, radius_m: f64) -> f64 {
+    TAU * radius_m / Divertor::of(machine).cassettes as f64
 }
 
 /// `machine`'s whole coil, inner leg and all, for being pushed sideways: its joints, from the top of the leg round the outside and up the leg again, a section for each stretch, and what braces it, the leg last.
@@ -281,7 +298,7 @@ pub fn braced(machine: &Tokamak) -> (Vec<(f64, f64)>, Vec<Section>, Vec<Brace>) 
         .map(|&([from, to], thick, leans)| {
             let ends = (nearest(from), nearest(to));
             let middle = (ends.0 + ends.1) / 2;
-            let gap = TAU * joints[middle].0 / REACTOR_COILS as f64 - sections[middle].wide_m;
+            let gap = TAU * joints[middle].0 / machine.coils as f64 - sections[middle].wide_m;
             // Straight through where it is, as a coil's case: on the inner side the machine is not stretched evenly.
             let along = (
                 joints[middle + 1].0 - joints[middle - 1].0,
@@ -363,7 +380,7 @@ pub fn solenoid_bears(rings: &Rings) -> (f64, f64) {
 
 /// What pushes on each metre of a cassette when the plasma is lost, times its distance from the axis, in newtons.
 pub fn cassette_load_n(machine: &Tokamak) -> f64 {
-    HALO_SHAKES * halo_a(machine) / REACTOR_CASSETTES as f64
+    HALO_SHAKES * halo_a(machine) / Divertor::of(machine).cassettes as f64
         * machine.field_t
         * machine.major_radius_m
 }
@@ -385,7 +402,7 @@ pub fn struts_pa(machine: &Tokamak, part: &Held) -> f64 {
     let all_up = |strut: &Strut, strained: &dyn Fn((f64, f64), (f64, f64), Section) -> f64| {
         (0..=STRUT_PLACES)
             .map(|k| {
-                let (at, up, section) = strut.cut(k as f64 / STRUT_PLACES as f64, &vessel);
+                let (at, up, section) = strut.cut(k as f64 / STRUT_PLACES as f64, machine);
                 strained(at, up, section)
             })
             .fold(0.0, f64::max)
@@ -396,7 +413,7 @@ pub fn struts_pa(machine: &Tokamak, part: &Held) -> f64 {
         }),
         // Two, one behind the other: one is pulled and one pushed, and at worst either bears all the rest.
         [one, two] => {
-            let (a, b) = (one.cut(0.0, &vessel).0, two.cut(0.0, &vessel).0);
+            let (a, b) = (one.cut(0.0, machine).0, two.cut(0.0, machine).0);
             let between = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
             let apart = (a.0 - b.0).hypot(a.1 - b.1);
             let pull = turning(between).abs() / apart + force.0.hypot(force.1);
@@ -466,19 +483,9 @@ pub struct Sway {
     pub cage: Option<Cage>,
 }
 
-/// How many toroidal coils `machine` has.
-pub fn coil_count(machine: &Tokamak) -> usize {
-    if machine.is_hybrid() {
-        REACTOR_HYBRID_MAINS.count()
-    } else {
-        REACTOR_COILS
-    }
-}
-
 /// The current in a toroidal coil, in amperes: its share of what makes the field.
 pub fn coil_a(machine: &Tokamak) -> f64 {
-    TAU * machine.field_t * machine.major_radius_m
-        / (VACUUM_PERMEABILITY * coil_count(machine) as f64)
+    TAU * machine.field_t * machine.major_radius_m / (VACUUM_PERMEABILITY * machine.coils as f64)
 }
 
 /// That, for `equilibrium`'s plasma, when the coils round the axis have `linked_wb` webers through it.
@@ -520,14 +527,14 @@ pub fn sway(equilibrium: &Equilibrium, linked_wb: f64) -> Option<Sway> {
         })
         .collect();
     let steel = (STEEL_YOUNGS_PA, STEEL_POISSON);
-    let borne = wrung(&joints, &sections, &pushes_n, &braces, REACTOR_COILS, steel)?;
+    let borne = wrung(&joints, &sections, &pushes_n, &braces, machine.coils, steel)?;
     let long = |i: usize| {
         let (a, b) = (joints[i], joints[(i + 1) % count]);
         (b.0 - a.0).hypot(b.1 - a.1)
     };
 
     let (way, all) = coil(&machine);
-    let load_n = coil_load_n(&machine, REACTOR_COILS);
+    let load_n = coil_load_n(&machine, machine.coils);
     let (_, pulled) = borne_all_along(&way, &all, load_n, Ends::Clamped);
     let bending = |i: usize| borne.stretches[i % count].bending_n_m;
     // What bends it is known at its middle, and is most at a brace's edge: it is carried on to its ends.
@@ -617,7 +624,7 @@ pub fn checks(machine: &Tokamak, sway: Option<&Sway>) -> Vec<Check> {
         return coils.into_iter().flatten().chain(rest).collect();
     }
     let (way, sections) = coil(machine);
-    let load_n = coil_load_n(machine, REACTOR_COILS);
+    let load_n = coil_load_n(machine, machine.coils);
     let most = |all: &[f64]| all.iter().copied().fold(0.0, f64::max);
     let mut all = vec![
         Check {

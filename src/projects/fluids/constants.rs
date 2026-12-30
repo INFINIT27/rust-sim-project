@@ -1271,6 +1271,10 @@ pub const REACTOR_SHORT_DIVERTOR: Divertor = Divertor {
         ],
     ],
     duct_m: REACTOR_DUCT_M,
+    pumps_deg: REACTOR_PUMPS_DEG,
+    valves_deg: REACTOR_GAS_VALVES_DEG,
+    tube_deg: REACTOR_TUBE_DEG,
+    cassettes: REACTOR_CASSETTES,
 };
 
 /// The divertor with a long outer leg, our second and third reactors'.
@@ -1313,6 +1317,26 @@ pub const REACTOR_LONG_DIVERTOR: Divertor = Divertor {
         (12.3, -6.67),
         (13.6, -6.67),
     ],
+    pumps_deg: REACTOR_PUMPS_DEG,
+    valves_deg: REACTOR_GAS_VALVES_DEG,
+    tube_deg: REACTOR_TUBE_DEG,
+    cassettes: REACTOR_CASSETTES,
+};
+
+/// The same between twenty-four coils and not eighteen: our fourth's.
+///
+/// **Why this value.** What goes in and out stands in other gaps, as there are more and narrower ones: every angle but the tube's is a multiple of `15°`, the middle of one. The first coil beside the opening is at `52.5°`, so that the tube goes by on its other side, between it and the opening's face. Two cassettes to a coil, where ITER has three: with its `54` a duct half-way round would go through what carries one. `MORE_*` in `tools/blender/reactor.py` models the same.
+///
+/// **Used by.** As [`REACTOR_SHORT_DIVERTOR`].
+///
+/// **If you change it.** Change the model too. A test sees to it that nothing here goes through a coil.
+pub const REACTOR_SLIM_DIVERTOR: Divertor = Divertor {
+    models: ["reactor_long_24.obj", "reactor_long_24_lid.obj"],
+    pumps_deg: [60.0, 105.0, 150.0, 210.0, 255.0, 300.0],
+    valves_deg: [60.0, 135.0, 225.0, 300.0],
+    tube_deg: -50.2,
+    cassettes: 48,
+    ..REACTOR_LONG_DIVERTOR
 };
 
 /// The gaps between the dome's foot and the plates', inner and outer, where gas goes down.
@@ -2241,6 +2265,7 @@ pub const REACTOR_OWN: Tokamak = Tokamak {
     gap_m: REACTOR_OWN_COILS.design.gap_m,
     leg: SHORT_LEG,
     field_t: 6.0,
+    coils: REACTOR_COILS,
     current_a: 11.0e6,
     coils_twist: 0.0,
     needs_current: true,
@@ -2352,14 +2377,14 @@ pub const REACTOR_FLANGE_M: (f64, f64) = (0.58, 0.25);
 /// **If you change it.** Change `BLANKET_MODULES` in `tools/blender/reactor.py` too, or its water is in the open.
 pub const REACTOR_MODULES_DEG: (f64, f64) = (9.0, 54.27);
 
-/// The same of the divertor's cassettes.
+/// How far from where its share of the ring begins a cassette of the divertor does, over that share.
 ///
-/// **Why this value.** As modelled: `54` round, of which that at `53⅓°`, with its gap, is the first.
+/// **Why this value.** As modelled: `reactor()` in `tools/blender/reactor.py`.
 ///
-/// **Used by.** As [`REACTOR_MODULES_DEG`].
+/// **Used by.** [`Divertor::cassettes_deg`](crate::projects::fluids::reactor_flow::Divertor::cassettes_deg).
 ///
-/// **If you change it.** Change `CASSETTES` there too.
-pub const REACTOR_CASSETTES_DEG: (f64, f64) = (360.0 / 54.0, 53.6);
+/// **If you change it.** Change it there too.
+pub const REACTOR_CASSETTES_APART: f64 = 0.04;
 
 /// How wide what the blanket's and the divertor's water goes in is drawn, in metres in ITER.
 ///
@@ -2432,13 +2457,13 @@ pub const REACTOR_THIRD: Figures = Figures {
 ///
 /// **If you change it.** As [`REACTOR_FIRST`].
 pub const REACTOR_FOURTH: Figures = Figures {
-    fusion_w: 6.153e8,
-    gain: 4.733,
-    driven: 1.409,
-    grid_w: 3.20e7,
-    plates_w_m2: 6.97e6,
-    neon: 2.04,
-    wall_years: 5.72,
+    fusion_w: 7.195e8,
+    gain: 5.330,
+    driven: 1.426,
+    grid_w: 6.89e7,
+    plates_w_m2: 8.82e6,
+    neon: 2.606,
+    wall_years: 4.89,
     plates_years: 3.5,
 };
 
@@ -2459,6 +2484,7 @@ pub const REACTOR_LARGE: Tokamak = Tokamak {
     gap_m: REACTOR_OWN_COILS.design.gap_m,
     leg: LONG_LEG,
     field_t: 7.5,
+    coils: REACTOR_COILS,
     current_a: 10.5e6,
     coils_twist: 0.0,
     needs_current: true,
@@ -2513,6 +2539,7 @@ pub const REACTOR_LARGEST: Tokamak = Tokamak {
     gap_m: REACTOR_OWN_COILS.design.gap_m,
     leg: LONG_LEG,
     field_t: 8.0,
+    coils: REACTOR_COILS,
     current_a: 10.0e6,
     coils_twist: 0.0,
     needs_current: true,
@@ -2587,12 +2614,12 @@ pub const REACTOR_LARGEST_COOLING: f64 = 5.0;
 
 /// Our fourth reactor: larger round and slimmer, to feed the grid more on waves no better than measured.
 ///
-/// **Why this value.** **Chosen**, 2026-12-28, of the `1008` machines `the_search_at_thirteen_metres` in `reactor_design`'s tests asks about, of which `157` pass [`REACTOR_ENDLESS`] on waves held to [`REACTOR_WAVES_MEASURED_A_W_M2`]: the one that gives the
-/// grid most should its plasma hold its heat a tenth worse, with no part of its steel over nine tenths of what it may bear. `9.25 MA` at `7.65 T` are a safety factor of `4` at its edge, less than our others' `5`. More field would fuse more, but
-/// strains coils of [`REACTOR_COIL_FOR`]'s shape past that. Its `R/a` is `5.6`, further yet from the machines the fits used here were made from (some `3`).
+/// **Why this value.** **Chosen**, 2026-12-28, with eighteen coils and as if it lost no helium, of the `1008` machines `the_search_at_thirteen_metres` in `reactor_design`'s tests asks about, of which `157` pass [`REACTOR_ENDLESS`] on waves held to [`REACTOR_WAVES_MEASURED_A_W_M2`]: the one that gives the
+/// grid most should its plasma hold its heat a tenth worse, with no part of its steel over nine tenths of what it may bear. Its size, shape and field are kept from then. Its coils and its current are of 2026-12-30: asked again with those, of a wider choice, the best would give some `4 MW` more, slimmer yet and with its inner legs at `0.9` of what they may bear.
+/// `9.5 MA` at `7.65 T` are a safety factor of `3.9` at its edge, less than our others' `5`. More field would fuse more, but strains coils of [`REACTOR_COIL_FOR`]'s shape past that. Its `R/a` is `5.6`, further yet from the machines the fits used here were made from (some `3`).
 ///
-/// `0.28` of the helium's energy: eighteen coils are far apart on a ring this long, and so its field ripples by `0.5%` at its plasma's outer edge and `1.8%` at its top. `4096` nuclei followed on the GPU through it
-/// ([`uneven`](crate::projects::fluids::uneven)) let `0.21` of theirs out in `30 ms` and `0.26` in `300`, of the second they take to slow down; the rest is **taken** to follow on. The search it is from took it to lose none: with this it drives `1.09` of its current on waves as measured, not `1.13`, and so no longer keeps every margin of [`REACTOR_ENDLESS`]. With twenty-four coils it would lose some `0.05`.
+/// Twenty-four coils, where our others and ITER have eighteen: those are far apart on a ring this long, and let `0.28` of the helium's energy out, for a field that rippled by `0.5%` at its plasma's outer edge and `1.8%` at its top. With these it is `0.08%` and `0.4%`,
+/// and `0.05` of the energy: `4096` nuclei followed on the GPU let `0.010` of theirs out in `30 ms` and `0.033` in `300` ([`uneven`](crate::projects::fluids::uneven)), of the second they take to slow down; the rest is **taken** to follow on.
 ///
 /// **Used by.** As [`REACTOR_OWN`].
 ///
@@ -2601,19 +2628,20 @@ pub const REACTOR_SLIM: Tokamak = Tokamak {
     major_radius_m: 13.0,
     minor_radius_m: 0.55 * 13.0 * 2.0 / 6.2,
     field_t: 7.65,
-    current_a: 9.25e6,
-    loses_helium: 0.28,
+    coils: 24,
+    current_a: 9.5e6,
+    loses_helium: 0.05,
     ..REACTOR_LARGEST
 };
 
 /// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
 ///
-/// **Why this value.** As [`REACTOR_SLIM`]: `0.85` of Greenwald's limit.
+/// **Why this value.** `0.85` of Greenwald's limit, and the run that gives the grid most should its plasma hold its heat a tenth worse, within every margin of [`REACTOR_ENDLESS`]: `each_run_as_suits_it` in `reactor_compare`'s tests. At `140 MW` its plates are at the most they are kept to.
 ///
 /// **Used by.** As [`REACTOR_OWN_RUN`].
 ///
 /// **If you change it.** As [`REACTOR_OWN_RUN`].
-pub const REACTOR_SLIM_RUN: (f64, f64) = (0.420, 130.0);
+pub const REACTOR_SLIM_RUN: (f64, f64) = (0.431, 135.0);
 
 /// The flux its solenoid gives a pulse, and what of it is gone before there is a plasma to speak of, in webers.
 ///
@@ -2627,7 +2655,7 @@ pub const REACTOR_SLIM_FLUX_WB: (f64, f64) = (660.0, REACTOR_ITER_FLUX_WB.1);
 
 /// Our hybrid, Perenna 13-H: [`REACTOR_SLIM`] with main coils bent along the ring, so that they twist its field beside its current.
 ///
-/// **Why this value.** The same plasma, field and current, so that the two can be held side by side. `0.036`: the twist [`REACTOR_HYBRID_MAINS`] adds where `20` of the plasma's `28 m²` are inside, as field lines followed have it. It is about a ninth of all the twist there is, and a third of the `0.1` or more that is said to
+/// **Why this value.** The same plasma and field, so that the two can be held side by side, and the current that one had until 2026-12-30. `0.036`: the twist [`REACTOR_HYBRID_MAINS`] adds where `20` of the plasma's `28 m²` are inside, as field lines followed have it. It is about a ninth of all the twist there is, and a third of the `0.1` or more that is said to
 /// keep a plasma from being lost at a stroke. So nothing here is reckoned to be safer for it, nor to hold its heat better.
 ///
 /// `0.40` of the helium's energy: `2048` nuclei followed on the GPU through the coils' own field, which is up to `17%` uneven at the plasma's edge, let `0.25` of theirs out in `8 ms`, `0.28` in `50` and `0.37` in `400`, of the second they take to slow down. The rest is **taken** to follow on. In the same plasma held evenly none gets out.
@@ -2636,10 +2664,21 @@ pub const REACTOR_SLIM_FLUX_WB: (f64, f64) = (660.0, REACTOR_ITER_FLUX_WB.1);
 ///
 /// **If you change it.** Its coils are searched for round this plasma, and are to be sought again.
 pub const REACTOR_HYBRID: Tokamak = Tokamak {
+    coils: REACTOR_HYBRID_MAINS.alike * REACTOR_HYBRID_MAINS.each,
+    current_a: 9.25e6,
     coils_twist: 0.036,
     loses_helium: 0.40,
     ..REACTOR_SLIM
 };
+
+/// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
+///
+/// **Why this value.** What [`REACTOR_SLIM`] was run at until 2026-12-30, when it was given more coils: `0.85` of Greenwald's limit.
+///
+/// **Used by.** As [`REACTOR_OWN_RUN`].
+///
+/// **If you change it.** At `10.5 MA`, `0.477` and `170 MW` it would feed the grid.
+pub const REACTOR_HYBRID_RUN: (f64, f64) = (0.420, 130.0);
 
 /// How the main coils of the hybrid are held.
 ///
@@ -2898,6 +2937,7 @@ pub const REACTOR_STELLARATOR: Tokamak = Tokamak {
     gap_m: REACTOR_OWN_COILS.design.gap_m,
     leg: SHORT_LEG,
     field_t: 8.28,
+    coils: 16,
     current_a: 0.0,
     coils_twist: 0.418,
     needs_current: false,
@@ -3199,11 +3239,11 @@ pub const REACTOR_STELLARATOR_HEAT_W_M: f64 = 21.0e6;
 /// **If you change it.** Nothing: it runs at a third of it.
 pub const REACTOR_STELLARATOR_BETA: f64 = 0.035;
 
-/// How many toroidal coils the model has.
+/// How many toroidal coils the models have, but for our fourth's, which has what [`REACTOR_SLIM`] says.
 ///
 /// **Why this value.** ITER's; `TF_COILS` in `tools/blender/reactor.py`.
 ///
-/// **Used by.** [`checks`](crate::projects::fluids::reactor_frame::checks).
+/// **Used by.** [`water_pipes`](crate::projects::fluids::reactor_water::water_pipes), for how wide a gap its places were chosen in.
 ///
 /// **If you change it.** Change the model too.
 pub const REACTOR_COILS: usize = 18;
@@ -3216,6 +3256,16 @@ pub const REACTOR_COILS: usize = 18;
 ///
 /// **If you change it.** Change the model too.
 pub const REACTOR_COIL_WIDE_M: f64 = 0.72;
+
+/// How wide the case of one of our fourth's twenty-four is, at its inner leg and elsewhere, in metres in ITER.
+///
+/// **Why this value.** At the leg three quarters of [`REACTOR_COIL_WIDE_M`], so that as many more fit side by side there. Elsewhere there is room for more, and it is **chosen**: as narrow all round as at the leg, a case bore `0.95` of what it may, and so was over the nine tenths our design keeps to
+/// (`cases_as_narrow_all_round_as_at_the_leg_would_have_too_little_to_spare`).
+///
+/// **Used by.** [`coil_wide_m`](crate::projects::fluids::reactor_frame::coil_wide_m).
+///
+/// **If you change it.** Change the model too: `MORE_WIDE` in `tools/blender/reactor.py`. Wider ones are colder to keep, and leave less room between them for the ports.
+pub const REACTOR_SLIM_COIL_WIDE_M: (f64, f64) = (0.54, 0.62);
 
 /// ITER's coils' outer and inner outlines: how far in and out each goes, how high, and how far its top leans in, as `d_shape` in `tools/blender/reactor.py` has them; in metres.
 ///
@@ -3305,7 +3355,7 @@ pub const REACTOR_COIL_POINTS: usize = 200;
 
 /// How many cassettes the divertor has.
 ///
-/// **Why this value.** ITER's: *Plant Description Document* (2001), ch. 2.4, §2.4.3; `CASSETTES` in `tools/blender/reactor.py`.
+/// **Why this value.** ITER's, three to a coil: *Plant Description Document* (2001), ch. 2.4, §2.4.3; `CASSETTES` in `tools/blender/reactor.py`.
 ///
 /// **Used by.** [`checks`](crate::projects::fluids::reactor_frame::checks).
 ///
@@ -3441,6 +3491,15 @@ pub const REACTOR_LEG_BREEDS: f64 = 1.08;
 ///
 /// **If you change it.** Longer, and the protection acts too late at a quick pace.
 pub const REACTOR_LOOKED_AT_S: f64 = 1.0 / 3.0;
+
+/// The step a reactor is run by with no window, in seconds of the discharge.
+///
+/// **Why this value.** Chosen: three frames' at a pace of `1`, so nearly as fine as it is watched. A third of it gives the same powers within two hundredths (`a_finer_step_gives_the_same`).
+///
+/// **Used by.** [`reactor_run`](crate::projects::fluids::reactor_run) and [`reactor_record`](crate::projects::fluids::reactor_record).
+///
+/// **If you change it.** At [`REACTOR_LOOKED_AT_S`], which is only the most the view ever takes, the guard sees a plasma go too late: one it would have turned down is lost.
+pub const REACTOR_RUN_STEP_S: f64 = 0.05;
 
 /// The most times they are looked at in one frame.
 ///
