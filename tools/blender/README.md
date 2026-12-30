@@ -1,7 +1,7 @@
-# `tools/blender/` — the gas experiment's shapes and the fusion reactor, modelled in Blender
+# `tools/blender/` — the gas experiment's shapes, the fusion reactor and the planets, modelled in Blender
 
 > **Purpose:** makes every built-in shape of `experiment_13`, and `experiment_14`'s reactor, written to
-> [`assets/models/`](../../assets/README.md).
+> [`assets/models/`](../../assets/README.md), and the planets, to [`assets/planets/`](../../assets/planets/README.md).
 > **Edit here to:** change a shape, its materials, or add one.
 > **Not here:** reading the models (`src/fluid/gas_mesh.rs`) and placing them in the wind
 > (`src/projects/fluids/gas.rs`).
@@ -34,6 +34,15 @@ build_all(root)            # or build_all(root, ["sedan"])
 
 It works in a scene of its own, "Gas shapes", and leaves the open one alone. `build_all` with no
 list also saves that scene as `assets/models/gas_shapes.blend`.
+
+## The planets
+
+`planets.py` makes the Sun, the planets, five moons and Saturn's rings from survey maps. It needs those
+in `assets/planets/download/`, under the names in its `MAPS` (`sh tools/blender/planet_maps.sh` fetches them, `2.7 GB`); what each is and where it comes from is in
+[`assets/planets/README.md`](../../assets/planets/README.md). Load it as above and run
+`build_planets(root)`: half a minute. It averages each map down in linear light, turns it to start at
+`180°` west, fills what was never mapped from round it, and brings its mean colour to the body's measured
+one. Shapes are the IAU's ellipsoids, the Moon's and Mars's with their measured heights.
 
 ## The reactor
 

@@ -10,9 +10,12 @@
 // per face. The shadow has to be computed, not sampled.
 
 #import bevy_pbr::{
+    pbr_types::PbrInput,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     forward_io::{VertexOutput, FragmentOutput},
+    ambient::ambient_light,
+    mesh_view_bindings::view,
 }
 
 const MAX_OCCLUDERS: u32 = 16u;
@@ -20,10 +23,19 @@ const MAX_OCCLUDERS: u32 = 16u;
 struct Eclipse {
     // xyz = the star's position, w = its radius. A w of 0 means this scene has no star.
     star: vec4<f32>,
-    // x = how many `spheres` entries are live.
+    // x = how many `spheres` entries are live; y = 1 on a sheet lit from either side (rings);
+    // z = 1 on a star whose edge is darker than its middle.
     count: vec4<u32>,
     // xyz = an occluder's centre, w = its radius.
     spheres: array<vec4<f32>, 16>,
+    // xyz = the pole of the rings round this body, w = 1 if it has any.
+    ring_pole: vec4<f32>,
+    // xyz = the body's centre.
+    ring_centre: vec4<f32>,
+    // x, y = the rings' inner and outer radius.
+    ring_edges: vec4<f32>,
+    // How much of the light straight through them the rings stop, in even steps outward.
+    ring_hides: array<vec4<f32>, 16>,
 }
 
 @group(2) @binding(100) var<uniform> eclipse: Eclipse;
@@ -107,6 +119,46 @@ fn star_visible_one(point: vec3<f32>, star: StarView, occluder: vec4<f32>) -> f3
     return clamp(1.0 - covered, 0.0, 1.0);
 }
 
+const RING_SAMPLES: i32 = 64;
+
+fn ring_hides_at(k: i32) -> f32 {
+    let i = clamp(k, 0, RING_SAMPLES - 1);
+    return eclipse.ring_hides[i / 4][i % 4];
+}
+
+// How much of the star's light gets through the rings round this body. Mirrors `ring_light`.
+fn ring_light(point: vec3<f32>, to_star: vec3<f32>) -> f32 {
+    if eclipse.ring_pole.w <= 0.0 {
+        return 1.0;
+    }
+    let rise = dot(to_star, eclipse.ring_pole.xyz);
+    let steepness = abs(rise) / length(to_star);
+    if steepness < 1.0e-4 {
+        return 1.0;
+    }
+    // Where on the way to the star the light crossed the rings' plane.
+    let along = dot(eclipse.ring_centre.xyz - point, eclipse.ring_pole.xyz) / rise;
+    if along <= 0.0 || along >= 1.0 {
+        return 1.0;
+    }
+    let radius = length(point + to_star * along - eclipse.ring_centre.xyz);
+    let inner = eclipse.ring_edges.x;
+    let outer = eclipse.ring_edges.y;
+    if radius < inner || radius > outer {
+        return 1.0;
+    }
+    let place = (radius - inner) / (outer - inner) * f32(RING_SAMPLES) - 0.5;
+    let below = floor(place);
+    let hides = mix(ring_hides_at(i32(below)), ring_hides_at(i32(below) + 1), place - below);
+    // Slanting light crosses more of them.
+    return pow(max(1.0 - hides, 0.0), 1.0 / steepness);
+}
+
+// How bright a star is at the cosine `mu` from its middle, over its middle. Mirrors `limb_light`.
+fn limb_light(mu: f32) -> f32 {
+    return 0.3 + 0.93 * mu - 0.23 * mu * mu;
+}
+
 // The product over every live occluder. Multiplying double-counts two occluders covering the same
 // part of the star's disc, which requires a syzygy and is zero error otherwise.
 fn star_visible(point: vec3<f32>, normal: vec3<f32>) -> f32 {
@@ -117,7 +169,7 @@ fn star_visible(point: vec3<f32>, normal: vec3<f32>) -> f32 {
     let to_star = eclipse.star.xyz - point;
     // Facing away from the star: the body itself blocks it, and it is not in its own occluder list.
     // Shadowing here would only darken the ambient term, drawing the umbra on the night side too.
-    if dot(normal, to_star) <= 0.0 {
+    if eclipse.count.y == 0u && dot(normal, to_star) <= 0.0 {
         return 1.0;
     }
 
@@ -141,7 +193,24 @@ fn star_visible(point: vec3<f32>, normal: vec3<f32>) -> f32 {
             return 0.0;
         }
     }
-    return visible;
+    return visible * ring_light(point, to_star);
+}
+
+// What the fill light alone gives, as `apply_pbr_lighting` adds it: from no direction, so that no
+// shadow stops it. Both faces of a sheet that lets light through take their share.
+fn fill_light(in: PbrInput) -> vec3<f32> {
+    let through = in.material.diffuse_transmission;
+    let body = in.material.base_color.rgb * (1.0 - in.material.metallic);
+    let shine = 0.16 * in.material.reflectance * in.material.reflectance;
+    let facing = max(dot(in.N, in.V), 0.0001);
+    let near = ambient_light(
+        in.world_position, in.N, in.V, facing, body * (1.0 - through), vec3<f32>(shine),
+        in.material.perceptual_roughness, in.diffuse_occlusion,
+    );
+    let far = ambient_light(
+        in.world_position, -in.N, -in.V, 1.0, body * through, vec3<f32>(0.0), 1.0, vec3<f32>(1.0),
+    );
+    return view.exposure * (near + far);
 }
 
 @fragment
@@ -156,7 +225,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // at its centre, so every occluder is further from the fragment than the light is and the
     // distance test above returns full visibility.
     let visible = star_visible(in.world_position.xyz, pbr_input.world_normal);
-    out.color = vec4<f32>(out.color.rgb * visible, out.color.a);
+    // Only the star's light is stopped. A shadow darker than the night side would be no shadow.
+    if visible < 1.0 {
+        let fill = min(fill_light(pbr_input), out.color.rgb);
+        out.color = vec4<f32>(fill + (out.color.rgb - fill) * visible, out.color.a);
+    }
+    if eclipse.count.z == 1u {
+        let mu = clamp(dot(pbr_input.world_normal, pbr_input.V), 0.0, 1.0);
+        out.color = vec4<f32>(out.color.rgb * limb_light(mu), out.color.a);
+    }
 
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;

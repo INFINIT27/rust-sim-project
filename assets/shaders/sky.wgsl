@@ -1,6 +1,7 @@
 // The real sky behind the black hole, the binary and the wormhole: NASA's Milky Way map and the
 // Hipparcos and Tycho-2 stars, seen over each pixel's footprint on the sky. Imported by the three
-// ray-marching shaders as `physics_sandbox::sky`.
+// ray-marching shaders by its path, `"shaders/sky.wgsl"`: Bevy waits for an import given so, but not
+// for one given by a name, and a pipeline made before it is there stays broken.
 //
 // The Rust twin of this file is `src/render/sky.rs`, written function for function the same and
 // tested there. Change the twin first, let its tests say whether the change is right, then make the
@@ -12,8 +13,6 @@
 // Gaussian truncated at REACH_SIGMAS and scaled to hold 1 within the cut), so its
 // image holds F times its magnification and stays a pixel or two across. The map and the stars'
 // glow are sampled over the same footprint.
-
-#define_import_path physics_sandbox::sky
 
 struct Sky {
     // World axes to the near sky's ICRS ones.

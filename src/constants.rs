@@ -441,7 +441,7 @@ pub const ACTIONS: [ActionInfo; 30] = [
     ActionInfo {
         action: Action::ToggleHud,
         name: "toggle_hud",
-        label: "Show / hide the HUD (debug panel, crosshair, compass)",
+        label: "Show / hide the HUD (panels, crosshair, compass)",
         group: BindingGroup::View,
         default_key: KeyCode::KeyH,
     },

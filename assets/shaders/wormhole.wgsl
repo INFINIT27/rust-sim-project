@@ -13,7 +13,7 @@
     forward_io::VertexOutput,
     mesh_view_bindings::view,
 }
-#import physics_sandbox::sky::{footprint, real_sky, sky_mode}
+#import "shaders/sky.wgsl"::{footprint, real_sky, sky_mode}
 
 struct Wormhole {
     // xyz = the camera's label (unit), w = its place l, in throat radii.

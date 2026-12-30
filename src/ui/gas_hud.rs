@@ -1,7 +1,7 @@
 //! `experiment_13`'s panel: the live numbers of the gas past its shape, from the [`GasView`] that
 //! `render::gas` runs, or why it is not running ([`GasProblem`]).
 
-use bevy::prelude::{App, Plugin, Res, Update};
+use bevy::prelude::{App, IntoSystemConfigs, Plugin, Res, Update};
 use bevy_egui::{egui, EguiContexts, EguiPlugin};
 
 use crate::bindings::{key_label, keymap_or_default, Action, KeyMap};
@@ -153,7 +153,7 @@ impl Plugin for GasHudPlugin {
         if !app.is_plugin_added::<EguiPlugin>() {
             app.add_plugins(EguiPlugin);
         }
-        app.add_systems(Update, gas_hud_system);
+        app.add_systems(Update, gas_hud_system.run_if(crate::ui::hud::hud_shown));
     }
 }
 

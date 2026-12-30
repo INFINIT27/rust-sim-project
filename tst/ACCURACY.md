@@ -38,11 +38,25 @@ Gone through on 2026-12-28.
 | Shown | Reckoned by | Held by | Within |
 | --- | --- | --- | --- |
 | `body:size` every body's size | published radii | `every_body_is_stored_at_its_true_size` | rounding |
-| `body:place` where it is drawn | `core::scene` | `every_body_is_drawn_where_it_is_to_a_twenty_fifth_of_its_radius` | 4% of its radius, at Jupiter's moons |
+| `body:place` where it is drawn | `core::scene`, counted from the camera | `a_planet_the_camera_keeps_to_does_not_shake` | `2` parts in `100,000` of its radius, as seen from near it |
 | `motion:year` the Earth's year | `core::integrator` | `earth_completes_one_orbit_in_one_year_and_comes_back` | as that test says |
 | `motion:planets` the others' years | published periods | `the_orbital_periods_are_the_real_years` | as that test says |
 | `light:eclipse` shadows of one body on another | `render::eclipse` | `io_casts_a_total_shadow_on_jupiter` | as that test says |
+| `light:exposure` how bright what the star lights is | `render::exposure` | `white_paper_is_as_bright_at_every_planet` | `0.1%`; the camera adapts, so two planets seen one after the other do not show which gets more light |
 | `phases:start` where on its orbit each begins | published | not held: the planets' orbits are circles in one plane, so only where they begin is real |  |
+| `body:shape` each body's flattening, and the Moon's and Mars's relief | the IAU's radii | `every_model_has_the_iau_s_radii_and_wears_its_map_the_right_way` | `2` parts in a million; under `22 km` of relief on Mars, `11` on the Moon |
+| `body:map` what is where on it | survey maps | `the_maps_have_their_landmarks_where_they_are` | landmarks on the Earth and the Moon; the Earth's clouds are real ones, of three days put together, and do not move |
+| `body:slopes` which way slopes face | measured heights | `slopes_are_drawn_along_east_and_north` | as that test says |
+| `body:lean` which way its poles point | the IAU's 2015 report | `every_planet_leans_as_published` | its orbit's inclination, which the scene leaves out |
+| `body:turn` which side is lit | the same | `it_is_noon_at_greenwich_at_the_start_of_j2000` | `0.1°` |
+| `body:spin` how fast it turns | the same | not held: at this clock the planets that spin fastest would flicker, so none is drawn past a quarter of a turn a second |  |
+| `body:colour` its overall colour | measured albedos | not held: brightened `1.2` times, and only the script that makes the maps sees to it |  |
+| `rings:place` Saturn's rings | NASA's fact sheet | `saturn_s_rings_are_where_they_are_published_to_be` | `1 km` inside, `0.02%` outside |
+| `rings:shade` where their shadow falls, and Saturn's | `render::eclipse` | `saturn_and_its_rings_shade_each_other` | `2%` of its radius |
+| `rings:dark` how dark it is | how much each ring hides | `a_shadow_stops_only_the_star_s_light` | no darker than the night side; how much each hides is a published range, shared out by brightness |
+| `light:night` how bright a night side is | nothing | not held: truly black, and drawn at a hundredth of day to be seen at all |  |
+| `saturn:hexagon` the six-sided jet stream round its north pole | Hubble's map and Cassini's outline | not held: only the script that makes the map sees to it. It does not drift, and how dark its two edge lines are is chosen |  |
+| `sun:spots` the Sun's spots | nothing | not held: invented, within their real bands |  |
 
 ## experiment_4
 
@@ -54,6 +68,8 @@ Gone through on 2026-12-28.
 | `motion:month` Io's orbit | `core::integrator` | `io_completes_one_orbit_in_one_period_and_comes_back` | as that test says |
 | `motion:resonance` the periods' 1:2:4 | published distances | `the_laplace_resonance_falls_out_of_the_real_distances` | as that test says |
 | `phases:start` where on its orbit each moon begins | nothing | not held: chosen, and not a date's |  |
+| `body:facing` the side each moon shows Jupiter | `attitude` | `a_facing_moon_shows_longitude_zero_and_keeps_its_pole` | rounding |
+| `body:map` what is where on Jupiter | Cassini's map | not held: which system its longitudes are in is not said |  |
 
 ## experiment_5
 
@@ -86,6 +102,7 @@ Gone through on 2026-12-28.
 | --- | --- | --- | --- |
 | `body:size` both bodies' size | published radii | `both_bodies_are_stored_at_their_true_radius` | rounding |
 | `motion:month` the Moon's orbit | `core::integrator` | `the_moon_completes_one_orbit_in_one_period_and_comes_back` | as that test says |
+| `body:facing` the side the Moon shows | `attitude` | `the_moon_puts_on_its_model_and_faces_the_earth` | rounding; the real one nods by up to `7°` |
 
 ## experiment_8
 

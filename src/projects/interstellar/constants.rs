@@ -35,6 +35,7 @@ use crate::physics_utils::physics_constants::{
     IRON_TILLOTSON_BULK_A_PA, IRON_TILLOTSON_BULK_B_PA, IRON_TILLOTSON_E0_J_KG,
     IRON_TILLOTSON_ECV_J_KG, IRON_TILLOTSON_EIV_J_KG, IRON_TILLOTSON_RHO0_KG_M3,
 };
+use crate::projects::interstellar::attitude::Attitude;
 use crate::projects::interstellar::black_hole::SStar;
 use crate::projects::interstellar::objects::StellarObject;
 use crate::projects::interstellar::solar_system::{MoonSystem, Planet};
@@ -525,10 +526,10 @@ pub const SOLAR_SYSTEM_SUN_RADIUS_M: f64 = 6.957e8;
 
 /// Colour of the Sun, in linear RGBA.
 ///
-/// **Why this value.** A bright yellow-white, the brightest thing in the scene, so the
-/// centre reads as the star even though it is drawn far smaller than its real
-/// proportion. The scene is lit by a *directional* light rather than by the Sun itself
-/// (see `src/render/README.md`), so this colour is doing the whole job of saying "star".
+/// **Why this value.** A black body at the Sun's effective temperature, `5,772 K` (IAU 2015
+/// Resolution B3), by [`blackbody_rgb`](crate::render::accretion_disc::blackbody_rgb): white, a
+/// little warm. The yellow it is often drawn in is the Earth's air. Its map
+/// (`assets/planets/sun.jpg`) starts from the same colour.
 ///
 /// **Used by.** [`crate::projects::interstellar::solar_system::solar_system`].
 ///
@@ -536,8 +537,8 @@ pub const SOLAR_SYSTEM_SUN_RADIUS_M: f64 = 6.957e8;
 /// a value copied from a colour picker will come out brighter than it looked.
 pub const SOLAR_SYSTEM_SUN_COLOR: Color = Color {
     r: 1.0,
-    g: 0.85,
-    b: 0.35,
+    g: 0.8904,
+    b: 0.7942,
     a: 1.0,
 };
 
@@ -1867,3 +1868,140 @@ pub const WORMHOLE_COLOR: Color = Color {
     b: 1.0,
     a: 1.0,
 };
+
+/// The tilt of the Earth's equator to the ecliptic at J2000, degrees.
+///
+/// **Why this value.** `84,381.406″`, the IAU's 2006 precession (Capitaine, Wallace and Chapront 2003,
+/// A&A 412, 567), as is usual; the original was not read for this.
+///
+/// **Used by.** [`crate::projects::interstellar::attitude`].
+///
+/// **If you change it.** Every body's pole leans otherwise against the plane the planets move in.
+pub const OBLIQUITY_DEG: f64 = 23.439_279_4;
+
+/// How the Sun, the planets and their moons are turned.
+///
+/// **Why these values.** The report of the IAU Working Group on Cartographic Coordinates and
+/// Rotational Elements: 2015 (Archinal et al. 2018, Celest. Mech. Dyn. Astr. 130, 22), read in NAIF's
+/// `pck00011.tpc` (<https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc>), at J2000;
+/// for the Earth and the Moon, which that report leaves out, the 2009 values the same file gives. The
+/// moons' small periodic terms are left out: at most `3.9°` for our Moon and `1.1°` for Europa.
+///
+/// **Used by.** [`attitude_of`](crate::projects::interstellar::attitude::attitude_of), by the
+/// renderer only: no force depends on them.
+///
+/// **If you change it.** A body leans or spins otherwise. A name must be the one its scene gives it.
+pub const ATTITUDES: [Attitude; 14] = [
+    Attitude {
+        name: "Sun",
+        pole_ra_deg: 286.13,
+        pole_dec_deg: 63.87,
+        meridian_deg: 84.176,
+        spin_deg_day: 14.1844,
+        faces: None,
+    },
+    Attitude {
+        name: "Mercury",
+        pole_ra_deg: 281.0103,
+        pole_dec_deg: 61.4155,
+        meridian_deg: 329.5988,
+        spin_deg_day: 6.1385108,
+        faces: None,
+    },
+    Attitude {
+        name: "Venus",
+        pole_ra_deg: 272.76,
+        pole_dec_deg: 67.16,
+        meridian_deg: 160.2,
+        spin_deg_day: -1.4813688,
+        faces: None,
+    },
+    Attitude {
+        name: "Earth",
+        pole_ra_deg: 0.0,
+        pole_dec_deg: 90.0,
+        meridian_deg: 190.147,
+        spin_deg_day: 360.9856235,
+        faces: None,
+    },
+    Attitude {
+        name: "Moon",
+        pole_ra_deg: 269.9949,
+        pole_dec_deg: 66.5392,
+        meridian_deg: 38.3213,
+        spin_deg_day: 13.17635815,
+        faces: Some("Earth"),
+    },
+    Attitude {
+        name: "Mars",
+        pole_ra_deg: 317.269202,
+        pole_dec_deg: 54.432516,
+        meridian_deg: 176.049863,
+        spin_deg_day: 350.891982443297,
+        faces: None,
+    },
+    Attitude {
+        name: "Jupiter",
+        pole_ra_deg: 268.056595,
+        pole_dec_deg: 64.495303,
+        meridian_deg: 284.95,
+        spin_deg_day: 870.536,
+        faces: None,
+    },
+    Attitude {
+        name: "Io",
+        pole_ra_deg: 268.05,
+        pole_dec_deg: 64.5,
+        meridian_deg: 200.39,
+        spin_deg_day: 203.4889538,
+        faces: Some("Jupiter"),
+    },
+    Attitude {
+        name: "Europa",
+        pole_ra_deg: 268.08,
+        pole_dec_deg: 64.51,
+        meridian_deg: 36.022,
+        spin_deg_day: 101.3747235,
+        faces: Some("Jupiter"),
+    },
+    Attitude {
+        name: "Ganymede",
+        pole_ra_deg: 268.2,
+        pole_dec_deg: 64.57,
+        meridian_deg: 44.064,
+        spin_deg_day: 50.3176081,
+        faces: Some("Jupiter"),
+    },
+    Attitude {
+        name: "Callisto",
+        pole_ra_deg: 268.72,
+        pole_dec_deg: 64.83,
+        meridian_deg: 259.51,
+        spin_deg_day: 21.5710715,
+        faces: Some("Jupiter"),
+    },
+    Attitude {
+        name: "Saturn",
+        pole_ra_deg: 40.589,
+        pole_dec_deg: 83.537,
+        meridian_deg: 38.9,
+        spin_deg_day: 810.7939024,
+        faces: None,
+    },
+    Attitude {
+        name: "Uranus",
+        pole_ra_deg: 257.311,
+        pole_dec_deg: -15.175,
+        meridian_deg: 203.81,
+        spin_deg_day: -501.1600928,
+        faces: None,
+    },
+    Attitude {
+        name: "Neptune",
+        pole_ra_deg: 299.36,
+        pole_dec_deg: 43.46,
+        meridian_deg: 249.978,
+        spin_deg_day: 541.1397757,
+        faces: None,
+    },
+];

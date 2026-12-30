@@ -47,8 +47,8 @@
 //!   Earth's axis `23.4°`; neither tilt means anything in a scene with no Sun.
 //! - **No Sun.** So no phases, no eclipses, and no solar perturbation of the orbit. The scene is
 //!   lit by the renderer's fixed light.
-//! - **No rotation.** Neither body spins, and neither has a surface map yet: each is a plain
-//!   coloured sphere.
+//! - **Rotation is drawn, not felt.** The Earth turns and the Moon faces it
+//!   ([`crate::projects::interstellar::attitude`]), and neither changes the motion.
 //! - **An arbitrary starting phase.** The Moon starts at the longitude [`EARTH_MOONS`] gives it,
 //!   which is not an ephemeris.
 

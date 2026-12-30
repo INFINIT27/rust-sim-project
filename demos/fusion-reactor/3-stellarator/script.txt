@@ -1,0 +1,17 @@
+# Our stellarator, 13-S.
+# run: 14
+warm 45
+-44 key KeyH
+0 view 0,0,0 210 -25 74 0
+0 drift 9
+0 say Perenna 13-S, the stellarator: its coils alone make its field twist
+10 view 0,0,0 400 -28 56 6
+10 say With no current to drive, it can burn for as long as wanted
+18 key KeyH
+18 view 0,0,0 435 -22 44 4
+19 move 1520 645 0.6
+20 click
+20 say The stress in its steel
+25 key KeyH
+25 view 0,0,0 470 -25 74 4
+31 end

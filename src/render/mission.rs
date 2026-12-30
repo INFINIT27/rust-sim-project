@@ -43,13 +43,13 @@ use bevy::ecs::schedule::IntoSystemConfigs;
 use bevy::ecs::system::{Query, Res, ResMut, Resource};
 use bevy::gizmos::config::GizmoConfigStore;
 use bevy::gizmos::gizmos::Gizmos;
-use bevy::math::{Dir3, Vec3};
+use bevy::math::{DVec3, Dir3, Vec3};
 use bevy::tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task};
 use bevy::transform::components::Transform;
 
 use crate::core::scene::{BodyId, Scene};
 use crate::core::transfer::{Flyby, PlanProgress, TransferPlan};
-use crate::input::camera::{pick_lock_target, CameraTarget};
+use crate::input::camera::{pick_lock_target, CameraTarget, Place};
 use crate::input::mission::LaunchRequest;
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
 use crate::physics_utils::relativity::constants::SPEED_OF_LIGHT_M_S;
@@ -57,6 +57,7 @@ use crate::projects::interstellar::catalog::{BodyNames, ExperimentSpec};
 use crate::render::constants::{
     MISSION_MARKER_ANGULAR_RADIUS, MISSION_MIN_WATCH_S, MISSION_PLANNED_PATH_ALPHA,
 };
+use crate::render::origin::DrawOrigin;
 use crate::render::plugin::MirroredBody;
 use crate::spacecraft::{
     plan_correction_for, plan_return, plan_trip, Fleet, Flight, FlightPlan, NoFlight, Phase,
@@ -641,7 +642,8 @@ pub fn draw_mission_system(
     mission: Res<Mission>,
     spec: Res<ExperimentSpec>,
     scene: Res<Scene>,
-    camera: Query<&Transform, With<Camera3d>>,
+    camera: Query<(&Transform, Option<&Place>), With<Camera3d>>,
+    origin: Option<Res<DrawOrigin>>,
     mut gizmos: Gizmos,
 ) {
     if !spec.launches {
@@ -651,7 +653,12 @@ pub fn draw_mission_system(
         .flight()
         .map_or(mission.fleet.selected().color, |flight| flight.craft.color);
     let color = BevyColor::LinearRgba(LinearRgba::new(c.r, c.g, c.b, c.a));
-    let eye = camera.get_single().ok().map(|eye| eye.translation);
+    let origin = DrawOrigin::or_zero(origin.as_deref());
+    let drawn = |at: DVec3| (at - origin).as_vec3();
+    let eye = camera
+        .get_single()
+        .ok()
+        .map(|(eye, place)| drawn(Place::of(place, eye)));
     let mut ring = |spot: Vec3| {
         if let Some(eye) = eye {
             let radius = (spot - eye).length() * MISSION_MARKER_ANGULAR_RADIUS;
@@ -665,7 +672,7 @@ pub fn draw_mission_system(
         | MissionPhase::Requested { origin, .. }
         | MissionPhase::Planning { origin, .. } => {
             if let Some(body) = scene.get(*origin) {
-                ring(body.body.center().as_vec3());
+                ring(drawn(body.body.center()));
             }
             return;
         }
@@ -678,18 +685,28 @@ pub fn draw_mission_system(
     let landing = voyage
         .touchdown_offset_units
         .zip(scene.get(voyage.target))
-        .map(|(offset, target)| (target.body.center() + offset).as_vec3());
+        .map(|(offset, target)| drawn(target.body.center() + offset));
     if let Some(spot) = landing {
         ring(spot);
     }
 
     let rocket = scene
         .get(voyage.craft)
-        .map(|prop| prop.body.center().as_vec3());
-    gizmos.linestrip(voyage.flown_path_units.iter().copied().chain(rocket), color);
+        .map(|prop| drawn(prop.body.center()));
+    gizmos.linestrip(
+        voyage
+            .flown_path_units
+            .iter()
+            .map(|at| drawn(at.as_dvec3()))
+            .chain(rocket),
+        color,
+    );
     if landing.is_none() {
         gizmos.linestrip(
-            voyage.planned_path_units.iter().copied(),
+            voyage
+                .planned_path_units
+                .iter()
+                .map(|at| drawn(at.as_dvec3())),
             color.with_alpha(MISSION_PLANNED_PATH_ALPHA),
         );
     }

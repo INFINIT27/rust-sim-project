@@ -30,12 +30,13 @@ use physics_sandbox::{
     all_catalog_lines, config_dir, discard_relaunch_dir, launch_help_text, parse_launch, saved_dir,
     take_relaunch_dir, AccretionDiscPlugin, ArrivalPopupPlugin, BinaryDiscPlugin, BinaryViewPlugin,
     BlackHoleViewPlugin, CompassPlugin, Config, ConfigPlugin, CrosshairPlugin, DebugUiPlugin,
-    FloorGridPlugin, FreeFlyCameraPlugin, GasHudPlugin, GasViewPlugin, GpuPhysicsPlugin, HudPlugin,
-    Launch, LaunchCommand, LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin, MissionPlugin,
+    DemoOverlayPlugin, DemoPlugin, DrawOriginPlugin, ExposurePlugin, FloorGridPlugin,
+    FreeFlyCameraPlugin, GasHudPlugin, GasViewPlugin, GpuPhysicsPlugin, HudPlugin, Launch,
+    LaunchCommand, LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin, MissionPlugin,
     PerformancePlugin, PerformanceSettings, PickerPlugin, PlacementInputPlugin,
     PlacementPanelPlugin, PlacementPlugin, ReactorHudPlugin, ReactorViewPlugin, ScenePlugin,
     Selection, Showing, ShowingPlugin, SimulationControlsPlugin, StreamGpuPlugin, StreamHudPlugin,
-    StreamViewPlugin, TrailPlugin, WormholeMapPlugin, WormholeViewPlugin,
+    StreamViewPlugin, SurfacesPlugin, TrailPlugin, WormholeMapPlugin, WormholeViewPlugin,
 };
 
 fn main() {
@@ -100,13 +101,21 @@ fn main() {
         }
     };
 
+    let demo = match DemoPlugin::from_env() {
+        Ok(demo) => demo,
+        Err(error) => {
+            eprintln!("error: {error}");
+            std::process::exit(2);
+        }
+    };
+
     point_bevy_at_the_assets_directory();
     match launch {
-        Some(Launch::Interstellar(selection)) => run(selection, dir, config, performance),
+        Some(Launch::Interstellar(selection)) => run(selection, dir, config, performance, demo),
         Some(Launch::Fluids(choice)) => {
-            run_in_place(Showing::Fluid(choice), dir, config, performance)
+            run_in_place(Showing::Fluid(choice), dir, config, performance, demo)
         }
-        None => run_in_place(Showing::Picker, dir, config, performance),
+        None => run_in_place(Showing::Picker, dir, config, performance, demo),
     }
 }
 
@@ -120,7 +129,13 @@ fn main() {
 /// The camera keeps `config/camera.toml`'s look sensitivity and speed multipliers, but each fluid
 /// experiment flies it at its own speed (`camera_speed_m_s` in its file), since the space
 /// camera's would cross the channel in three seconds.
-fn run_in_place(start: Showing, dir: PathBuf, config: Config, performance: PerformanceSettings) {
+fn run_in_place(
+    start: Showing,
+    dir: PathBuf,
+    config: Config,
+    performance: PerformanceSettings,
+    demo: DemoPlugin,
+) {
     let mut app = App::new();
     config.insert_into(&mut app);
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -144,6 +159,8 @@ fn run_in_place(start: Showing, dir: PathBuf, config: Config, performance: Perfo
     // `Esc` opens the menu, and stands the camera down while it is open.
     .add_plugins(MenuInputPlugin)
     .add_plugins(MenuPanelPlugin)
+    // `H` hides the panels.
+    .add_plugins(HudPlugin)
     .add_plugins(StreamHudPlugin)
     .add_plugins(GasViewPlugin)
     .add_plugins(GasHudPlugin)
@@ -154,6 +171,9 @@ fn run_in_place(start: Showing, dir: PathBuf, config: Config, performance: Perfo
     .add_plugins(ConfigPlugin::new(dir))
     // Anti-aliasing and vsync, as in the space app.
     .add_plugins(PerformancePlugin::new(performance))
+    // Plays and films a demo when `RGA_DEMO` names one; see `src/demo/`.
+    .add_plugins(demo)
+    .add_plugins(DemoOverlayPlugin)
     .run();
 }
 
@@ -198,7 +218,13 @@ fn point_bevy_at_the_assets_directory() {
 ///
 /// Split from `main` so the argument handling above reads as a decision and this reads
 /// as the wiring it always was.
-fn run(selection: Selection, dir: PathBuf, config: Config, performance: PerformanceSettings) {
+fn run(
+    selection: Selection,
+    dir: PathBuf,
+    config: Config,
+    performance: PerformanceSettings,
+    demo: DemoPlugin,
+) {
     let mut app = App::new();
     // Before any plugin: each one `init_resource`s its settings, which keeps a resource that is
     // already there, so inserting the configured ones first is what makes them take effect.
@@ -221,13 +247,17 @@ fn run(selection: Selection, dir: PathBuf, config: Config, performance: Performa
     // Before the scene is stepped: finds a GPU for scenes made of particles, or settles on the CPU.
     .add_plugins(GpuPhysicsPlugin)
     .add_plugins(ScenePlugin::new(selection))
+    // The Sun, the planets and their moons, in place of the plain balls `ScenePlugin` makes.
+    .add_plugins(SurfacesPlugin)
+    // The camera adapts to the light of the scene's star.
+    .add_plugins((ExposurePlugin, DrawOriginPlugin))
     // The tracing grid goes after `ScenePlugin`, which inserts the `Scene` the grid
     // measures its floor from.
     .add_plugins(FloorGridPlugin)
     // Motion trails, after `ScenePlugin` for the same reason as the grid: it reads the
     // `Scene` that plugin inserts.
     .add_plugins(TrailPlugin)
-    // The HUD as a whole: `H` hides the debug panel, crosshair, compass, and picker.
+    // The HUD as a whole: `H` hides the panels, crosshair, compass, and picker.
     .add_plugins(HudPlugin)
     .add_plugins(AccretionDiscPlugin)
     // The hole ray-marched on the GPU, after the disc, whose CPU drawing it switches off.
@@ -267,5 +297,8 @@ fn run(selection: Selection, dir: PathBuf, config: Config, performance: Performa
     .add_plugins(ConfigPlugin::new(dir))
     // Anti-aliasing, the floor-eclipse switch, and the benchmark; see `src/performance/`.
     .add_plugins(PerformancePlugin::new(performance))
+    // Plays and films a demo when `RGA_DEMO` names one; see `src/demo/`.
+    .add_plugins(demo)
+    .add_plugins(DemoOverlayPlugin)
     .run();
 }

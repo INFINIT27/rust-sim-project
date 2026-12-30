@@ -11,6 +11,11 @@ one exists. The convention is specified in
 
 ### Changed
 
+- **The Sun, the planets and their moons are drawn as they are**, not as plain balls: modelled in Blender (`tools/blender/planets.py`, `assets/planets/`) at their true flattening from NASA, USGS and Hubble maps, with the Moon's and Mars's relief, and Saturn's rings (`render/surfaces.rs`). They lean as they do and turn by the IAU's angles from J2000 (`interstellar/attitude.rs`), no faster than can be followed; moons face their planet. Saturn and its rings shade each other. Nothing of it changes the motion. Black holes and the planets made of particles are as they were.
+- **The Sun is white, a little warm**, as it is without the Earth's air, with spots and a darker edge; it was yellow.
+- **The camera adapts to starlight** (`render/exposure.rs`), as an eye does: each planet is lit well up close, where the inner ones were white and the outer ones dim.
+- Bevy's `jpeg` feature is on, for the maps.
+- The bodies of the scale check have names.
 - **Perenna 13-T has twenty-four main coils, not eighteen**, so that its helium stays in: `5%` of its energy gets out between them, for `28%`. It is run at `9.5 MA`, `0.431e20 /m³` and `135 MW` (it was `9.25`, `0.42` and `130`), and gives `720 MW` of fusion and `+69 MW` to the grid for `615` and `+32`, and `+14` for `-16` if it holds its heat a tenth worse. It keeps every margin of `REACTOR_ENDLESS` again. Its plates get `8.8 MW/m²` for `7.0`.
 - Its coils, braces, ducts, ports, gas and water pipes and the pellets' tube are drawn and reckoned anew for that (`reactor_long_24.obj`), and its divertor has `48` cassettes, two to a coil. What a machine's coils are is now its own (`Tokamak::coils`, `Divertor::cassettes`).
 - What a machine of ours takes to keep its coils cold goes by their skin as well as its size.
@@ -20,12 +25,19 @@ one exists. The convention is specified in
 
 ### Added
 
+- **Saturn's hexagon**, the six-sided jet stream round its north pole: it is in Hubble's map, where averaging along each latitude had wiped it out. It comes into the Sun some ten years after the start.
+- **Films of six experiments being used** (`demos/`), and the player that makes them (`src/demo/`): a script presses keys, clicks in the menu and moves the camera; every frame is written, and Blender joins them.
 - **What the three `13 m` reactors do over time, recorded alike** (`reactor_record.rs`): the same eleven things done to each, and the same twelve measures noted each second. 13-S gives most and is the steadiest, but is lost if its heating fails for over half a second, which the tokamaks ride out. Kept to its own guard it gives `+129 MW`, not `+148`, if it holds its heat a tenth worse, and `-8`, not `+12`, a fifth worse. Pushed as hard as each goes, 13-T comes near it at a tenth worse (`+118` for `+143`) and is ahead at a fifth (`+34` for `-4`).
 - **What more coils cost is proved in Lean** (`proofs/Reactor/MoreCoils.lean`): in their own plane no more strain, sideways as many times more as there are of them, and more skin to keep cold.
 - Tests that nothing that goes in or out is drawn through a coil, and that no water pipe turns back into the vessel.
 
 ### Fixed
 
+- **The Earth has its clouds**, from NASA's Blue Marble. `tools/blender/planet_maps.sh` fetches the maps the planets are built from.
+- **Planets no longer shake close up or with the clock slowed** (`render/origin.rs`, `input::camera::Place`): places went to the graphics card in single precision from the Sun, which at Saturn is steps of `120 km`. The solar system is now drawn as counted from the camera, and only then in single precision.
+- **The shadow of Saturn's rings on Saturn is no darker than its night side.** It lay where it should, but the faint light that shows night sides was shaded with the rest; and that light grew with the camera's exposure, so that nights glowed at the outer planets. It is now a hundredth of daylight everywhere, and nothing shades it.
+- **`H` hides the panels of the gas, the water and the reactors too**; only a reactor's warnings stay.
+- **The wormhole and the black holes no longer start dark once in a while**: their shaders could be built before the sky they import was read, and then stayed broken. They now import it by its path, which Bevy waits for.
 - The README's table of 13-T beside the stellarator was held by no test; it is now.
 
 ## 2026-12-29

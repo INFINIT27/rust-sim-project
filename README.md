@@ -118,10 +118,11 @@ concerns live instead (**Not here**).
 | [`src/sky/`](src/sky/README.md) | The real sky's data: NASA's Milky Way maps, the Hipparcos and Tycho-2 stars, and `fetch-sky` |
 | [`src/input/`](src/input/README.md) | The camera, what each key does, input modes |
 | [`src/ui/`](src/ui/README.md) | On-screen panels: the overlay, crosshair, compass, menu, picker, pop-ups |
+| [`demos/`](demos/README.md) | Scripts for films of the main experiments, and how to make them |
 | [`src/performance/`](src/performance/README.md) | The `RGA_*` frame-time switches and the benchmark |
 | [`src/config/`](src/config/README.md) | Loading the settings files: what each may contain, its validation, where the directory is found |
 | [`config/`](config/README.md) | The settings files themselves. Edit and relaunch, or save from the menu |
-| [`assets/`](assets/README.md) | The WGSL shaders the renderer loads, the gas shapes' and the reactor's Blender models, and the real sky's files `fetch-sky` makes |
+| [`assets/`](assets/README.md) | The WGSL shaders the renderer loads, the gas shapes', the reactor's and the planets' Blender models, and the real sky's files `fetch-sky` makes |
 | [`tools/`](tools/README.md) | The Blender script that makes those models |
 | [`proofs/`](proofs/README.md) | Lean proofs of what the reactor's design rests on |
 | [`tst/`](tst/README.md) | How tests are laid out and wired in. `tst/<layer>/` holds the tests for `src/<layer>/` and has its own `README.md` |

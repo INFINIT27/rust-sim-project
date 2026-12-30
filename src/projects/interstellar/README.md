@@ -31,6 +31,7 @@ description of a world, not a renderer.
 | `objects.rs` | `StellarObject` and `stellar_object`: the dwarfs, neutron star, and black holes the `B` key places into a running experiment. |
 | `jovian.rs` | `experiment_4`: Jupiter and the Galilean moons. `jovian_primary`, `jovian_orbit_speed_units_s`, `jovian_orbit_period_seconds`. |
 | `scale_check.rs` | `experiment_5`: a static size-comparison row. `ScaleRow`, `scale_rows`, `scale_check_layout`. A ruler, not a simulation. |
+| `attitude.rs` | `Attitude`, `attitude_of`: where the poles of the Sun, the planets and their moons point, how fast they spin, and which moons face their planet (the IAU's 2015 report). Read by the renderer only. |
 | `binary_black_hole.rs` | `experiment_10`: two black holes on their post-Newtonian orbit (`core::binary`), merging into one. `binary_black_hole`, `BinarySettings` (how eccentric that orbit starts), `HEAVY_HOLE_NAME`, `LIGHT_HOLE_NAME`. |
 | `black_hole.rs` | `experiment_6`: Sgr A*, spinning, with an accretion disc and six real S-stars on their measured orbits. `black_hole`, `SStar` and `s_star_state` (a measured orbit to a position and velocity), `spinning_horizon_units`, `BlackHoleRadii` and `black_hole_radii` (the non-spinning radii, for comparison), `black_hole_centre_units`, `SGR_A_STAR_NAME`. |
 | `earth_moon.rs` | `experiment_7`: the Earth and the Moon alone, at true size and distance, both orbiting their barycentre. `earth_moon_system`, `earth_moon_primary`, `earth_moon_satellite`, `earth_moon_mass_fraction`, `earth_moon_orbit_speed_units_s`, `earth_moon_orbit_period_seconds`. |
@@ -120,7 +121,7 @@ off the screen:
 | Integrator | First-order symplectic Euler: momentum exact at any step, energy is not, so orbits precess |
 | Precision | `f64` positions and velocities (the integrated state); shapes, rotations, masses, and everything drawn stay `f32` |
 | Timestep | Frame-rate dependent; `MAX_SUBSTEPS` caps very close encounters |
-| Absent | The asteroid belt, Pluto, the other ~285 moons, tides, rotation, radiation pressure |
+| Absent | The asteroid belt, Pluto, the other ~285 moons, tides, radiation pressure, and any effect of the bodies' flattening or spin, which are drawn (`attitude.rs`) but not felt |
 
 The full statement is the milestone entry in [`CHANGELOG.md`](../../../CHANGELOG.md).
 
@@ -288,8 +289,8 @@ shows: nothing is enlarged to make it easier to see.
 - **The clock** is `1e5`, one orbit every `23.6` seconds of watching.
 
 Still idealised: a circular orbit (the real eccentricity is `0.0549`), in the horizontal plane, with
-no Sun, so no phases or eclipses. Neither body rotates or has a surface map yet: each is a plain
-coloured sphere.
+no Sun, so no phases or eclipses. Both are drawn from their maps, the Earth turning and the Moon
+facing it.
 
 ## `experiment_6`, where relativity stops being a rounding error
 

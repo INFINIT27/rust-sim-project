@@ -168,9 +168,10 @@ fn only_the_rings_bodies_are_not_their_true_size() {
     assert!(told.contains(&format!("{times:.0} times")), "{times}");
 }
 
-/// What is drawn is placed in single precision: nowhere is that more than a twenty-fifth of a body's
+/// A body's `Transform` is in single precision: nowhere is that more than a twenty-fifth of a body's
 /// radius from where the simulation has it. Io and Europa in `experiment_3` are the worst: as far out as
-/// Jupiter an `f32` steps by `61 km`.
+/// Jupiter an `f32` steps by `61 km`. That scene is drawn from near the camera instead
+/// (`render::origin`), so this bounds only what the panels say and the others draw.
 #[test]
 fn every_body_is_drawn_where_it_is_to_a_twenty_fifth_of_its_radius() {
     for id in ExperimentId::ALL {

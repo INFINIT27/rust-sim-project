@@ -147,7 +147,7 @@ pub enum Action {
     ToggleBlackHoleView,
     /// Show or hide the stars round the black hole.
     ToggleStars,
-    /// Show or hide the HUD: the debug panel, crosshair, compass, mission readout, and picker.
+    /// Show or hide the HUD: the panels, crosshair, compass, mission readout, and picker.
     ToggleHud,
     /// Show or hide the outline of the black hole's event horizon.
     ToggleOutline,

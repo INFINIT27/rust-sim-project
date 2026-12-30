@@ -73,3 +73,32 @@ fn h_toggles_the_hud() {
         "shown again"
     );
 }
+
+/// Every panel drawn over the view goes with the rest; a reactor's warnings stay.
+#[test]
+fn every_experiment_s_panels_are_hidden_with_the_hud() {
+    let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+    for (file, systems) in [
+        ("gas_hud.rs", &["gas_hud_system"][..]),
+        ("stream_hud.rs", &["stream_hud_system"]),
+        (
+            "reactor_hud.rs",
+            &[
+                "reactor_hud_system",
+                "reactor_cutaway_system",
+                "stellarator_hud_system",
+                "stellarator_cuts_system",
+                "reactor_charts_system",
+            ],
+        ),
+    ] {
+        let source = std::fs::read_to_string(ui.join(file)).unwrap();
+        for system in systems {
+            let hidden = format!("{system}.run_if(crate::ui::hud::hud_shown)");
+            assert!(source.contains(&hidden), "{file}: {system}");
+        }
+    }
+    // And `H` is heard in both apps: the fluids' and the bodies'.
+    let main = std::fs::read_to_string(ui.join("../main.rs")).unwrap();
+    assert_eq!(main.matches(".add_plugins(HudPlugin)").count(), 2);
+}

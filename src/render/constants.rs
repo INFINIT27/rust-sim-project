@@ -11,6 +11,8 @@
 //! - **The background** — [`BACKGROUND_COLOR`], what the camera clears to.
 //! - **Eclipse shadows** — [`MAX_ECLIPSE_OCCLUDERS`] and [`ECLIPSE_SHADER_PATH`], the analytic
 //!   shadow a body casts on another.
+//! - **Surfaces** — the `SURFACE_*` values, [`RING_SAMPLES`] and [`SATURN_RINGS_KM`], behind
+//!   [`crate::render::surfaces`]: when a planet's model is loaded and how fast it may be seen to turn.
 //! - **Starlight** — the `STAR_*` values: a luminous prop lights the scene from its own
 //!   position, with inverse-square falloff, instead of everything being lit by a fixed
 //!   directional light.
@@ -567,17 +569,59 @@ pub const BACKGROUND_COLOR: Color = Color {
 ///
 /// That makes the *illuminance* on every body physically right at its own orbital distance, which is
 /// the point: Mercury is `6.6×` over-exposed and Neptune receives `1/900` of Earth's light, exactly
-/// as they do. A star's light is scaled from here by its
+/// as they do. The camera adapts to it ([`crate::render::exposure`]). A star's light is scaled from here by its
 /// [`luminosity_solar`](crate::core::scene::Prop::luminosity_solar), so a `0.0017 L☉` red dwarf is
 /// `600×` dimmer than the Sun rather than merely a different colour.
 ///
 /// **Used by.** `spawn_mirror` in [`crate::render::plugin`], for every prop with a positive luminosity.
 ///
-/// **If you change it.** The whole scene's exposure moves with it, and the falloff does not — the
-/// outer planets are dark because they are `77×` further out than Mercury, and no intensity fixes
-/// that without blowing out the inner ones. If the scene is uniformly too dark or too bright, this
-/// is the number; if the *range* between near and far bodies is the problem, that range is real.
+/// **If you change it.** Nothing looks brighter or darker, since the camera adapts: for that, change
+/// [`EXPOSURE_WHITE`].
 pub const STAR_LUMENS_PER_SOLAR_LUMINOSITY: f32 = 3.375e10;
+
+/// How bright white paper facing the star is drawn, where `1` is as bright as a surface can be
+/// before the tone mapping.
+///
+/// **Why this value.** Chosen: `2`, a stop over a photographer's setting, so that the Moon and
+/// Mercury, which send back an eighth of the light, are not dim; the clouds of Venus, the brightest
+/// thing lit, come to `1.6`, which the tone mapping still holds below white.
+///
+/// **Used by.** [`crate::render::exposure::exposure_ev100`].
+///
+/// **If you change it.** Every body in a scene with a star is brighter or darker alike.
+pub const EXPOSURE_WHITE: f32 = 2.0;
+
+/// How bright what no star lights is drawn, over the same thing facing the star.
+///
+/// **Why this value.** Chosen: a night side is truly black, and a hundredth is just enough to see
+/// that something is there. No planet lit by its star is taken for one that is not.
+///
+/// **Used by.** [`crate::render::exposure::fill_light`].
+///
+/// **If you change it.** Night sides, and shadows with them, are brighter or darker everywhere a
+/// star lights the scene.
+pub const EXPOSURE_FILL: f32 = 0.01;
+
+/// The lowest exposure value the camera opens to in a scene with a star, far from every body.
+///
+/// **Why this value.** `9.7`, Bevy's own default (`EV100_BLENDER`), which every scene without a star
+/// has: from out there the bodies are dots, and it shows how the light falls off round the star.
+///
+/// **Used by.** [`crate::render::exposure::exposure_at`].
+///
+/// **If you change it.** Lower, and the floor round the star glows wider.
+pub const EXPOSURE_FAR_EV100: f32 = 9.7;
+
+/// How large a body looks when the camera begins to adapt to the light on it, and when it has: its
+/// radius over its distance.
+///
+/// **Why these values.** Chosen: `0.005`, some ten pixels across, a dot with a shape, to `0.05`, a
+/// tenth of the view's height.
+///
+/// **Used by.** [`crate::render::exposure::exposure_at`].
+///
+/// **If you change it.** Closer together, and the light seems to jump as a body is approached.
+pub const EXPOSURE_SUBJECT_RAD: [f32; 2] = [0.005, 0.05];
 
 /// How far a star's light reaches, in world units.
 ///
@@ -638,6 +682,61 @@ pub const MAX_ECLIPSE_OCCLUDERS: usize = 16;
 /// **runtime** error, not a compile error. The app logs an asset-not-found and draws the bodies
 /// untextured or not at all, which is why `cargo run` is part of verifying a change here.
 pub const ECLIPSE_SHADER_PATH: &str = "shaders/eclipse.wgsl";
+
+/// How many places across Saturn's rings their shadow is worked out from.
+///
+/// **Why this value.** `64`: `971` km each, so the Cassini division, `4,833` km wide, is five of them.
+/// A multiple of four, since they go to the shader four to a `vec4`.
+///
+/// **Used by.** [`crate::render::eclipse::EclipseUniform`] and [`crate::render::surfaces`].
+///
+/// **If you change it.** The shader's `RING_SAMPLES` and its array must change with it;
+/// `eclipse_tests` holds them together.
+pub const RING_SAMPLES: usize = 64;
+
+/// Where Saturn's rings begin and end, and Saturn's mean radius, in km.
+///
+/// **Why these values.** The C ring's inner edge and the A ring's outer one, from NASA's Saturnian
+/// Rings Fact Sheet (<https://nssdc.gsfc.nasa.gov/planetary/factsheet/satringfact.html>); the radius
+/// is the one the scenes give Saturn, which its models are in units of.
+///
+/// **Used by.** [`crate::render::surfaces`], for the rings' shadow.
+///
+/// **If you change it.** The rings' model must change with it (`tools/blender/planets.py`);
+/// `surfaces_tests` holds them together.
+pub const SATURN_RINGS_KM: [f64; 3] = [74_658.0, 136_780.0, 58_232.0];
+
+/// How large a body must look before its model and maps are loaded: its radius over its distance.
+///
+/// **Why this value.** `0.002`: about four pixels across in a view `1,080` high and `60°` tall, below
+/// which there is nothing of a map to see. The largest map takes `45 MB` on the GPU.
+///
+/// **Used by.** [`crate::render::surfaces::worth_loading`].
+///
+/// **If you change it.** Larger and the change from ball to model can be seen; smaller and maps are
+/// loaded for dots.
+pub const SURFACE_LOAD_ANGLE_RAD: f32 = 0.002;
+
+/// The most turns a second a body is drawn making.
+///
+/// **Why this value.** Chosen: a quarter of a turn a second can be followed by eye. A true turn is
+/// faster only where the clock is: the Earth's at more than `21,500` times life.
+///
+/// **Used by.** [`crate::render::surfaces::held_back`].
+///
+/// **If you change it.** Past some ten turns a second a body flickers, and near the display's own
+/// rate it may seem to stand still or turn backwards.
+pub const SURFACE_MOST_TURNS_PER_S: f64 = 0.25;
+
+/// How brightly a star with a map glows, as a multiple of it.
+///
+/// **Why this value.** Chosen: `1.5`, as through a filter, where a star without one has
+/// [`STAR_EMISSIVE_SCALE`]. At that the spots and the darker edge would be lost in white.
+///
+/// **Used by.** [`crate::render::surfaces`].
+///
+/// **If you change it.** Only how the Sun looks: what it lights is another number.
+pub const SURFACE_STAR_EMISSIVE: f32 = 1.5;
 
 // ---------------------------------------------------------------------------------------------
 // Rocket transfer — `crate::render::mission`
@@ -1748,13 +1847,13 @@ pub const WATER_JET_SHADER_PATH: &str = "shaders/water_jet.wgsl";
 // ---------------------------------------------------------------------------------------------
 
 /// The shared sky shader, relative to `assets/`: imported by the black hole, binary and wormhole
-/// shaders as `physics_sandbox::sky`.
+/// shaders by this path.
 ///
 /// **Why this value.** Beside the shaders that import it.
 ///
 /// **Used by.** [`crate::render::sky::SkyPlugin`], which loads it so the imports resolve.
 ///
-/// **If you change it.** Move the file with it.
+/// **If you change it.** Move the file with it, and change the `#import` lines of those shaders.
 pub const SKY_SHADER_PATH: &str = "shaders/sky.wgsl";
 
 /// A star's image on the screen, the standard deviation of its Gaussian, pixels.

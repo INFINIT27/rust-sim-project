@@ -1,0 +1,33 @@
+# A spinning black hole, drawn by following light through its curved space.
+# run: 6
+warm 6
+-5 key KeyH
+0 view 0,0,0 0 -10 336 0
+0 drift 4
+0 say A spinning black hole: every ray of light followed through curved space
+6 view 0,0,0 60 -4 200 6
+6 say Edge on: the far side of the disc, bent up over the top
+13 view 0,0,0 100 -55 260 6
+13 say From above
+20 view 0,0,0 150 -8 130 6
+20 say Closer
+26 key KeyO
+26 say O: the horizon itself, outlined inside the shadow
+29 key KeyO
+30 key KeyV
+30 say V: a test pattern in place of the gas, to show how the light is bent
+35 key KeyV
+36 key Escape
+36 say The menu: another sky
+37 move 960 439 0.8
+38.2 click
+39 move 833 315 0.8
+40.2 click
+41 move 939 630 0.8
+42.2 click
+43 move 880 674 0.5
+44 click
+46 key Escape
+46 say The same hole under generated stars
+47 view 0,0,0 200 -12 230 5
+53 end

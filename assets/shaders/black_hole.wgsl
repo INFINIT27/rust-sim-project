@@ -15,7 +15,7 @@
     forward_io::VertexOutput,
     mesh_view_bindings::view,
 }
-#import physics_sandbox::sky::{footprint, real_sky, sky_mode}
+#import "shaders/sky.wgsl"::{footprint, real_sky, sky_mode}
 
 struct BlackHole {
     // xyz = the hole's centre in world units, w = world units per r_g.

@@ -5,7 +5,7 @@
 //! that `render::stream` runs. `Esc` opens the one menu every experiment has
 //! ([`crate::ui::menu`]), whose first page shows the same figures ([`stream_rows`]).
 
-use bevy::prelude::{App, Plugin, Res, Update};
+use bevy::prelude::{App, IntoSystemConfigs, Plugin, Res, Update};
 use bevy_egui::{egui, EguiContexts, EguiPlugin};
 
 use crate::bindings::{key_label, keymap_or_default, Action, KeyMap};
@@ -68,7 +68,7 @@ impl Plugin for StreamHudPlugin {
         if !app.is_plugin_added::<EguiPlugin>() {
             app.add_plugins(EguiPlugin);
         }
-        app.add_systems(Update, stream_hud_system);
+        app.add_systems(Update, stream_hud_system.run_if(crate::ui::hud::hud_shown));
     }
 }
 

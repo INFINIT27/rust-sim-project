@@ -68,7 +68,7 @@ use bevy::gizmos::config::{GizmoConfigGroup, GizmoConfigStore};
 use bevy::gizmos::gizmos::Gizmos;
 use bevy::gizmos::AppGizmoBuilder;
 use bevy::input::{keyboard::KeyCode, ButtonInput};
-use bevy::math::Vec3;
+use bevy::math::{DVec3, Vec3};
 use bevy::reflect::Reflect;
 
 use crate::bindings::{keymap_or_default, Action, KeyMap};
@@ -81,6 +81,7 @@ use crate::render::constants::{
     TRAIL_MAX_TURN_RADIANS, TRAIL_MIN_SAMPLE_SPACING_UNITS, TRAIL_MIN_SPACING_FRACTION,
     TRAIL_MOON_SAMPLES_PER_ORBIT, TRAIL_TAIL_ALPHA, TRAIL_TARGET_SEGMENTS,
 };
+use crate::render::origin::DrawOrigin;
 
 /// The gizmo config group trails are drawn in.
 ///
@@ -133,7 +134,7 @@ pub struct TrailSegment {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrailPath {
     /// Newest first. Front is the body's current position.
-    points: std::collections::VecDeque<Vec3>,
+    points: std::collections::VecDeque<DVec3>,
     /// Distance the body has travelled along its path from the newest committed sample
     /// (`points[1]`) to the live head (`points[0]`). See [`TrailPath::record`].
     head_travel_units: f32,
@@ -184,11 +185,12 @@ impl TrailPath {
     /// path bends and stay sparse where it is straight.
     pub fn record(
         &mut self,
-        point: Vec3,
+        point: impl Into<DVec3>,
         max_length_units: f32,
         min_spacing_units: f32,
         max_samples: usize,
     ) {
+        let point = point.into();
         if !point.is_finite() {
             return;
         }
@@ -210,17 +212,17 @@ impl TrailPath {
             (Some(previous), None) => {
                 if previous != point {
                     self.points.push_front(point);
-                    self.head_travel_units = previous.distance(point);
+                    self.head_travel_units = previous.distance(point) as f32;
                     self.head_turn_radians = 0.0;
-                    self.heading = (point - previous).try_normalize();
+                    self.heading = (point - previous).as_vec3().try_normalize();
                 }
             }
 
             // The usual case. `anchor` is the newest *committed* sample, which the head slides
             // away from until it has earned a sample of its own.
             (Some(head), Some(_)) => {
-                let step = head.distance(point);
-                let direction = (point - head).try_normalize();
+                let step = head.distance(point) as f32;
+                let direction = (point - head).as_vec3().try_normalize();
                 let turn = match (self.heading, direction) {
                     (Some(before), Some(now)) => before.angle_between(now),
                     _ => 0.0,
@@ -270,7 +272,7 @@ impl TrailPath {
         // Walk from the head, accumulating length, and cut where the budget runs out.
         let mut used = 0.0_f32;
         let mut keep = 1_usize;
-        let mut cut_at: Option<Vec3> = None;
+        let mut cut_at: Option<DVec3> = None;
 
         for (near, far) in self
             .points
@@ -278,14 +280,14 @@ impl TrailPath {
             .copied()
             .zip(self.points.iter().copied().skip(1))
         {
-            let span = near.distance(far);
+            let span = near.distance(far) as f32;
 
             if used + span >= max_length_units {
                 let remaining = max_length_units - used;
                 // `span` is at least `remaining` here, and `remaining > 0` unless the budget was
                 // already exhausted exactly — in which case the tail lands on `near`.
                 let fraction = if span > 0.0 { remaining / span } else { 0.0 };
-                cut_at = Some(near + (far - near) * fraction);
+                cut_at = Some(near + (far - near) * f64::from(fraction));
                 break;
             }
 
@@ -303,7 +305,7 @@ impl TrailPath {
     /// The body's current position, or `None` for an empty path.
     #[inline]
     pub fn head(&self) -> Option<Vec3> {
-        self.points.front().copied()
+        self.points.front().map(DVec3::as_vec3)
     }
 
     /// Total path length in world units.
@@ -311,7 +313,7 @@ impl TrailPath {
         self.points
             .iter()
             .zip(self.points.iter().skip(1))
-            .map(|(near, far)| near.distance(*far))
+            .map(|(near, far)| near.distance(*far) as f32)
             .sum()
     }
 
@@ -348,6 +350,17 @@ impl TrailPath {
     /// than being uniformly bright until it does. Returns an empty `Vec` for a path with fewer
     /// than two points.
     pub fn segments(&self, head_alpha: f32, tail_alpha: f32) -> Vec<TrailSegment> {
+        self.segments_from(DVec3::ZERO, head_alpha, tail_alpha)
+    }
+
+    /// [`segments`](Self::segments) with their ends counted from `origin`
+    /// (`render::origin`).
+    pub fn segments_from(
+        &self,
+        origin: DVec3,
+        head_alpha: f32,
+        tail_alpha: f32,
+    ) -> Vec<TrailSegment> {
         let total = self.length_units();
         if self.is_empty() || !total.is_finite() || total <= 0.0 {
             return Vec::new();
@@ -362,13 +375,13 @@ impl TrailPath {
         let mut travelled = 0.0_f32;
 
         for (near, far) in self.points.iter().zip(self.points.iter().skip(1)) {
-            let span = near.distance(*far);
+            let span = near.distance(*far) as f32;
             let from_alpha = alpha_at(travelled);
             travelled += span;
 
             segments.push(TrailSegment {
-                from: *near,
-                to: *far,
+                from: (*near - origin).as_vec3(),
+                to: (*far - origin).as_vec3(),
                 from_alpha,
                 to_alpha: alpha_at(travelled),
             });
@@ -456,7 +469,7 @@ impl Trails {
                 }
             };
             self.paths.entry(id).or_default().record(
-                prop.body.center().as_vec3(),
+                prop.body.center(),
                 length_units,
                 spacing_units,
                 config.max_samples,
@@ -629,6 +642,7 @@ pub fn draw_trails_system(
     config: Res<TrailConfig>,
     scene: Res<Scene>,
     trails: Res<Trails>,
+    origin: Option<Res<DrawOrigin>>,
     mut gizmos: Gizmos<TrailGizmos>,
 ) {
     // In a wormhole a straight line between two places is not where light would show it.
@@ -636,6 +650,7 @@ pub fn draw_trails_system(
         return;
     }
 
+    let origin = DrawOrigin::or_zero(origin.as_deref());
     for (id, path) in trails.iter() {
         debug_assert!(
             path.is_valid(),
@@ -650,7 +665,7 @@ pub fn draw_trails_system(
             continue;
         };
 
-        for segment in path.segments(config.head_alpha, config.tail_alpha) {
+        for segment in path.segments_from(origin, config.head_alpha, config.tail_alpha) {
             gizmos.line_gradient(
                 segment.from,
                 segment.to,

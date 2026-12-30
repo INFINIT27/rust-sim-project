@@ -1,0 +1,30 @@
+# A wormhole between two places, flown through.
+# run: 9
+warm 6
+0 view 0,0,0 0 0 36 0
+0 drift 5
+0 say A wormhole: another sky, seen through a hole in this one
+6 key KeyV
+6 say V: a test pattern, one colour to each side
+9 key KeyV
+10 key Escape
+10 say Its shape, changed as it is drawn
+11 move 960 439 0.7
+12 click
+13 move 962 336 0.7
+14 click
+15 move 894 555 0.7
+16 drag 904 555 1.5
+18 drag 893 555 1.5
+20 move 880 597 0.7
+21 drag 915 597 1.5
+23 drag 880 597 1.5
+25.5 key Escape
+26 view 0,0,0 0 0 14 4
+26 say Through it: the map at the lower right shows where
+30.5 camera free
+31 hold KeyW 1.5
+33 say The other side
+36 hold KeyS 1.5
+36 say ... and back
+40 end
