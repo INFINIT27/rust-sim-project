@@ -27,7 +27,7 @@
 | `cage_tests.rs` | A beam bends and twists as in textbooks; one part with its likeness bears what the whole ring does; without a shell the coils are not held. |
 | `twisters_tests.rs` | What coils beside a tokamak's own are pushed with, and that weaker ones are no way out, as proved in Lean; bent coils' even field is taken off; the twist at an area is read between surfaces. |
 | `endurance_tests.rs` | DEMO's wall wears as published; a gentler burn spares the wall and not the plates; the first tritium comes back only if enough is left over. |
-| `confinement_tests.rs` | SPARC's time by Butt et al. is theirs; all the fits have ITER hold its heat for some seconds. |
+| `confinement_tests.rs` | SPARC's time by Butt et al. is theirs; all the fits have ITER hold its heat for some seconds; Murari et al.'s give their own table of reactors. |
 | `edge_tests.rs` | ARC's leg spreads its heat as published; what a long leg spares, and that it is what is proved in Lean. ITER's edge is as thin as reckoned elsewhere; the neon goes as the simulations do. |
 | `conversion_tests.rs` | The EU's DEMO makes what is published, with water and with helium; helium gives back at its pumps what it gains at the turbine. |
 | `proved.rs` | No tests: `holds` compares a value with what Lean makes of the same formula (`proofs/values.csv`). |

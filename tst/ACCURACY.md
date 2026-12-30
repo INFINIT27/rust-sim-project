@@ -180,6 +180,13 @@ The fusion reactor, gone through on 2026-12-28.
 | `part:Fuel` how many ions fly | `plasma::particles` | `as_many_ions_fly_as_the_plasma_holds` | six deviations of a draw by lot |
 | `part:Fuel` where an ion goes | `plasma::equilibrium` | `an_ion_goes_where_the_exact_field_takes_it` | as that test says |
 | `part:Alphas` where they are born | `plasma::fusion` | `ions_are_born_hot_in_every_direction_and_where_they_should_be` | as that test says |
+| `panel:ripple` the helium a tokamak's coils let out | `fluids::uneven`, `compute::plasma_ions` | `eighteen_coils_hold_iters_helium_and_not_our_slim_ones` | ITER's under `0.75%`, published `0.5` or less; `65` to `90%` of 13-T's is seen in `30 ms`, the rest once in `0.3 s` or is taken to follow. 13-T's with 24 coils (`5%`) and the `12 m` one's (`12%`): not held, seen once |
+| `panel:ripple` the field it flies in | `fluids::uneven` | `its_ions_fly_in_the_field_of_its_own_coils` | 3 mT |
+| `panel:ripple` how uneven that is | `fluids::uneven` | `iters_field_ripples_as_it_is_said_to_and_ours_as_we_say` | ITER's `1.0` to `1.3%`, published "well over 1" |
+| `panel:ripple` what it does to the wall | `reactor_design::helium_on_wall_w_m2` | `what_lost_helium_does_to_the_wall_is_told_where_any_is_lost` | as written; that it lands as unevenly as ITER's is taken, not held |
+| `panel:held` how long other fits say it holds its heat | `plasma::confinement` | `how_sure_each_is_of_feeding_the_grid_is_as_the_readme_has_it` | as written, over the one used |
+| `readme:third` the third's and the fourth's figures | `reactor_compare` | `the_third_and_the_fourth_come_to_what_the_readme_has` | as written |
+| `readme:sure` each run as suits it | `reactor_compare` | `how_sure_each_is_of_feeding_the_grid_is_as_the_readme_has_it` | as written; that no other run is better is from a survey, not held |
 | `part:Neutrons` how many | the fusion power | `as_many_reactions_show_as_the_power_says` | exact, up to the most there is room for |
 | `panel:drive` how long the solenoid lasts if the waves fall short | `plasma::current`, `fluids::pulse` | `what_the_waves_do_not_drive_uses_the_solenoid_up_over_hours` | as that test says; the waves reckoned drive `0.51`, and the best measured `0.35`, which is enough for the third: `only_the_third_burns_without_end_on_waves_no_better_than_measured` |
 | `panel:solenoid` the field its winding is in, and what it bears | `reactor_frame::solenoid_bears` | `the_solenoid_of_the_third_is_strained_far_less_than_iters` | against ITER's by the same sum; what it may bear was not found |

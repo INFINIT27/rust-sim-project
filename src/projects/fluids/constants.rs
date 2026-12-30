@@ -2408,37 +2408,37 @@ pub const REACTOR_SECOND: Figures = Figures {
 
 /// What our third, [`REACTOR_LARGEST`], came to.
 ///
-/// **Why this value.** As [`REACTOR_FIRST`], on 2026-12-28.
+/// **Why this value.** As [`REACTOR_FIRST`], on 2026-12-29, when the helium it loses was first counted.
 ///
 /// **Used by.** As [`REACTOR_FIRST`], beside [`REACTOR_SLIM`].
 ///
 /// **If you change it.** As [`REACTOR_FIRST`].
 pub const REACTOR_THIRD: Figures = Figures {
-    fusion_w: 5.887e8,
-    gain: 4.529,
-    driven: 1.585,
-    grid_w: 2.06e7,
-    plates_w_m2: 8.72e6,
-    neon: 3.495,
-    wall_years: 5.99,
+    fusion_w: 5.691e8,
+    gain: 4.377,
+    driven: 1.570,
+    grid_w: 9.99e6,
+    plates_w_m2: 8.05e6,
+    neon: 3.156,
+    wall_years: 6.19,
     plates_years: 3.5,
 };
 
 /// What our fourth, [`REACTOR_SLIM`], came to.
 ///
-/// **Why this value.** As [`REACTOR_FIRST`], on 2026-12-28.
+/// **Why this value.** As [`REACTOR_THIRD`].
 ///
 /// **Used by.** As [`REACTOR_FIRST`], beside [`REACTOR_STELLARATOR`].
 ///
 /// **If you change it.** As [`REACTOR_FIRST`].
 pub const REACTOR_FOURTH: Figures = Figures {
-    fusion_w: 6.732e8,
-    gain: 5.179,
-    driven: 1.452,
-    grid_w: 6.36e7,
-    plates_w_m2: 8.61e6,
-    neon: 2.67,
-    wall_years: 5.22,
+    fusion_w: 6.153e8,
+    gain: 4.733,
+    driven: 1.409,
+    grid_w: 3.20e7,
+    plates_w_m2: 6.97e6,
+    neon: 2.04,
+    wall_years: 5.72,
     plates_years: 3.5,
 };
 
@@ -2498,7 +2498,9 @@ pub const REACTOR_LARGE_COOLING: f64 = 3.2;
 /// reckoned. `8 T`; a third slimmer than ITER for its size. So slim, its `R/a` is `4.8`: further from the machines the fits used here were made from than our second is.
 ///
 /// Its current, 2026-12-28: `10 MA`, a safety factor of `5`, so that it keeps every margin of [`REACTOR_ENDLESS`] with waves that drive no better than the best measured ([`REACTOR_WAVES_MEASURED_A_W_M2`]; `the_search_with_waves_as_measured`). At the `11.1 MA`
-/// it had before it gives the grid some `137 MW`, not `21`, but would then run its solenoid out in under a day.
+/// it had before it gives the grid some `119 MW`, not `10`, but would then run its solenoid out in under a day.
+///
+/// `0.12` of the helium's energy: as [`REACTOR_SLIM`], whose coils ripple more. `0.03` of it was out in `30 ms` and `0.083` in `300`, still rising. Our first and second let `0.031` and `0.012` out in as long, and are left as they were, at none; so are ITER, whose iron evens its field, and SPARC, whose coils are not ours.
 ///
 /// **Used by.** As [`REACTOR_OWN`].
 ///
@@ -2514,7 +2516,7 @@ pub const REACTOR_LARGEST: Tokamak = Tokamak {
     current_a: 10.0e6,
     coils_twist: 0.0,
     needs_current: true,
-    loses_helium: 0.0,
+    loses_helium: 0.12,
 };
 
 /// Its density (`10²⁰` electrons per cubic metre) and heating (`MW`).
@@ -2589,6 +2591,9 @@ pub const REACTOR_LARGEST_COOLING: f64 = 5.0;
 /// grid most should its plasma hold its heat a tenth worse, with no part of its steel over nine tenths of what it may bear. `9.25 MA` at `7.65 T` are a safety factor of `4` at its edge, less than our others' `5`. More field would fuse more, but
 /// strains coils of [`REACTOR_COIL_FOR`]'s shape past that. Its `R/a` is `5.6`, further yet from the machines the fits used here were made from (some `3`).
 ///
+/// `0.28` of the helium's energy: eighteen coils are far apart on a ring this long, and so its field ripples by `0.5%` at its plasma's outer edge and `1.8%` at its top. `4096` nuclei followed on the GPU through it
+/// ([`uneven`](crate::projects::fluids::uneven)) let `0.21` of theirs out in `30 ms` and `0.26` in `300`, of the second they take to slow down; the rest is **taken** to follow on. The search it is from took it to lose none: with this it drives `1.09` of its current on waves as measured, not `1.13`, and so no longer keeps every margin of [`REACTOR_ENDLESS`]. With twenty-four coils it would lose some `0.05`.
+///
 /// **Used by.** As [`REACTOR_OWN`].
 ///
 /// **If you change it.** As [`REACTOR_OWN`].
@@ -2597,6 +2602,7 @@ pub const REACTOR_SLIM: Tokamak = Tokamak {
     minor_radius_m: 0.55 * 13.0 * 2.0 / 6.2,
     field_t: 7.65,
     current_a: 9.25e6,
+    loses_helium: 0.28,
     ..REACTOR_LARGEST
 };
 
@@ -2778,6 +2784,43 @@ pub const REACTOR_HYBRID_CORNERS: usize = 144;
 ///
 /// **If you change it.** Less, and the rings push the main coils harder.
 pub const REACTOR_HYBRID_CLEAR_M: f64 = 0.1;
+
+/// How many layers of the field there are from one flat coil to the next.
+///
+/// **Why this value.** The ripple is nearly a sine from coil to coil, which sixteen straight lines follow to a fiftieth.
+///
+/// **Used by.** [`uneven`](crate::projects::fluids::uneven).
+///
+/// **If you change it.** Fewer flatten the ripple.
+pub const REACTOR_RIPPLE_LAYERS: usize = 16;
+
+/// How long the pieces a flat coil's inner leg is cut into are, in metres.
+///
+/// **Why this value.** A straight piece's field is exact however long it is: this only keeps corners near enough each other to tell what is close to the coil.
+///
+/// **Used by.** [`uneven::flat_coils`](crate::projects::fluids::uneven::flat_coils).
+///
+/// **If you change it.** Nothing but how near a place may be to the leg.
+pub const REACTOR_RIPPLE_PIECE_M: f64 = 0.5;
+
+/// How many times as hard as if it were spread evenly over the plasma's surface the helium a tokamak loses heats its wall where most of it lands: from and to.
+///
+/// **Why this value.** ITER's: `10 kW/m²` at most, of `0.5%` of `81 MW` in its short run and `0.3%` of `67` in its steady one (G. J. Kramer et al. (2009), "Fusion-born alpha particle ripple loss studies in ITER", PPPL-4363, §IV, read 2026-12-29), over the `683 m²` its plasma's
+/// surface has here. That ours lands as unevenly is **taken**: ITER's ripple is evened by iron, and ours is not, so that it may well be worse.
+///
+/// **Used by.** [`helium_on_wall_w_m2`](crate::projects::fluids::reactor_design::helium_on_wall_w_m2).
+///
+/// **If you change it.** The panel tells a reactor's wall is in danger sooner or later.
+pub const REACTOR_HELIUM_LANDS: (f64, f64) = (17.0, 34.0);
+
+/// The heat a reactor's wall is to bear for ever, in watts a square metre.
+///
+/// **Why this value.** What ITER's is designed for: Kramer et al. (2009), as [`REACTOR_HELIUM_LANDS`]. They have some `0.2 MW/m²` of it taken up by light and neutrons.
+///
+/// **Used by.** The panel, beside what the lost helium brings.
+///
+/// **If you change it.** Nothing but that text.
+pub const REACTOR_WALL_BEARS_W_M2: f64 = 0.5e6;
 
 /// The main coils of Perenna 13-H, our hybrid of the slim tokamak.
 ///

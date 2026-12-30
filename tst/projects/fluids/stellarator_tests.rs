@@ -176,13 +176,12 @@ fn it_holds_its_heat_and_its_density_by_the_published_fits() {
 }
 
 #[test]
-fn no_tokamak_but_the_hybrid_has_a_twist_of_its_coils_or_loses_helium() {
+fn no_tokamak_but_the_hybrid_has_a_twist_of_its_coils() {
     let flat = |m: &ReactorMachine| *m != ReactorMachine::Hybrid;
     for machine in ReactorMachine::TOKAMAKS.into_iter().filter(flat) {
         let asked = ReactorSettings::default().with_machine(machine);
         let d = asked.discharge(800.0);
-        assert_eq!([d.machine.coils_twist, d.machine.loses_helium], [0.0; 2]);
-        assert_eq!(d.flow(8.0).unwrap().escaped_w, 0.0);
+        assert_eq!(d.machine.coils_twist, 0.0);
         // Its density is held to Greenwald's limit, whatever heats it.
         assert_eq!(
             d.machine.density_limit_m3(1.0e6),

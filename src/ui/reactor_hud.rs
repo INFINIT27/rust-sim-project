@@ -19,6 +19,7 @@ use crate::physics_utils::plasma::twisters::safety_with;
 use crate::projects::fluids::constants::{
     REACTOR_DISRUPTION_SLOWED, REACTOR_FIRST, REACTOR_FOURTH, REACTOR_HYBRID_CLOSED_M2,
     REACTOR_HYBRID_GUARDS, REACTOR_LEGS_RADIATE, REACTOR_SALT_C, REACTOR_SECOND, REACTOR_THIRD,
+    REACTOR_WALL_BEARS_W_M2,
 };
 use crate::projects::fluids::protection::{nearest, nearness, Protection};
 use crate::projects::fluids::pulse::{Ending, Pulse, Stage};
@@ -27,7 +28,7 @@ use crate::projects::fluids::reactor::{
     ReactorSettings,
 };
 use crate::projects::fluids::reactor_compare::Figures;
-use crate::projects::fluids::reactor_design::neon_over_iter;
+use crate::projects::fluids::reactor_design::{helium_on_wall_w_m2, neon_over_iter};
 use crate::projects::fluids::reactor_frame::{checks, coil_a, solenoid_bears, Sway};
 use crate::projects::fluids::reactor_magnets::{poloidal_t, toroidal_t, winding_most_t};
 use crate::projects::fluids::reactor_parts::{Harm, Loads};
@@ -638,6 +639,19 @@ pub fn plant_rows(settings: &ReactorSettings, burn: &Burn) -> Vec<SettingsRow> {
             ));
             return rows;
         }
+        if burn.flow.escaped_w > 0.0 {
+            let (least, most) = helium_on_wall_w_m2(&burn.flow, &settings.tokamak());
+            rows.push(row(
+                "Helium let out",
+                format!(
+                    "{:.0}% of its heat, {:.1} to {:.1} MW/m² where most lands; ITER's wall bears {:.1}",
+                    100.0 * settings.tokamak().loses_helium,
+                    least * 1.0e-6,
+                    most * 1.0e-6,
+                    REACTOR_WALL_BEARS_W_M2 * 1.0e-6
+                ),
+            ));
+        }
         let crossing_w = burn.flow.crossing_w(settings.heating_mw * 1.0e6);
         rows.push(row(
             "Cooling them",
@@ -682,10 +696,6 @@ pub fn bent_rows(machine: &Tokamak, q95: f64) -> Vec<SettingsRow> {
         row(
             "Field lines close in",
             format!("{closed_m2:.0} of its {all_m2:.0} m² across"),
-        ),
-        row(
-            "Helium's heat they let out",
-            format!("{:.0}%", 100.0 * machine.loses_helium),
         ),
     ]
 }

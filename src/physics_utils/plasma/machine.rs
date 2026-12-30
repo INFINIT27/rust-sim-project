@@ -30,7 +30,7 @@ pub struct Tokamak {
     pub coils_twist: f64,
     /// Whether it takes a current besides to hold its plasma: so in every tokamak, bent coils or not. Not so in a stellarator.
     pub needs_current: bool,
-    /// The share of their energy that the helium nuclei just made take out of the plasma before they have slowed down, as coils that are bent hold some of them badly. `0` in a tokamak: what one loses is left out.
+    /// The share of their energy that the helium nuclei just made take out of the plasma before they have slowed down, as coils that are bent, or few and far apart, hold some of them badly. `0`: what little is lost is left out.
     pub loses_helium: f64,
 }
 
