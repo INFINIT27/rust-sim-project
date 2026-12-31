@@ -9,6 +9,8 @@ reactor's plasma. The values come from
 published measurements and the methods from published papers, and the tests hold each one to a
 known result.
 
+https://github.com/user-attachments/assets/4f702e6f-45bc-4a35-bb25-ce4a7f92ba3e
+
 ## Setup
 
 1. Install a stable Rust toolchain via [rustup](https://rustup.rs/). The crate needs Rust 1.87 or
