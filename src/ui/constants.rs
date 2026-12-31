@@ -723,3 +723,21 @@ pub const GAS_FRONT_GROWN_SHOWN: f64 = 1.05;
 ///
 /// **If you change it.** Lower, and the icons move as a page is turned.
 pub const REACTOR_STELLARATOR_PAGE_PX: f32 = 430.0;
+
+/// How large a demo's caption is, in logical pixels.
+///
+/// **Why this value.** Chosen: read easily in a film shown at half its size.
+///
+/// **Used by.** [`crate::ui::demo`], which also sets the caption's height from the bottom by it.
+///
+/// **If you change it.** Only how demos look.
+pub const DEMO_CAPTION_PX: f32 = 26.0;
+
+/// How long a key a demo has pressed is shown, in seconds.
+///
+/// **Why this value.** Chosen: long enough to read a letter and look back at the view.
+///
+/// **Used by.** [`crate::ui::demo`].
+///
+/// **If you change it.** Only how demos look.
+pub const DEMO_KEY_SHOWN_S: f32 = 1.4;

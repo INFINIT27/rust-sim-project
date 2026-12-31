@@ -48,6 +48,7 @@ pub mod compute;
 pub mod config;
 pub mod constants;
 pub mod core;
+pub mod demo;
 pub mod fluid;
 pub mod icon;
 pub mod input;
@@ -336,9 +337,20 @@ pub use crate::render::bridge::{sync_scene_to_ecs_system, transform_from};
 
 // Analytic eclipse shadows: the material every body is drawn with, and the geometry behind it.
 pub use crate::render::eclipse::{
-    star_visible_fraction, star_visible_fraction_all, BodyMaterial, EclipseExtension,
-    EclipseUniform,
+    limb_light, ring_light, star_visible_fraction, star_visible_fraction_all, BodyMaterial,
+    EclipseExtension, EclipseUniform,
 };
+
+// The Sun, the planets and their moons drawn from their Blender models, and how each is turned.
+pub use crate::projects::interstellar::attitude::{attitude_of, Attitude};
+pub use crate::render::exposure::{
+    adapt_exposure_system, exposure_at, exposure_ev100, fill_light, starlight_lux, ExposurePlugin,
+};
+pub use crate::render::origin::{
+    count_from_origin_system, drawn_from_the_camera, give_places_system, move_origin_system,
+    DrawOrigin, DrawOriginPlugin,
+};
+pub use crate::render::surfaces::{planets_dir, surface_of, Surface, SurfacesPlugin, SURFACES};
 
 // Performance: the quality-versus-frame-time switches, read from the environment, and the benchmark.
 pub use crate::performance::{
@@ -475,7 +487,7 @@ pub use crate::render::constants::{
 pub use crate::input::camera::{
     apply_camera_settings_system, cycle_camera_speed_system, orbit_camera_system,
     toggle_camera_lock_system, CameraLock, CameraSettings, CameraSpeed, CameraTarget,
-    FreeFlyCameraPlugin, FreeFlyController, Orbit, OwnSpeed,
+    FreeFlyCameraPlugin, FreeFlyController, Orbit, OwnSpeed, Place,
 };
 
 // Keyboard control of the simulation clock: pause, single-step, speed.
@@ -665,3 +677,13 @@ pub use crate::physics_utils::conservation_laws::{
     kinetic_energy_is_conserved, momentum, momentum_is_conserved, perfectly_inelastic_collision_1d,
     restitution_collision_1d, total_kinetic_energy, total_mechanical_energy, total_momentum,
 };
+
+// Demos: the app driven by a script and filmed (`demo`), and what one draws over it.
+pub use crate::demo::constants::{
+    DEMO_EVERY_VAR, DEMO_FRAMES_VAR, DEMO_FRAMES_WAITING, DEMO_FRAME_S, DEMO_VAR,
+};
+pub use crate::demo::player::{eased, key_named, Demo, DemoPlugin, Pose as DemoPose};
+pub use crate::demo::script::{
+    parse as parse_demo, Action as DemoAction, Script as DemoScript, ScriptError, Step as DemoStep,
+};
+pub use crate::ui::demo::{demo_overlay_system, DemoOverlayPlugin};

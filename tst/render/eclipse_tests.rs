@@ -614,3 +614,79 @@ fn the_uniform_is_defaulted_to_no_star() {
     assert_eq!(uniform.count.x, 0);
     assert_eq!(uniform.spheres.len(), MAX_ECLIPSE_OCCLUDERS);
 }
+
+// -----------------------------------------------------------------------
+// Rings, and a star's edge.
+// -----------------------------------------------------------------------
+
+/// A ball of radius 1 at the origin with rings from 2 to 3 that stop half of what falls straight
+/// through, and a star in the direction `elevation` above their plane.
+fn ringed(elevation: f32) -> EclipseUniform {
+    EclipseUniform {
+        star: (Vec3::new(elevation.cos(), elevation.sin(), 0.0) * 1.0e4).extend(1.0),
+        ring_pole: Vec4::new(0.0, 1.0, 0.0, 1.0),
+        ring_edges: Vec4::new(2.0, 3.0, 0.0, 0.0),
+        ring_hides: [Vec4::splat(0.5); crate::render::constants::RING_SAMPLES / 4],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn rings_dim_the_light_that_crosses_them_and_more_when_it_slants() {
+    // Straight down, below the ring: half.
+    let above = ringed(std::f32::consts::FRAC_PI_2);
+    assert!((ring_light(Vec3::new(2.5, -1.0, 0.0), &above) - 0.5).abs() < 1e-3);
+    // Inside them, outside them, and on their own sunny side: all of it.
+    for free in [
+        Vec3::new(1.5, -1.0, 0.0),
+        Vec3::new(3.5, -1.0, 0.0),
+        Vec3::new(2.5, 1.0, 0.0),
+    ] {
+        assert_eq!(ring_light(free, &above), 1.0, "{free}");
+    }
+    // At 30° the way through is twice as long, so a quarter gets through. The crossing is
+    // `tan 60°` further towards the star for each unit below the plane.
+    let slant = ringed(30.0_f32.to_radians());
+    let point = Vec3::new(2.5 - 0.5 * 3.0_f32.sqrt(), -0.5, 0.0);
+    assert!((ring_light(point, &slant) - 0.25).abs() < 1e-3);
+    // Edge on, and with no rings: nothing.
+    assert_eq!(ring_light(point, &ringed(0.0)), 1.0);
+    assert_eq!(ring_light(point, &EclipseUniform::default()), 1.0);
+}
+
+#[test]
+fn a_star_is_darker_at_its_edge() {
+    assert!((limb_light(1.0) - 1.0).abs() < 1e-6);
+    assert!((limb_light(0.0) - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn the_shader_mirrors_the_rings_and_the_edge() {
+    use crate::render::constants::RING_SAMPLES;
+    for fragment in [
+        format!("const RING_SAMPLES: i32 = {RING_SAMPLES};"),
+        format!("ring_hides: array<vec4<f32>, {}>,", RING_SAMPLES / 4),
+        "let along = dot(eclipse.ring_centre.xyz - point, eclipse.ring_pole.xyz) / rise;".into(),
+        "if steepness < 1.0e-4 {".into(),
+        "if along <= 0.0 || along >= 1.0 {".into(),
+        "if radius < inner || radius > outer {".into(),
+        "(radius - inner) / (outer - inner) * f32(RING_SAMPLES) - 0.5".into(),
+        "return pow(max(1.0 - hides, 0.0), 1.0 / steepness);".into(),
+        "return 0.3 + 0.93 * mu - 0.23 * mu * mu;".into(),
+    ] {
+        assert!(SHADER.contains(&fragment), "the shader lacks `{fragment}`");
+    }
+}
+
+/// A shadow takes the star's light and nothing else, or it would be darker than the night side: the
+/// rings' on Saturn once was.
+#[test]
+fn a_shadow_stops_only_the_star_s_light() {
+    for fragment in [
+        "let fill = min(fill_light(pbr_input), out.color.rgb);",
+        "fill + (out.color.rgb - fill) * visible",
+    ] {
+        assert!(SHADER.contains(fragment), "the shader lacks `{fragment}`");
+    }
+    assert!(!SHADER.contains("out.color.rgb * visible"));
+}

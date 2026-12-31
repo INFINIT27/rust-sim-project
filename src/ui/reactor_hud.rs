@@ -957,13 +957,13 @@ impl Plugin for ReactorHudPlugin {
                 Update,
                 (
                     reactor_focus_system,
-                    reactor_hud_system,
-                    reactor_cutaway_system,
+                    reactor_hud_system.run_if(crate::ui::hud::hud_shown),
+                    reactor_cutaway_system.run_if(crate::ui::hud::hud_shown),
                     reactor_banner_system,
-                    stellarator_hud_system,
-                    stellarator_cuts_system,
+                    stellarator_hud_system.run_if(crate::ui::hud::hud_shown),
+                    stellarator_cuts_system.run_if(crate::ui::hud::hud_shown),
                     stellarator_banner_system,
-                    reactor_charts_system,
+                    reactor_charts_system.run_if(crate::ui::hud::hud_shown),
                 )
                     .chain(),
             );

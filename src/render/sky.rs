@@ -216,7 +216,7 @@ mod uniform {
     use bevy::math::{Mat3, UVec4, Vec4};
     use bevy::render::render_resource::ShaderType;
 
-    /// The sky as the shader reads it (`physics_sandbox::sky`'s `Sky`).
+    /// The sky as the shader reads it (`sky.wgsl`'s `Sky`).
     #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
     pub struct SkyUniform {
         /// World axes to the near sky's ICRS ones ([`super::sky_from_world`]).
@@ -328,7 +328,7 @@ pub struct LoadedSky {
 /// The sky's textures, as every ray-marching material binds them, and what they hold.
 #[derive(Resource, Clone, Debug)]
 pub struct SkyAssets {
-    /// `physics_sandbox::sky`, kept loaded so the shaders' imports resolve.
+    /// `sky.wgsl`, kept loaded so the shaders' imports resolve.
     pub shader: Handle<Shader>,
     /// The Milky Way: a cube map with mips, `Rgb9e5Ufloat`.
     pub milkyway: Handle<Image>,

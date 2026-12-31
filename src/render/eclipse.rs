@@ -64,7 +64,7 @@ use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
 use bevy::reflect::TypePath;
 use bevy::render::render_resource::{AsBindGroup, ShaderRef};
 
-use crate::render::constants::ECLIPSE_SHADER_PATH;
+use crate::render::constants::{ECLIPSE_SHADER_PATH, RING_SAMPLES};
 
 /// The material every body is drawn with: Bevy's `StandardMaterial`, plus the eclipse test.
 ///
@@ -86,7 +86,7 @@ mod uniform {
     use bevy::math::{UVec4, Vec4};
     use bevy::render::render_resource::ShaderType;
 
-    use crate::render::constants::MAX_ECLIPSE_OCCLUDERS;
+    use crate::render::constants::{MAX_ECLIPSE_OCCLUDERS, RING_SAMPLES};
 
     /// The star and the occluders, as the shader sees them.
     ///
@@ -110,6 +110,14 @@ mod uniform {
         /// ignored. See [`MAX_ECLIPSE_OCCLUDERS`] for what happens when a scene has more bodies than
         /// this.
         pub spheres: [Vec4; MAX_ECLIPSE_OCCLUDERS],
+        /// `xyz` is the pole of the rings round this body, `w` is `1` if it has any.
+        pub ring_pole: Vec4,
+        /// `xyz` is the body's centre, for its rings.
+        pub ring_centre: Vec4,
+        /// `x` and `y` are the rings' inner and outer radius, in world units.
+        pub ring_edges: Vec4,
+        /// How much of the light straight through them the rings stop, in even steps outward.
+        pub ring_hides: [Vec4; RING_SAMPLES / 4],
     }
 
     impl Default for EclipseUniform {
@@ -122,6 +130,10 @@ mod uniform {
                 star: Vec4::ZERO,
                 count: UVec4::ZERO,
                 spheres: [Vec4::ZERO; MAX_ECLIPSE_OCCLUDERS],
+                ring_pole: Vec4::ZERO,
+                ring_centre: Vec4::ZERO,
+                ring_edges: Vec4::ZERO,
+                ring_hides: [Vec4::ZERO; RING_SAMPLES / 4],
             }
         }
     }
@@ -232,6 +244,55 @@ pub fn star_visible_fraction_all(
         .map(|sphere| star.visible_past(point, sphere.truncate(), sphere.w))
         .product::<f32>()
         .clamp(0.0, 1.0)
+}
+
+/// How much of the star's light gets to `point` through the rings round a body, `0` to `1`: the
+/// shader's `ring_light`, off the same uniform.
+///
+/// Where the line to the star crosses the rings' plane inside them, they stop `hides` of light that
+/// falls straight through, and more of light that slants: `(1 − hides)^(1/|μ|)`, with `μ` the cosine
+/// from their pole (the Beer–Lambert law, a layer's path growing as `1/μ`). The star is taken as a
+/// point.
+pub fn ring_light(point: Vec3, uniform: &EclipseUniform) -> f32 {
+    let pole = uniform.ring_pole.truncate();
+    if uniform.ring_pole.w <= 0.0 {
+        return 1.0;
+    }
+    let to_star = uniform.star.truncate() - point;
+    let centre = uniform.ring_centre.truncate();
+    let rise = to_star.dot(pole);
+    let steepness = rise.abs() / to_star.length();
+    if steepness.is_nan() || steepness < 1.0e-4 {
+        return 1.0;
+    }
+    let along = (centre - point).dot(pole) / rise;
+    if along <= 0.0 || along >= 1.0 {
+        return 1.0;
+    }
+    let radius = (point + to_star * along - centre).length();
+    let (inner, outer) = (uniform.ring_edges.x, uniform.ring_edges.y);
+    if radius < inner || radius > outer {
+        return 1.0;
+    }
+    let hides_at = |k: i32| {
+        let k = k.clamp(0, RING_SAMPLES as i32 - 1) as usize;
+        uniform.ring_hides[k / 4][k % 4]
+    };
+    let place = (radius - inner) / (outer - inner) * RING_SAMPLES as f32 - 0.5;
+    let below = place.floor();
+    let low = hides_at(below as i32);
+    let hides = low + (hides_at(below as i32 + 1) - low) * (place - below);
+    (1.0 - hides).max(0.0).powf(1.0 / steepness)
+}
+
+/// How bright the Sun is where its surface is seen at the cosine `mu` from straight down, over its
+/// middle: the shader's `limb_light`.
+///
+/// `I(ψ)/I(0) = 0.3 + 0.93 cos ψ − 0.23 cos² ψ`, for light of `550 nm`:
+/// <https://en.wikipedia.org/wiki/Limb_darkening>, which takes it from Cox, *Allen's Astrophysical
+/// Quantities* (2000), not read. Every colour is darkened alike, where blue truly fades more.
+pub fn limb_light(mu: f32) -> f32 {
+    0.3 + 0.93 * mu - 0.23 * mu * mu
 }
 
 /// How far below `cos(α + β)` the separation's cosine must fall before the discs are taken to miss

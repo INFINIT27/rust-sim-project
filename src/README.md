@@ -1,12 +1,12 @@
 # `src/` — crate sources
 
 > **Purpose:** The crate root (`lib.rs`, `main.rs`), the files shared by every layer
-> (`constants.rs`, `bindings.rs`, `icon.rs`), and the map of the fourteen layer directories.
+> (`constants.rs`, `bindings.rs`, `icon.rs`), and the map of the fifteen layer directories.
 > **Edit here to:** add a layer, change the window or app wiring, add a key binding, add a
 > constant two layers read, or re-export a new public item.
 > **Not here:** anything a single layer owns. Find the layer in the table below.
 
-The `physics-sandbox` crate root and its fourteen layer directories. Every layer is a
+The `physics-sandbox` crate root and its fifteen layer directories. Every layer is a
 module directory with its own `README.md`; this file explains how they relate
 and where a new one would go.
 
@@ -14,7 +14,7 @@ and where a new one would go.
 
 | Path | Job |
 | --- | --- |
-| `lib.rs` | Crate root. Declares the fourteen layers and re-exports every public item at the crate root. |
+| `lib.rs` | Crate root. Declares the fifteen layers and re-exports every public item at the crate root. |
 | `constants.rs` | Constants read by **more than one layer** — the unit scale, the shipped scene's configuration, the key-binding table — plus the window values `main.rs` owns. |
 | `bindings.rs` | The key bindings as *data*: `Action`, the `KeyMap` resource every input system reads keys through, `BindingGroup`, `KeyBinding`, key names, and the rows `--help` and the `Esc` menu both draw. Above every layer because several layers need it and none may import another. |
 | `icon.rs` | The window's icon: `logo_rgba` draws the logo (`assets/logo.svg`) from its own shapes in smoothed pixels, and `WindowIconPlugin` sets it on every window, the taskbar's icon included on Windows. Above every layer because both apps' windows take it. |
@@ -32,6 +32,7 @@ and where a new one would go.
 | `spacecraft/` | What a craft is, the fleet the menu chooses from, the kind of trip (land, or loop round and return), planning a flight (the least-energy transfer by default), flying it, and its report. Above `core`, Bevy-free but for `bevy::math`. |
 | `sky/` | The real sky's data: NASA's Milky Way maps and the Hipparcos and Tycho-2 stars, downloaded and made into `assets/sky/` by the `fetch-sky` binary (`bin/fetch_sky.rs`), and read back by `render::sky`. Bevy-free but for `bevy::math`. |
 | `bin/fetch_sky.rs` | The `fetch-sky` binary: `cargo run --release --bin fetch-sky [4k] [8k] [16k] [all]`. |
+| `demo/` | The app driven by a script and filmed: `RGA_DEMO` plays one of [`demos/`](../demos/README.md). |
 | `performance/` | The `RGA_*` switches that trade image quality for frame time (anti-aliasing, floor eclipse, vsync), the frame-time benchmark, and the measurements behind each default. |
 | `config/` | Reads `config/*.toml` at startup into the resources the other layers own: the fleet, camera tuning, crosshair, compass, arrival pop-up, trails, performance switches. Above every other layer, beside `main.rs`. |
 

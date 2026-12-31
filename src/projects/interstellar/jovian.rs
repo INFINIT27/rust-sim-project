@@ -75,8 +75,8 @@
 //! inclinations under `0.5°`, both small, but Io's eccentricity is forcibly maintained *by* the
 //! resonance and is the reason Io is volcanic. Starting phases are arbitrary rather than an
 //! ephemeris — see [`JOVIAN_MOONS`]. No tidal heating, no oblateness (Jupiter's `J₂` is what
-//! actually drives the resonance's precession), no Jupiter rotation, and no other moons: the
-//! remaining ~91 are all under `0.001%` of Jupiter's mass combined.
+//! actually drives the resonance's precession) in the forces, though it is drawn, and no other
+//! moons: the remaining ~91 are all under `0.001%` of Jupiter's mass combined.
 
 pub use bevy::math::{Quat, Vec3};
 

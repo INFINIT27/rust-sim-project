@@ -2,7 +2,8 @@
 //!
 //! The HUD is everything drawn over the view to read it by: the debug panel and the mission
 //! readout ([`super::overlay`]), the crosshair ([`super::crosshair`]), the compass
-//! ([`super::compass`]), and the `B` picker ([`super::placement`]). [`Action::ToggleHud`] (`H`)
+//! ([`super::compass`]), the `B` picker ([`super::placement`]), and the panels of the fluids and the
+//! reactors ([`super::stream_hud`], [`super::gas_hud`], [`super::reactor_hud`]). [`Action::ToggleHud`] (`H`)
 //! hides all of it at once, for a clean view or a screenshot, and shows it again.
 //!
 //! The debug panel is also off until asked for: [`DebugPanel`] starts hidden, and the `Esc`
@@ -10,7 +11,7 @@
 //!
 //! Each of those panels' systems runs only while [`hud_shown`]. The `Esc` menu and the arrival
 //! pop-up are not HUD: the menu is how settings are changed, and the pop-up holds the cursor until
-//! it is dismissed, so hiding either would leave the user stuck.
+//! it is dismissed, so hiding either would leave the user stuck. A reactor's warnings stay too.
 
 use bevy::app::{App, Plugin, Update};
 use bevy::ecs::system::{Res, ResMut, Resource};

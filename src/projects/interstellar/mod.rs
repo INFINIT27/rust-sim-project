@@ -74,6 +74,7 @@
 //! the overlay would build one directly and never touch the parser — which is why the
 //! parse returns data rather than doing anything.
 
+pub mod attitude;
 pub mod binary_black_hole;
 pub mod black_hole;
 pub mod catalog;

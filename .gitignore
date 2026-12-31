@@ -22,3 +22,8 @@ notes.md
 # Note: Cargo.lock is committed on purpose. This is an application, and the lockfile pins the
 # exact Bevy build the tests and measurements were taken with.
 # Note: tst/**/proptest-regressions/ is committed on purpose. See tst/README.md.
+
+# NASA, USGS and Hubble maps the planets are made from (tools/blender/planets.py).
+/assets/planets/download/
+# The same as a Blender file, for looking at: 17 MB, made anew by the same script.
+/assets/planets/planets.blend

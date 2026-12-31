@@ -78,6 +78,7 @@ use crate::render::constants::{
 };
 use crate::render::eclipse::{BodyMaterial, EclipseExtension, EclipseUniform};
 use crate::render::mission::Mission;
+use crate::render::origin::DrawOrigin;
 use crate::render::trail::{TrailConfig, Trails};
 use crate::time::observer::ObserverClock;
 use crate::time::simulation::{clamp_real_step, SimulationClock};
@@ -731,7 +732,9 @@ pub fn update_eclipse_occluders_system(
     settings: Option<Res<PerformanceSettings>>,
     mut materials: ResMut<Assets<BodyMaterial>>,
     bodies: Query<(&MirroredBody, &Handle<BodyMaterial>)>,
+    origin: Option<Res<DrawOrigin>>,
 ) {
+    let origin = DrawOrigin::or_zero(origin.as_deref());
     let floor_eclipse = settings.map_or_else(
         || PerformanceSettings::default().floor_eclipse,
         |settings| settings.floor_eclipse,
@@ -744,7 +747,9 @@ pub fn update_eclipse_occluders_system(
         .iter()
         .find(|(_, prop)| prop.is_luminous())
         .and_then(|(id, prop)| match &prop.body {
-            Body::Sphere { radius, .. } => Some((id, prop.body.center().as_vec3(), *radius)),
+            Body::Sphere { radius, .. } => {
+                Some((id, (prop.body.center() - origin).as_vec3(), *radius))
+            }
             _ => None,
         });
 
@@ -759,7 +764,7 @@ pub fn update_eclipse_occluders_system(
         .filter(|(id, _)| *id != star_id)
         .filter_map(|(id, prop)| match &prop.body {
             Body::Sphere { radius, .. } if *radius > 0.0 => {
-                Some((id, prop.body.center().as_vec3().extend(*radius)))
+                Some((id, (prop.body.center() - origin).as_vec3().extend(*radius)))
             }
             _ => None,
         })
@@ -783,7 +788,7 @@ pub fn update_eclipse_occluders_system(
         let mut uniform = EclipseUniform {
             star: star_centre.extend(star_radius),
             count: UVec4::ZERO,
-            spheres: [Vec4::ZERO; MAX_ECLIPSE_OCCLUDERS],
+            ..EclipseUniform::default()
         };
 
         let mut written = 0;

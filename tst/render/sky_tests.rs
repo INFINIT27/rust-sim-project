@@ -356,7 +356,17 @@ fn the_shader_mirrors_its_twin() {
     ))
     .expect("the shader exists");
     assert!(SKY_SHADER_PATH.ends_with("sky.wgsl"));
-    assert!(shader.contains("#define_import_path physics_sandbox::sky"));
+    // Imported by its path, which Bevy waits for. By a name it does not: once in some twenty starts
+    // the sky came too late and the hole stayed dark.
+    assert!(!shader.contains("#define_import_path"));
+    for name in ["black_hole", "binary_black_hole", "wormhole"] {
+        let path = format!("{}/assets/shaders/{name}.wgsl", env!("CARGO_MANIFEST_DIR"));
+        let importer = std::fs::read_to_string(path).unwrap();
+        assert!(
+            importer.contains(&format!("#import \"{SKY_SHADER_PATH}\"::{{")),
+            "{name}"
+        );
+    }
     let mut from = 0;
     for function in [
         "fn tangent_basis(",

@@ -61,7 +61,7 @@ heavy-tests = []
 # The code is written against Bevy 0.14's API (`PbrBundle`, `Camera3dBundle`, `SmaaSettings`).
 # Default features include `smaa_luts` and `tonemapping_luts`, which `src/performance/` and the
 # renderer rely on.
-bevy = "0.14"
+bevy = { version = "0.14", features = ["jpeg"] }
 # The `bevy_egui` line that targets Bevy 0.14. `src/ui/` is the only module that imports it.
 bevy_egui = "0.28"
 serde = { version = "1.0.229", features = ["derive"] }

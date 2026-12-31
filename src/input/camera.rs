@@ -33,7 +33,7 @@ use bevy::ecs::query::{Has, With};
 use bevy::ecs::system::{Query, Res, Resource};
 use bevy::input::mouse::MouseMotion;
 use bevy::input::{keyboard::KeyCode, mouse::MouseButton, ButtonInput};
-use bevy::math::{EulerRot, Quat, Vec3};
+use bevy::math::{DVec3, EulerRot, Quat, Vec3};
 
 use crate::time::observer::ObserverClock;
 
@@ -349,6 +349,7 @@ type Panels<'w> = (
 /// capture was released (or lost) don't suddenly snap the camera when
 /// the user re-captures. The *consumption* is unconditional; the
 /// *application* to yaw/pitch is gated by the capture check.
+#[allow(clippy::type_complexity)]
 pub fn free_fly_camera_system(
     clock: Res<ObserverClock>,
     (keys, keymap): (Res<ButtonInput<KeyCode>>, Option<Res<KeyMap>>),
@@ -359,7 +360,12 @@ pub fn free_fly_camera_system(
     mut mouse_motion: EventReader<MouseMotion>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut camera: Query<
-        (&mut FreeFlyController, &mut Transform, Option<&CameraLock>),
+        (
+            &mut FreeFlyController,
+            &mut Transform,
+            Option<&CameraLock>,
+            Option<&mut Place>,
+        ),
         With<Camera3d>,
     >,
 ) {
@@ -367,7 +373,7 @@ pub fn free_fly_camera_system(
     // the "no camera yet" case (e.g. during the first frame before
     // `spawn_scene_entities` has run under some plugin orderings) —
     // bail out silently rather than panic.
-    let Ok((mut controller, mut transform, lock)) = camera.get_single_mut() else {
+    let Ok((mut controller, mut transform, lock, mut place)) = camera.get_single_mut() else {
         // Still drain mouse motion so stale deltas don't pile up.
         mouse_motion.clear();
         return;
@@ -560,7 +566,9 @@ pub fn free_fly_camera_system(
         // second would move the camera two and a half units in one tick, which reads as
         // a teleport. This is the observer's clock, so it is unaffected by the
         // simulation being paused or rescaled — you can fly around a frozen experiment.
-        transform.translation += delta.normalize() * speed * clock.motion_step_seconds();
+        let step = delta.normalize() * speed * clock.motion_step_seconds();
+        let at = Place::of(place.as_deref(), &transform) + step.as_dvec3();
+        Place::put(place.as_deref_mut(), &mut transform, at);
     }
 }
 
@@ -656,6 +664,43 @@ pub struct Orbit {
     pub target: Entity,
     /// Distance from the target's centre to the camera, in world units.
     pub distance: f32,
+}
+
+/// Where something is in the scene, in double precision, beside its `Transform`.
+///
+/// A `Transform` is in single precision, which at Saturn steps by 120 km: a camera near it, or
+/// Saturn itself, would move in jumps. What moves the camera writes both; what draws reads this one
+/// (`render::origin`). Whatever writes only the `Transform` is still believed, by [`Place::of`].
+#[derive(Component, Debug, Default, Copy, Clone, PartialEq)]
+pub struct Place {
+    at: DVec3,
+    written: Vec3,
+}
+
+impl Place {
+    /// A place not yet written to any `Transform`.
+    pub fn new(at: DVec3) -> Self {
+        Self {
+            at,
+            written: at.as_vec3(),
+        }
+    }
+
+    /// Where the entity of `transform` is: this place, unless something has moved the `Transform`
+    /// since it was written.
+    pub fn of(place: Option<&Self>, transform: &Transform) -> DVec3 {
+        place
+            .filter(|place| place.written == transform.translation)
+            .map_or_else(|| transform.translation.as_dvec3(), |place| place.at)
+    }
+
+    /// Put the entity at `at`, in its `Transform` and in its place if it has one.
+    pub fn put(place: Option<&mut Self>, transform: &mut Transform, at: DVec3) {
+        transform.translation = at.as_vec3();
+        if let Some(place) = place {
+            *place = Self::new(at);
+        }
+    }
 }
 
 /// The camera's lock state. `None` is free flight.
@@ -781,17 +826,19 @@ pub fn toggle_camera_lock_system(
 ///
 /// The camera keeps following while the `Esc` menu is open, because following is not input, but
 /// scroll is ignored there, and while a pop-up is open.
+#[allow(clippy::type_complexity)]
 pub fn orbit_camera_system(
     menu: Option<Res<MenuState>>,
     popup: Option<Res<PopupState>>,
     mut wheel: EventReader<MouseWheel>,
-    targets: Query<&Transform, TargetFilter>,
+    targets: Query<(&Transform, Option<&Place>), TargetFilter>,
     mut camera: Query<
         (
             &FreeFlyController,
             &mut CameraLock,
             &mut Transform,
             Option<&Projection>,
+            Option<&mut Place>,
         ),
         With<Camera3d>,
     >,
@@ -803,13 +850,14 @@ pub fn orbit_camera_system(
         lines
     };
 
-    let Ok((controller, mut lock, mut transform, projection)) = camera.get_single_mut() else {
+    let Ok((controller, mut lock, mut transform, projection, mut place)) = camera.get_single_mut()
+    else {
         return;
     };
     let Some(orbit) = lock.0.as_mut() else {
         return;
     };
-    let Ok(target) = targets.get(orbit.target) else {
+    let Ok((target, target_place)) = targets.get(orbit.target) else {
         lock.0 = None;
         return;
     };
@@ -826,7 +874,9 @@ pub fn orbit_camera_system(
 
     transform.rotation =
         controller.frame * Quat::from_euler(EulerRot::YXZ, controller.yaw, controller.pitch, 0.0);
-    transform.translation = target.translation - transform.forward().as_vec3() * orbit.distance;
+    let back = transform.forward().as_vec3() * orbit.distance;
+    let at = Place::of(target_place, target) - back.as_dvec3();
+    Place::put(place.as_deref_mut(), &mut transform, at);
 }
 
 pub struct FreeFlyCameraPlugin;

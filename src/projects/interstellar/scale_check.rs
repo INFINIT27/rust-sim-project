@@ -192,8 +192,9 @@ pub fn scale_check() -> Experiment {
         max: Vec3::new(length, 2.0 * tallest, tallest),
     });
 
+    let mut names = BodyNames::default();
     for (row, centre) in rows.iter().zip(&centres) {
-        scene.add(Prop::immovable(Body::Sphere {
+        let id = scene.add(Prop::immovable(Body::Sphere {
             pose: Pose {
                 position: centre.as_dvec3(),
                 rotation: Quat::IDENTITY,
@@ -201,6 +202,7 @@ pub fn scale_check() -> Experiment {
             radius: radius_units(row.radius_m),
             color: row.color,
         }));
+        names.insert(id, row.name);
     }
 
     // Framed on the row's centre, at the Sun's own centre height — so the Sun fills the left of
@@ -224,7 +226,7 @@ pub fn scale_check() -> Experiment {
             launches: false,
             general_lighting: true,
         },
-        names: BodyNames::default(),
+        names,
     }
 }
 

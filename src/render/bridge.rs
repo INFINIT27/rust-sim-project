@@ -15,6 +15,7 @@ use bevy::ecs::query::Without;
 use bevy::prelude::{Quat, Query, Res, Transform, Vec3};
 
 use crate::core::scene::{Body, Scene};
+use crate::input::camera::Place;
 use crate::render::plugin::MirroredBody;
 
 /// Map a `Body` to the `bevy::prelude::Transform` used to render it.
@@ -133,9 +134,9 @@ pub fn transform_from(body: &Body) -> Transform {
 /// `Scene::get` implementation without touching this system.
 pub fn sync_scene_to_ecs_system(
     scene: Res<Scene>,
-    mut query: Query<(&MirroredBody, &mut Transform), Without<Camera3d>>,
+    mut query: Query<(&MirroredBody, &mut Transform, Option<&mut Place>), Without<Camera3d>>,
 ) {
-    for (MirroredBody(id), mut transform) in &mut query {
+    for (MirroredBody(id), mut transform, place) in &mut query {
         // `Option::map` would be tidier but would force a borrow of
         // `transform` through the closure; the explicit `if let` keeps
         // the mutable borrow scoped to the assignment. `scene.get`
@@ -148,6 +149,9 @@ pub fn sync_scene_to_ecs_system(
         // layer stays unaware of them.
         if let Some(prop) = scene.get(*id) {
             *transform = transform_from(&prop.body);
+            if let Some(mut place) = place {
+                *place = Place::new(prop.body.center());
+            }
         }
         // Requirement 9.2: when `scene.get(id) == None`, leave the
         // entity's `Transform` unchanged. No code needed — we simply
