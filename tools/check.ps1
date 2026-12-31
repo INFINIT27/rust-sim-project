@@ -1,5 +1,5 @@
 # Builds the package and checks it, stopping at the first check that fails: what to run before a
-# push. GitHub runs only the formatting, the lints and the physics tests.
+# push. GitHub runs only the formatting, the lints, the physics tests and the proofs.
 #
 #   powershell -ExecutionPolicy Bypass -File tools/check.ps1
 #   powershell -ExecutionPolicy Bypass -File tools/check.ps1 -Heavy   # the tests of minutes too

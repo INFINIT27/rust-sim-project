@@ -89,7 +89,7 @@ cargo test
 ```
 
 The tests need no window. Those that open a GPU (`*_gpu_tests.rs`) fail on a machine without one;
-`cargo test --no-default-features` leaves them out. GitHub runs only the physics tests; the full
+`cargo test --no-default-features` leaves them out. GitHub runs only the physics tests and the proofs; the full
 checks, to pass before every push, are `tools/check.ps1` ([`CONTRIBUTING.md`](CONTRIBUTING.md#before-every-push-the-full-checks)).
 
 ## Where the details are

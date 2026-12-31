@@ -32,9 +32,9 @@ A change to `assets/shaders/eclipse.wgsl` is not verified by the tests alone. Se
 ## Before every push: the full checks
 
 **GitHub runs only the critical checks**, to keep its use down: formatting, lints and the physics tests
-(`physics_utils`), in one job, on every push to `main` and every pull request into it
+(`physics_utils`) in one job, and the Lean proofs in another, on every push to `main` and every pull request into it
 ([`.github/workflows/rust.yml`](.github/workflows/rust.yml)). **Your machine is the only place the rest run**: the
-other unit tests, the GPU ones, the integration and doc tests, the accuracy ledger, and the Lean proofs. So
+other unit tests, the GPU ones, the integration and doc tests, and the accuracy ledger. So
 build and check with this, and push only if it passes:
 
 ```powershell

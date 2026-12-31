@@ -1,8 +1,8 @@
 # The critical checks, on every push to `main` and every pull request into it: formatting, lints and
-# the physics tests, in one job. Everything else (the other unit tests, the GPU and heavy tests, the
-# integration and doc tests, the Lean proofs) runs locally before a push, by `tools/check.ps1`; see
-# CONTRIBUTING.md. A failure marks the commit with a red cross on GitHub and emails the author;
-# nothing is deployed or changed.
+# the physics tests in one job, and the Lean proofs, which take half a minute, in another. Everything
+# else (the other unit tests, the GPU and heavy tests, the integration and doc tests) runs locally
+# before a push, by `tools/check.ps1`; see CONTRIBUTING.md. A failure marks the commit with a red cross
+# on GitHub and emails the author; nothing is deployed or changed.
 name: Rust
 
 on:
@@ -71,3 +71,27 @@ jobs:
         cargo test --locked --no-default-features --lib physics_utils:: -- --list --format terse > physics.txt
         grep -c '^physics_utils::.*: test$' physics.txt
         cargo test --locked --no-default-features --lib physics_utils::
+
+  # The Lean proofs of the reactor's formulas, and that the values the Rust tests are held to are theirs.
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: proofs
+
+    steps:
+    - uses: actions/checkout@v4
+
+    # `elan` is Lean's rustup: it fetches the version in proofs/lean-toolchain.
+    - name: Install Lean
+      run: |
+        curl -sSfL https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz | tar xz
+        ./elan-init -y --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+    - name: Proofs
+      run: lake build --wfail
+
+    - name: Values
+      run: lake exe values | diff --strip-trailing-cr - values.csv
