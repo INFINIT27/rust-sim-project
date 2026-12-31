@@ -36,7 +36,8 @@ use physics_sandbox::{
     PerformancePlugin, PerformanceSettings, PickerPlugin, PlacementInputPlugin,
     PlacementPanelPlugin, PlacementPlugin, ReactorHudPlugin, ReactorViewPlugin, ScenePlugin,
     Selection, Showing, ShowingPlugin, SimulationControlsPlugin, StreamGpuPlugin, StreamHudPlugin,
-    StreamViewPlugin, SurfacesPlugin, TrailPlugin, WormholeMapPlugin, WormholeViewPlugin,
+    StreamViewPlugin, SurfacesPlugin, TrailPlugin, WeatherPlugin, WormholeMapPlugin,
+    WormholeViewPlugin,
 };
 
 fn main() {
@@ -249,6 +250,8 @@ fn run(
     .add_plugins(ScenePlugin::new(selection))
     // The Sun, the planets and their moons, in place of the plain balls `ScenePlugin` makes.
     .add_plugins(SurfacesPlugin)
+    // The Earth's clouds, carried by winds worked out as they go.
+    .add_plugins(WeatherPlugin)
     // The camera adapts to the light of the scene's star.
     .add_plugins((ExposurePlugin, DrawOriginPlugin))
     // The tracing grid goes after `ScenePlugin`, which inserts the `Scene` the grid

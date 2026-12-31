@@ -27,3 +27,7 @@ notes.md
 /assets/planets/download/
 # The same as a Blender file, for looking at: 17 MB, made anew by the same script.
 /assets/planets/planets.blend
+# The stream's ground as a Blender file, 21 MB, made anew by tools/blender/stream.py.
+/assets/stream/stream.blend
+# And the creek's, 38 MB, by tools/blender/creek.py.
+/assets/creek/creek.blend

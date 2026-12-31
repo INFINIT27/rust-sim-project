@@ -1,7 +1,8 @@
-# `tools/blender/` — the gas experiment's shapes, the fusion reactor and the planets, modelled in Blender
+# `tools/blender/` — the gas experiment's shapes, the fusion reactor, the planets and the grounds of the stream and the creek, modelled in Blender
 
 > **Purpose:** makes every built-in shape of `experiment_13`, and `experiment_14`'s reactor, written to
-> [`assets/models/`](../../assets/README.md), and the planets, to [`assets/planets/`](../../assets/planets/README.md).
+> [`assets/models/`](../../assets/README.md), the planets, to [`assets/planets/`](../../assets/planets/README.md),
+> and the grounds of `experiment_11` and `experiment_12`, to `assets/stream/` and `assets/creek/`.
 > **Edit here to:** change a shape, its materials, or add one.
 > **Not here:** reading the models (`src/fluid/gas_mesh.rs`) and placing them in the wind
 > (`src/projects/fluids/gas.rs`).
@@ -43,6 +44,29 @@ in `assets/planets/download/`, under the names in its `MAPS` (`sh tools/blender/
 `build_planets(root)`: half a minute. It averages each map down in linear light, turns it to start at
 `180°` west, fills what was never mapped from round it, and brings its mean colour to the body's measured
 one. Shapes are the IAU's ellipsoids, the Moon's and Mars's with their measured heights.
+
+## The stream's ground
+
+`stream.py` models `60 × 14 m` of a gravel stream: its bends, cut banks and gravel bars, a ledge of broken rock, and
+some five thousand stones, from cobbles to boulders two metres across. It then looks at it all from straight above,
+three times: for its heights (`2 cm` squares), its colours and its slopes (`1 cm`). The water runs over the heights, so
+the pictures are of the very ground it meets. Nothing can overhang, so stones are sunk by half. The whole of it is made
+up; what it is asked to be is in the constants at its head. From the project's folder, a minute:
+
+```sh
+blender --background --factory-startup --python tools/blender/stream.py -- .
+```
+
+It says how it went in `target/stream-ground.txt`, and leaves the scene as `assets/stream/stream.blend` (not in git). The
+heights are built into the program, so build it again afterwards.
+
+## The creek's ground
+
+`creek.py` does the same for `experiment_12`: `100 × 18 m` of a small valley, with bends, riffles and bars, a waterfall `1.5 m`
+high over a pool, a step, a narrows between walls of rock, and some nine thousand stones. Its heights are `2.5 cm` apart and
+its pictures `1.25 cm`, so that no picture is over `8192` pixels long. The cliff must break off straight across the valley,
+where `CREEK_BRINK` in `src/projects/fluids/constants.rs` says. Run it as `stream.py`; it says how it went in
+`target/creek-ground.txt`. What the two share (paint, stones, broken rock, the look from above) is in `grounds.py`.
 
 ## The reactor
 

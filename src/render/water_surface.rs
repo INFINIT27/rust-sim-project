@@ -60,11 +60,14 @@ mod grid {
         pub dy: f32,
         /// Gravity, `m/s²`, for the Froude number.
         pub gravity: f32,
+        /// How deep the water is where it hides all but `1/e` of what it could of its bed, `m`; `0` if
+        /// it hides as much at any depth.
+        pub clear: f32,
     }
 }
 
 impl SurfaceGrid {
-    /// The surface of the grid `params` describes.
+    /// The surface of the grid `params` describes, as hidden at any depth.
     pub fn of(params: &Params) -> Self {
         Self {
             nx: params.nx,
@@ -72,6 +75,7 @@ impl SurfaceGrid {
             dx: params.dx,
             dy: params.dy,
             gravity: params.gravity,
+            clear: 0.0,
         }
     }
 }
@@ -216,7 +220,9 @@ pub fn surface_normal(cells: &[Cell4], grid: &SurfaceGrid, i: i32, j: i32) -> [f
 }
 
 /// The surface's colour at cell `(i, j)`, whose normal is `normal` ([`surface_normal`]):
-/// [`water_colour`] of its Froude number (`0` where dry) and of the normal's upward part.
+/// [`water_colour`] of its Froude number (`0` where dry) and of the normal's upward part. Where the water
+/// is clear ([`SurfaceGrid::clear`]) it hides its bed by `1 − e^{−h/clear}` of that, as light fades in it
+/// (Beer and Lambert's law), but for the white in it, which is air and hides the bed at any depth.
 pub fn surface_colour(
     cells: &[Cell4],
     grid: &SurfaceGrid,
@@ -231,7 +237,12 @@ pub fn surface_colour(
         let v = c[2] / c[0];
         froude = (u * u + v * v).sqrt() / (grid.gravity * c[0]).sqrt();
     }
-    water_colour(froude, normal[1])
+    let mut colour = water_colour(froude, normal[1]);
+    if grid.clear > 0.0 {
+        let white = ((colour[0] - 0.10) / (0.90 - 0.10)).clamp(0.0, 1.0);
+        colour[3] *= 1.0 - (-c[0].max(0.0) / grid.clear).exp() * (1.0 - white);
+    }
+    colour
 }
 
 /// The water's material: Bevy's [`StandardMaterial`] for the light, with the surface shader

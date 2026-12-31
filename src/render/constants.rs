@@ -1637,26 +1637,6 @@ pub const WORMHOLE_BODY_BRIGHTNESS: f32 = 0.25;
 /// **If you change it.** Change the shader with it.
 pub const WORMHOLE_BODY_AMBIENT: f32 = 0.06;
 
-/// How high the stream's grassy banks rise above its bed, in metres.
-///
-/// **Why this value.** Above the water (`0.55 m` deep at the shipped flow, more behind the sill),
-/// so the stream is seen to run between banks rather than at the edge of a plane.
-///
-/// **Used by.** [`crate::render::stream::bed_mesh`].
-///
-/// **If you change it.** Only the look changes: the banks are drawn, not simulated. The walls the
-/// water meets are the grid's edges.
-pub const STREAM_BANK_HEIGHT_M: f64 = 1.5;
-
-/// How far the stream's banks reach beyond its walls, in metres.
-///
-/// **Why this value.** A slope of about one in two up from the channel's edge.
-///
-/// **Used by.** [`crate::render::stream::bed_mesh`].
-///
-/// **If you change it.** Only the look changes.
-pub const STREAM_BANK_WIDTH_M: f64 = 3.0;
-
 /// The longest a tracer floats before it starts again at the inlet, in simulated seconds.
 ///
 /// **Why this value.** Long enough to cross the channel at the stream's `0.9 m/s` (about `70 s`).
@@ -1671,10 +1651,10 @@ pub const STREAM_TRACER_LIFETIME_S: f32 = 90.0;
 /// How long a tracer's trail is, as the distance it covers in this many simulated seconds at its
 /// present speed.
 ///
-/// **Why this value.** About a metre at the stream's and the creek's normal speed (`0.9 m/s`), and
-/// three down the sill's face or the creek's step: long enough to show the path bend round a rock
+/// **Why this value.** Over half a metre at the stream's and the creek's normal speed (`0.5 m/s`), and
+/// five down the stream's ledge: long enough to show the path bend round a rock
 /// or a bend, so a trail reads as a curve rather than a stick, and still shows the speed by its
-/// length. Longer, and two and a half thousand of them hide the water.
+/// length. Longer, and a thousand of them hide the water.
 ///
 /// **Used by.** [`crate::render::stream::TracerTrails::record`].
 ///
@@ -1686,7 +1666,7 @@ pub const STREAM_TRACER_TRAIL_S: f32 = 1.2;
 /// **Why this value.** Three centimetres: under the creek's `5 cm` cells, so a trail follows every
 /// turn the flow can make, and `30` or so points to a metre of trail. A turn of
 /// [`TRAIL_MAX_TURN_RADIANS`] takes a point sooner, as the bodies' trails do. At `1×` the water
-/// moves about `1.5 cm` a frame, so a point every other frame.
+/// moves about a centimetre a frame, so a point every three or four.
 ///
 /// **Used by.** [`crate::render::stream::TracerTrails::record`].
 ///
@@ -1696,13 +1676,13 @@ pub const STREAM_TRACER_TRAIL_SPACING_M: f32 = 0.03;
 /// The most points a tracer's trail keeps.
 ///
 /// **Why this value.** A trail of [`STREAM_TRACER_TRAIL_S`] at the fastest water the scenes have,
-/// about `2.5 m/s`, is `3 m`: `100` points at [`STREAM_TRACER_TRAIL_SPACING_M`]. A cap, so a
+/// about `4.3 m/s`, is `5.2 m`: `172` points at [`STREAM_TRACER_TRAIL_SPACING_M`]. A cap, so a
 /// tracer that turns in place cannot grow its trail without bound.
 ///
 /// **Used by.** [`crate::render::stream::TracerTrails::record`].
 ///
-/// **If you change it.** Below about `100`, the fastest trails are cut short.
-pub const STREAM_TRACER_TRAIL_SAMPLES: usize = 128;
+/// **If you change it.** Below about `172`, the fastest trails are cut short.
+pub const STREAM_TRACER_TRAIL_SAMPLES: usize = 192;
 
 /// Where the sun stands over the fluid experiments: the direction towards it, in the view's world
 /// (`+X` down the valley, `+Y` up, `+Z` across towards the solver's `y = 0`), any length.
@@ -2523,3 +2503,64 @@ pub const REACTOR_STELLARATOR_COLUMN_M: f64 = 1.6;
 ///
 /// **If you change it.** Only the look.
 pub const REACTOR_CUT_UNKNOWN_SRGB: [u8; 3] = [62, 64, 68];
+
+/// How much weather goes by between two states of the clouds that are drawn from.
+///
+/// **Why this value.** Chosen: an hour, in which a storm moves by its own cloud's thickness and not its
+/// width, so that a straight line between the two is near enough its path.
+///
+/// **Used by.** [`crate::render::weather`].
+///
+/// **If you change it.** Longer and curling clouds cut their corners; shorter and more is worked out.
+pub const WEATHER_FRAME_S: f64 = 3_600.0;
+
+/// How many steps the winds take in one of those.
+///
+/// **Why this value.** `2`, of half an hour: the fastest wind seen here, some `130 m/s`, may go no
+/// further in a step than `2.8` over the smallest wave's number (the fourth-order Runge–Kutta rule's
+/// limit), which is `54` minutes.
+///
+/// **Used by.** [`crate::render::weather`].
+///
+/// **If you change it.** At `1` a strong jet can blow the winds up.
+pub const WEATHER_AIR_STEPS: u32 = 2;
+
+/// How many days the winds blow before they are shown.
+///
+/// **Why this value.** Chosen: `30`, by when storms have formed and the first, strongest ones have
+/// passed.
+///
+/// **Used by.** [`crate::render::weather`].
+///
+/// **If you change it.** Longer and the clouds stand still for longer at the start.
+pub const WEATHER_BREWED_DAYS: f64 = 30.0;
+
+/// The finest harmonic the winds are kept in, and how many longitudes that takes.
+///
+/// **Why this value.** `T42`: waves down to `950 km` long, `480` from a crest to the trough, which holds
+/// storms of a deformation radius of `700 km`. `128` longitudes make its products exact.
+///
+/// **Used by.** [`crate::render::weather`].
+///
+/// **If you change it.** The work goes with its cube, and [`WEATHER_AIR_STEPS`] with it.
+pub const WEATHER_TRUNCATION: usize = 42;
+
+/// See [`WEATHER_TRUNCATION`].
+///
+/// **Why this value.** The first power of two over three times that.
+///
+/// **Used by.** [`crate::render::weather`].
+///
+/// **If you change it.** Fewer and the products of two fields are wrong; `Sphere::new` refuses.
+pub const WEATHER_LONGITUDES: usize = 128;
+
+/// The least weather that goes by while the clock runs, in seconds of it for each second of watching.
+///
+/// **Why this value.** Chosen: three hours a second, so that a storm is seen to move at once and a day
+/// goes by in eight seconds. A slowed clock would otherwise leave the clouds standing still.
+///
+/// **Used by.** [`crate::render::weather::paced`].
+///
+/// **If you change it.** Past six hours a second it is faster than the Earth is ever seen to turn, and
+/// the hours may not be worked out in time.
+pub const WEATHER_LEAST_PACE: f64 = 3.0 * 3_600.0;

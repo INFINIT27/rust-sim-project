@@ -5,10 +5,10 @@ warm 6
 0 drift 5
 0 say A wormhole: another sky, seen through a hole in this one
 6 key KeyV
-6 say V: a test pattern, one colour to each side
+6 say The V key puts a test pattern on the wormhole's skies, one colour to each side
 9 key KeyV
 10 key Escape
-10 say Its shape, changed as it is drawn
+10 say The menu changes the wormhole's shape as it is drawn
 11 move 960 439 0.7
 12 click
 13 move 962 336 0.7
@@ -21,10 +21,10 @@ warm 6
 23 drag 880 597 1.5
 25.5 key Escape
 26 view 0,0,0 0 0 14 4
-26 say Through it: the map at the lower right shows where
+26 say Flying into the wormhole: the map at the lower right shows where
 30.5 camera free
 31 hold KeyW 1.5
-33 say The other side
+33 say On the wormhole's other side, under another sky
 36 hold KeyS 1.5
-36 say ... and back
+36 say Back through the wormhole
 40 end

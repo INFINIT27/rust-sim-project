@@ -6,19 +6,19 @@ warm 6
 0 drift 4
 0 say A spinning black hole: every ray of light followed through curved space
 6 view 0,0,0 60 -4 200 6
-6 say Edge on: the far side of the disc, bent up over the top
+6 say The black hole edge on: light from the far side of its disc is bent up over the top
 13 view 0,0,0 100 -55 260 6
-13 say From above
+13 say The black hole and its disc of hot gas, from above
 20 view 0,0,0 150 -8 130 6
-20 say Closer
+20 say Closer to the black hole: no light comes to us from the dark circle, its shadow
 26 key KeyO
-26 say O: the horizon itself, outlined inside the shadow
+26 say The O key outlines the black hole's horizon, inside its shadow
 29 key KeyO
 30 key KeyV
-30 say V: a test pattern in place of the gas, to show how the light is bent
+30 say The V key puts a test pattern in place of the gas, to show how light is bent
 35 key KeyV
 36 key Escape
-36 say The menu: another sky
+36 say The menu changes the sky behind the black hole
 37 move 960 439 0.8
 38.2 click
 39 move 833 315 0.8
@@ -28,6 +28,6 @@ warm 6
 43 move 880 674 0.5
 44 click
 46 key Escape
-46 say The same hole under generated stars
+46 say The black hole in front of a sky of made-up stars
 47 view 0,0,0 200 -12 230 5
 53 end

@@ -17,7 +17,10 @@
 //! | [`gas_mesh`] | A shape from an STL or OBJ model file, as the experiment's own are, made in Blender: its triangles and materials read, and turned into a grid of signed distances. |
 //! | [`gas_twin`] | The three-dimensional gas in `f32`, kernel for kernel as the GPU runs it (`compute/lattice_boltzmann.wgsl`): [`GasTwin`](gas_twin::GasTwin), its populations shifted by their weights (Lehmann et al. 2022). |
 //! | [`air`] | Air's density, viscosity and speed of sound from its temperature and pressure, by the U.S. Standard Atmosphere 1976's equations. |
-//! | [`constants`] | The dry depth and the Courant number. |
+//! | [`sphere`] | Fields on a globe as spherical harmonics, and back: [`Sphere`](sphere::Sphere). |
+//! | [`atmosphere`] | A turning planet's air in two layers, in which jets and storms form by themselves: [`Atmosphere`](atmosphere::Atmosphere) (the quasi-geostrophic equations). |
+//! | [`clouds`] | Clouds that its winds carry, gathering where air rises: [`Clouds`](clouds::Clouds). |
+//! | [`constants`] | The dry depth, the Courant number, and the air's and the clouds' coefficients. |
 //!
 //! # Units and precision
 //!
@@ -31,9 +34,12 @@
 //! **No Bevy at all**, like [`crate::time`]: the solver is plain arithmetic on arrays. It may read
 //! `crate::physics_utils` for constants. [`crate::projects::fluids`] builds a stream from it,
 //! `render::stream` steps and draws it, and `compute::shallow_water` runs its twin on the GPU.
+//! `render::weather` runs the planet's air and draws its clouds on the Earth.
 
 pub mod air;
 pub mod analytic;
+pub mod atmosphere;
+pub mod clouds;
 pub mod constants;
 pub mod gas_mesh;
 pub mod gas_shapes;
@@ -42,4 +48,5 @@ pub mod jet;
 pub mod lattice_boltzmann;
 pub mod lattice_boltzmann_3d;
 pub mod shallow_water;
+pub mod sphere;
 pub mod twin;

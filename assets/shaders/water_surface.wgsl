@@ -30,6 +30,7 @@ struct SurfaceGrid {
     dx: f32,
     dy: f32,
     gravity: f32,
+    clear: f32,
 }
 
 @group(2) @binding(100) var<uniform> grid: SurfaceGrid;
@@ -137,7 +138,12 @@ fn surface_colour(i: i32, j: i32, normal: vec3<f32>) -> vec4<f32> {
         let v = c.z / c.x;
         froude = sqrt(u * u + v * v) / sqrt(grid.gravity * c.x);
     }
-    return water_colour(froude, normal.y);
+    var colour = water_colour(froude, normal.y);
+    if (grid.clear > 0.0) {
+        let white = clamp((colour.r - QUICK.r) / (FOAM.r - QUICK.r), 0.0, 1.0);
+        colour.a *= 1.0 - exp(-max(c.x, 0.0) / grid.clear) * (1.0 - white);
+    }
+    return colour;
 }
 
 @vertex

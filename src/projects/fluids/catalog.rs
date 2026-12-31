@@ -8,9 +8,9 @@
 /// Which fluid experiment to run.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum FluidExperimentId {
-    /// Water in a sloping channel, round rocks and over a sill.
+    /// Water in a stream between banks, round boulders and over a ledge.
     Stream,
-    /// A shallow creek over gravel: pools and riffles, bars, a rock step, a narrows, boulders.
+    /// A shallow creek over gravel: pools and riffles, bars, a waterfall, a rock step, a narrows, boulders.
     Creek,
     /// Wind past a shape: air through a box round a cylinder, sphere, block, wing or car.
     Gas,
@@ -49,14 +49,14 @@ impl FluidExperimentId {
     pub fn description(&self) -> &'static str {
         match self {
             Self::Stream => {
-                "A stream 60 m long and 8 m wide, as the shallow-water equations: the water \
-                 parts round three boulders, backs up behind a sill, pours over it, and stands \
+                "A stream 60 m long between eroded banks, as the shallow-water equations: the water \
+                 parts round boulders, backs up behind a ledge of rock, pours over it, and stands \
                  up in a hydraulic jump below."
             }
             Self::Creek => {
-                "A creek ankle- to knee-deep, 100 m down a gravel bed: it parts round eighty \
-                 stones, chokes on each riffle and jumps in the pool below, leaves bars dry inside \
-                 its bends, and spills over a rock step and through a narrows."
+                "A creek ankle- to knee-deep, 100 m down a gravel bed: it parts round \
+                 boulders, leaves bars dry inside its bends, falls from a cliff into a pool, and \
+                 spills over a step of rock and through a narrows."
             }
             Self::Gas => {
                 "Air blowing through a box past a shape, by the lattice Boltzmann method on the \

@@ -6,6 +6,7 @@
 //! what is measured is what is drawn. How it looks is for a person to judge.
 
 use bevy::asset::{AssetApp, AssetPlugin};
+use bevy::ecs::system::RunSystemOnce;
 use bevy::gltf::GltfPlugin;
 use bevy::math::DQuat;
 use bevy::prelude::{HierarchyPlugin, TransformPlugin};
@@ -156,6 +157,9 @@ fn every_body_of_the_suns_family_has_a_surface_an_attitude_and_its_files() {
         if surface.rough {
             files.push(format!("{}_rough.jpg", surface.file));
         }
+        if surface.clouds {
+            files.push(format!("{}_clouds.jpg", surface.file));
+        }
         for file in files {
             assert!(planets_dir().join(&file).is_file(), "{file} is missing");
         }
@@ -254,22 +258,25 @@ fn the_maps_have_their_landmarks_where_they_are() {
     // The Sahara, and the middle of the Pacific.
     let [r, _, b] = at(&earth, 23.0, 10.0);
     assert!(r > 150 && r > b + 30, "the Sahara: {r} {b}");
-    // The Mediterranean south of Greece, where the clouds are open.
+    // The Mediterranean south of Greece.
     let [r, _, b] = at(&earth, 35.0, 20.0);
     assert!(b > r && r < 60, "the sea: {r} {b}");
     let [r, g, b] = at(&earth, -80.0, 60.0);
     assert!(r.min(g).min(b) > 180, "Antarctica");
 
-    // Its clouds: the storms round 55 S, over a sea that is dark without them; none over the Sahara.
-    let mean = |latitude: f64, longitudes: std::ops::Range<i32>| {
-        let n = longitudes.len() as i32;
-        longitudes
-            .map(|l| at(&earth, latitude, f64::from(l))[0])
+    // Its clouds have a map of their own: the storms round 55 S, over a sea that the ground's shows
+    // dark; none over the Sahara; and Antarctica's ice, white in NASA's, taken out.
+    let clouds = read_map("earth_clouds.jpg", false).unwrap();
+    let mean = |map: &Image, latitude: f64| {
+        (-180..180)
+            .map(|l| at(map, latitude, f64::from(l))[0])
             .sum::<i32>()
-            / n
+            / 360
     };
-    let storms = mean(-55.0, -180..180);
-    assert!(storms > 110, "clouds: {storms}");
+    let (storms, sea) = (mean(&clouds, -55.0), mean(&earth, -55.0));
+    assert!(storms > 90 && sea < 60, "clouds: {storms}, sea: {sea}");
+    assert!(at(&clouds, 23.0, 10.0)[0] < 20, "over the Sahara");
+    assert!(mean(&clouds, -80.0) < 130, "over Antarctica");
 
     // The sea shines and the land does not: roughness is the green channel.
     let rough = read_map("earth_rough.jpg", false).unwrap();
@@ -551,4 +558,62 @@ fn the_sun_s_colour_is_its_temperature_s() {
     let map = read_map("sun.jpg", true).unwrap();
     let [r, g, b] = at(&map, 60.0, 0.0);
     assert!(r >= g && g >= b && b > 215, "{r} {g} {b}");
+}
+
+#[test]
+fn the_earth_puts_on_its_clouds_and_the_weather_goes_by_its_turning() {
+    let (mut app, earth) = staged(ExperimentId::EarthMoon, "Earth", 5.0);
+    app.add_systems(
+        Update,
+        crate::render::weather::weather_system.after(turn_bodies_system),
+    )
+    .insert_resource(WeatherSeed(Some(1)));
+    run_until(&mut app, |app| turn_of(app, earth).is_some());
+    app.update();
+    let world = app.world_mut();
+    let (surfaced, weather, material) = world
+        .query::<(&Surfaced, &Weather, &Handle<BodyMaterial>)>()
+        .single(world);
+    // The clock stands still here, and so does the weather.
+    assert_eq!(surfaced.shown_s, 0.0);
+    assert_eq!(weather.between, 0.0);
+    let extension = &world
+        .resource::<Assets<BodyMaterial>>()
+        .get(material)
+        .unwrap()
+        .extension;
+    assert_eq!(extension.uniform.weather.x, 1.0);
+    assert!(extension.clouds.is_some() && extension.after_second.is_some());
+
+    // At an hour a second all of the turning is seen, and the weather goes by all of it. At a month a
+    // second only a quarter of a turn a second is, and the weather goes by that alone.
+    let mut shown = |scale: f32| {
+        let mut clock = SimulationClock::new(scale);
+        let turned = clock.advance(0.05).seconds();
+        let mut watched = ObserverClock::new();
+        watched.advance(0.05);
+        let watched_s = f64::from(watched.motion_step_seconds());
+        app.insert_resource(clock).insert_resource(watched);
+        let world = app.world_mut();
+        let before = world
+            .query_filtered::<&Surfaced, With<Weather>>()
+            .single(world)
+            .shown_s;
+        app.world_mut().run_system_once(turn_bodies_system);
+        let world = app.world_mut();
+        let after = world
+            .query_filtered::<&Surfaced, With<Weather>>()
+            .single(world)
+            .shown_s;
+        (after - before, turned, watched_s)
+    };
+    let (seen, turned, _) = shown(3_600.0);
+    assert!(
+        turned > 100.0 && (seen - turned).abs() < 1e-6,
+        "{seen} {turned}"
+    );
+    let (seen, turned, watched_s) = shown(2.6e6);
+    // The Earth turns once in 86,164 s.
+    let most = 86_164.0 * SURFACE_MOST_TURNS_PER_S * watched_s;
+    assert!(turned > 10.0 * most && (seen / most - 1.0).abs() < 1e-3);
 }

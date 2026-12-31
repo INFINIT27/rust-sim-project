@@ -70,6 +70,8 @@ pub use crate::fluid::analytic::{
     bernoulli_depth, critical_depth, hydraulic_jump_residual, ritter, stoker,
     stoker_middle_celerity, Branch,
 };
+pub use crate::fluid::atmosphere::{AirSetup, Atmosphere, Wind};
+pub use crate::fluid::clouds::{CloudFrame, Clouds, Picture};
 pub use crate::fluid::constants::{DRY_DEPTH_M, SHALLOW_WATER_COURANT, TWIN_DRY_DEPTH_M};
 pub use crate::fluid::gas_mesh::{
     closest_on_triangle, is_closed, parse_mtl, parse_obj, parse_stl, read_model, MeshField, Model,
@@ -87,6 +89,7 @@ pub use crate::fluid::lattice_boltzmann_3d::{
     Shape3d as GasShape3d,
 };
 pub use crate::fluid::shallow_water::{face_flux, Boundaries, Boundary, Physics, ShallowWater};
+pub use crate::fluid::sphere::Sphere;
 pub use crate::fluid::twin::{
     advect_tracer, cells_of, write_cells, Advanced as ShallowWaterAdvance,
     Params as ShallowWaterParams, ShallowWaterTwin, Stats as ShallowWaterStats,
@@ -178,15 +181,17 @@ pub use crate::projects::interstellar::solar_system::{
 // The fluids project, and the launch that picks an experiment of either project.
 pub use crate::projects::catalog::{CatalogEntry, Project};
 pub use crate::projects::fluids::catalog::FluidExperimentId;
-pub use crate::projects::fluids::creek::{build_creek, creek_setup, CreekSettings, Step};
+pub use crate::projects::fluids::channel::Asked;
+pub use crate::projects::fluids::creek::{build_creek, creek_brink, creek_setup, CreekSettings};
 pub use crate::projects::fluids::gas::{
     build_gas, mach_warning, models_dir, naca_digits, roshko_strouhal, shedding_frequency,
     stagnation_density_rise, try_build_gas, Air, GasRun, GasSettings, GasShapeKind, LatticeUnits,
     ShapeFit, SliceQuantity, BARC_LENGTH, CAARC_BREADTH, CAARC_DEPTH, COMPRESSIBLE_MACH,
     CRM_REFERENCE_AREA_IN2, CRM_SPAN_IN, NREL_ROTOR_M,
 };
-pub use crate::projects::fluids::setup::{cell_within, FluidSetup};
-pub use crate::projects::fluids::stream::{build_stream, stream_setup, Rock, StreamSettings};
+pub use crate::projects::fluids::ground::Ground;
+pub use crate::projects::fluids::setup::{cell_within, FluidSetup, Skin};
+pub use crate::projects::fluids::stream::{build_stream, stream_setup, StreamSettings};
 pub use crate::projects::launch::{
     all_catalog_lines, launch_help_text, parse_launch, Launch, LaunchCommand,
 };
@@ -351,6 +356,7 @@ pub use crate::render::origin::{
     DrawOrigin, DrawOriginPlugin,
 };
 pub use crate::render::surfaces::{planets_dir, surface_of, Surface, SurfacesPlugin, SURFACES};
+pub use crate::render::weather::{Weather, WeatherPlugin, WeatherSeed};
 
 // Performance: the quality-versus-frame-time switches, read from the environment, and the benchmark.
 pub use crate::performance::{

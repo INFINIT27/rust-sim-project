@@ -10,8 +10,7 @@ use super::*;
 use crate::fluid::jet::{fall_time, launch_speed, Brink, ParcelState};
 use crate::fluid::shallow_water::{Boundaries, Boundary, Physics, ShallowWater};
 use crate::fluid::twin::{ShallowWaterTwin, Tracer};
-use crate::projects::fluids::constants::STREAM_ROCKS;
-use crate::projects::fluids::stream::{build_stream, Rock, StreamSettings};
+use crate::projects::fluids::stream::{build_stream, StreamSettings};
 
 fn device() -> GpuDevice {
     GpuDevice::request().expect("no GPU found: these tests need one (lavapipe will do)")
@@ -58,27 +57,12 @@ fn basin() -> ShallowWater {
     water
 }
 
-/// The shipped stream's shape, at `0.25 m` cells, every value given here.
+/// The stream at `0.25 m` cells, every setting given here.
 fn stream() -> ShallowWater {
     build_stream(&StreamSettings {
-        length_m: 60.0,
-        width_m: 8.0,
         cell_m: 0.25,
-        slope: 0.002,
-        discharge_m3_s: 4.0,
+        discharge_m3_s: 2.5,
         manning: 0.033,
-        sill_x_m: 40.0,
-        sill_height_m: 0.6,
-        sill_length_m: 3.0,
-        rocks: STREAM_ROCKS
-            .iter()
-            .map(|&(x_m, y_m, radius_m, height_m)| Rock {
-                x_m,
-                y_m,
-                radius_m,
-                height_m,
-            })
-            .collect(),
         time_scale: 1.0,
         tracers: 0,
         camera_speed_m_s: 6.0,
@@ -141,15 +125,15 @@ fn the_gpu_keeps_the_basins_water() {
 
 #[test]
 fn the_stream_settles_on_the_gpu_as_on_the_cpu() {
-    // A minute and a half of the stream, which chaos does not touch: a steady flow is an attractor.
+    // Two minutes of the stream, which chaos does not touch: a steady flow is an attractor.
     // The GPU and the f64 solver must land on the same water.
     let mut water = stream();
     let mut gpu = on_gpu(&water);
     let mut seconds = 0.0;
-    while seconds < 90.0 {
+    while seconds < 120.0 {
         seconds += f64::from(gpu.advance(1.0, 4000).elapsed);
     }
-    water.advance(90.0);
+    water.advance(120.0);
     let cells = gpu.read_cells();
     let (nx, ny) = water.size();
     let mut worst: f64 = 0.0;
@@ -164,7 +148,7 @@ fn the_stream_settles_on_the_gpu_as_on_the_cpu() {
     let out: f64 = (0..ny)
         .map(|j| f64::from(cells[j * nx + nx - 1][1]) * water.cell().1)
         .sum();
-    assert!((out / 4.0 - 1.0).abs() < 0.01, "{out} m³/s out");
+    assert!((out / 2.5 - 1.0).abs() < 0.01, "{out} m³/s out");
     // The `f64` water written back from the GPU.
     let mut back = stream();
     crate::fluid::twin::write_cells(&cells, nx, gpu.time(), &mut back);
@@ -523,49 +507,79 @@ fn a_tracer_rides_the_sheet_down_to_the_pool() {
 }
 
 /// What the panel and the picture show of the stream as shipped, on cells half as wide: the same but for
-/// the two peaks, which are one cell's and rise a little. Seconds on a GPU, many minutes on the
-/// processor that stands in for one on GitHub.
+/// the two peaks, which are one cell's and rise. The water behind the boulders swirls and never quite
+/// settles, so each is a mean over `20 s`. A minute on a GPU, hours on the processor that stands in for
+/// one on GitHub.
 #[test]
 #[cfg_attr(
     not(feature = "heavy-tests"),
     ignore = "a long GPU run; runs with the heavy-tests feature"
 )]
 fn cells_half_as_wide_show_the_same_stream() {
+    /// Means over the time watched.
+    struct Seen {
+        depth: Vec<f64>,
+        volume: f64,
+        outflow: f64,
+        speed: f64,
+        froude: f64,
+    }
+    const LOOKS: usize = 20;
     let settle = |cell_m| {
         let settings = StreamSettings {
             cell_m,
             ..StreamSettings::default()
         };
         let mut gpu = on_gpu(&build_stream(&settings));
-        run(&mut gpu, 80.0);
+        run(&mut gpu, 140.0);
+        let mut seen = Seen {
+            depth: vec![0.0; gpu.params().count()],
+            volume: 0.0,
+            outflow: 0.0,
+            speed: 0.0,
+            froude: 0.0,
+        };
+        for _ in 0..LOOKS {
+            run(&mut gpu, 1.0);
+            let part = 1.0 / LOOKS as f64;
+            for (mean, cell) in seen.depth.iter_mut().zip(gpu.read_cells()) {
+                *mean += part * f64::from(cell[0]);
+            }
+            let says = gpu.stats();
+            seen.outflow += part * f64::from(says.outflow);
+            seen.speed += part * f64::from(says.max_speed);
+            seen.froude += part * f64::from(says.max_froude);
+        }
         let area = f64::from(gpu.params().dx) * f64::from(gpu.params().dy);
-        (gpu.read_cells(), gpu.stats(), area)
+        seen.volume = seen.depth.iter().sum::<f64>() * area;
+        seen
     };
     let shipped = StreamSettings::default().cell_m;
-    let (coarse, says, area) = settle(shipped);
-    let (fine, finer, fine_area) = settle(0.5 * shipped);
-    let near = |a: f64, b: f64, within: f64| assert!((a / b - 1.0).abs() < within, "{a} {b}");
-    let volume = |s: &Stats, area| f64::from(s.depth_sum) * area;
-    near(volume(&says, area), volume(&finer, fine_area), 0.01);
-    near(f64::from(says.outflow), f64::from(finer.outflow), 0.01);
-    near(f64::from(says.max_speed), f64::from(finer.max_speed), 0.05);
-    near(
-        f64::from(says.max_froude),
-        f64::from(finer.max_froude),
-        0.08,
-    );
+    let (coarse, fine) = (settle(shipped), settle(0.5 * shipped));
     // The depth, against the mean of the four cells in each.
-    let nx = (StreamSettings::default().length_m / shipped).round() as usize;
-    let mut off: Vec<f32> = (0..coarse.len())
+    let nx = StreamSettings::default().cells().0;
+    let mut off: Vec<f64> = (0..coarse.depth.len())
         .map(|k| {
             let (i, j) = (2 * (k % nx), 2 * (k / nx));
             let four = [(0, 0), (1, 0), (0, 1), (1, 1)];
-            let mean = four.map(|(a, b)| fine[(j + b) * 2 * nx + i + a][0]);
-            (coarse[k][0] - mean.iter().sum::<f32>() / 4.0).abs()
+            let mean = four.map(|(a, b)| fine.depth[(j + b) * 2 * nx + i + a]);
+            (coarse.depth[k] - mean.iter().sum::<f64>() / 4.0).abs()
         })
         .collect();
-    off.sort_by(f32::total_cmp);
-    // All but the edges of rocks and of the sill, where a cell is wet on one grid and dry on the other.
+    off.sort_by(f64::total_cmp);
     let most = off[off.len() * 98 / 100];
+    let [volume, outflow, speed, froude] = [
+        (coarse.volume, fine.volume),
+        (coarse.outflow, fine.outflow),
+        (coarse.speed, fine.speed),
+        (coarse.froude, fine.froude),
+    ]
+    .map(|(a, b)| a / b - 1.0);
+    println!("volume {volume}, outflow {outflow}, speed {speed}, Froude {froude}, depth {most} m");
+    assert!(volume.abs() < 0.01, "volume {volume}");
+    assert!(outflow.abs() < 0.01, "outflow {outflow}");
+    assert!(speed.abs() < 0.05, "speed {speed}");
+    assert!(froude.abs() < 0.12, "Froude {froude}");
+    // All but where a cell is wet on one grid and dry on the other, or the water leaps.
     assert!(most < 0.02, "{most} m");
 }

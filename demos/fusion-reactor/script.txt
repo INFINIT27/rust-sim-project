@@ -4,21 +4,21 @@ warm 20
 -19 key KeyH
 0 view 0,0,0 210 -20 74 0
 0 drift 9
-0 say Perenna 13-T, our own fusion reactor: a tokamak, whole
+0 say Perenna 13-T, our own fusion reactor: a tokamak
 10 view 0,0,0 400 -18 60 6
-10 say Cut open: the plasma, its vessel and the coils round it
+10 say Perenna 13-T cut open: the plasma, its vessel and the coils round it
 18 key KeyH
 18 view 0,0,0 435 -22 38 5
-18 say In the ring, deuterium and tritium at 100 million degrees and more
+18 say The plasma: deuterium and tritium at 100 million degrees and more
 24 move 1531 449 0.8
 25 click
-25 say The machine cut through: pressure ...
+25 say A slice through the reactor, coloured by pressure
 28 move 1577 449 0.6
 29 click
-29 say ... stress in its steel ...
+29 say A slice through the reactor, coloured by the stress in its steel
 32 move 1623 449 0.6
 33 click
-33 say ... and the magnetic field
+33 say A slice through the reactor, coloured by its magnetic field
 37 key Escape
 37.5 move 960 540 0.6
 38.4 click
@@ -28,7 +28,7 @@ warm 20
 40.6 wheel -40
 41.2 move 544 621 0.7
 42.2 click
-42.2 say The field of the coils, drawn round the whole machine
+42.2 say The magnetic field of the coils, drawn round the whole reactor
 43 key Escape
 43.5 key KeyH
 43.5 view 0,0,0 470 -25 78 5

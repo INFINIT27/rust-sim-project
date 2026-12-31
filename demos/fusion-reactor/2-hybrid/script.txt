@@ -6,10 +6,10 @@ warm 25
 0 drift 9
 0 say Perenna 13-H, the hybrid: a tokamak with bent coils beside its round ones
 10 view 0,0,0 400 -22 60 6
-10 say They twist its field a little, so that its current has less to do
+10 say The hybrid's bent coils twist its field a little, so that its current has less to do
 18 key KeyH
 18 view 0,0,0 435 -20 44 4
 19 move 1577 449 0.6
 20 click
-20 say The stress in its steel
+20 say The hybrid reactor, coloured by the stress in its steel
 26 end

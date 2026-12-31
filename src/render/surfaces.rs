@@ -27,7 +27,8 @@
 //! their planet are never held back.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bevy::asset::{AssetServer, Assets, Handle};
 use bevy::color::{Color, LinearRgba};
@@ -48,6 +49,7 @@ use bevy::tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task};
 
 use crate::collision::collision::contact_is_simulated;
 use crate::core::scene::{Body, Prop, Scene};
+use crate::fluid::clouds::Picture;
 use crate::projects::interstellar::attitude::{attitude_of, Attitude};
 use crate::projects::interstellar::catalog::BodyNames;
 use crate::render::bridge::sync_scene_to_ecs_system;
@@ -58,6 +60,7 @@ use crate::render::constants::{
 use crate::render::eclipse::{BodyMaterial, EclipseExtension};
 use crate::render::origin::DrawOrigin;
 use crate::render::plugin::{update_eclipse_occluders_system, MirroredBody};
+use crate::render::weather::{Weather, WeatherSeed};
 use crate::time::observer::ObserverClock;
 use crate::time::simulation::SimulationClock;
 
@@ -72,6 +75,8 @@ pub struct Surface {
     pub relief: bool,
     /// Whether it has a map of how rough it is (`<file>_rough.jpg`).
     pub rough: bool,
+    /// Whether it has a picture of its clouds (`<file>_clouds.jpg`), which its winds carry.
+    pub clouds: bool,
 }
 
 /// A surface with colours only.
@@ -81,6 +86,7 @@ const fn plain(name: &'static str, file: &'static str) -> Surface {
         file,
         relief: false,
         rough: false,
+        clouds: false,
     }
 }
 
@@ -91,6 +97,7 @@ pub const SURFACES: [Surface; 14] = [
     plain("Venus", "venus"),
     Surface {
         rough: true,
+        clouds: true,
         ..plain("Earth", "earth")
     },
     Surface {
@@ -181,14 +188,20 @@ pub fn with_smaller_copies(mut image: Image) -> Image {
 }
 
 /// A map from `assets/planets/`, ready to draw; `None`, with a warning, if it cannot be read.
-fn read_map(file: &str, srgb: bool) -> Option<Image> {
-    let path = planets_dir().join(file);
+pub(crate) fn read_map(file: &str, srgb: bool) -> Option<Image> {
+    // Round the body without a seam; no further than the poles.
+    let round = !file.starts_with(RINGS_FILE);
+    read_picture(&planets_dir().join(file), srgb, round)
+}
+
+/// The picture at `path`, ready to draw, with its smaller copies; repeated from left to right if it
+/// goes `round`. `None`, with a warning, if it cannot be read.
+pub(crate) fn read_picture(path: &Path, srgb: bool, round: bool) -> Option<Image> {
     let kind = path.extension()?.to_str()?;
     let sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        // Round the body without a seam; no further than the poles.
-        address_mode_u: match file.starts_with(RINGS_FILE) {
-            true => ImageAddressMode::ClampToEdge,
-            false => ImageAddressMode::Repeat,
+        address_mode_u: match round {
+            true => ImageAddressMode::Repeat,
+            false => ImageAddressMode::ClampToEdge,
         },
         address_mode_v: ImageAddressMode::ClampToEdge,
         mag_filter: ImageFilterMode::Linear,
@@ -197,7 +210,7 @@ fn read_map(file: &str, srgb: bool) -> Option<Image> {
         anisotropy_clamp: 16,
         ..default()
     });
-    let read = std::fs::read(&path)
+    let read = std::fs::read(path)
         .map_err(|e| e.to_string())
         .and_then(|bytes| {
             Image::from_buffer(
@@ -224,6 +237,7 @@ struct Maps {
     colour: Option<Image>,
     relief: Option<Image>,
     rough: Option<Image>,
+    clouds: Option<(Image, Arc<Picture>)>,
     rings: Option<Image>,
     /// How much of the light through the rings they stop, at [`RING_SAMPLES`] places outward.
     ring_hides: [f32; RING_SAMPLES],
@@ -238,9 +252,27 @@ fn read_maps(surface: Surface) -> Maps {
         colour: map(".jpg", true),
         relief: surface.relief.then(|| map("_relief.jpg", false)).flatten(),
         rough: surface.rough.then(|| map("_rough.jpg", false)).flatten(),
+        clouds: surface
+            .clouds
+            .then(|| map("_clouds.jpg", false))
+            .flatten()
+            .map(|image| {
+                let picture = Arc::new(picture_of(&image));
+                (image, picture)
+            }),
         ring_hides: rings.as_ref().map_or([0.0; RING_SAMPLES], ring_hides),
         rings,
     }
+}
+
+/// A picture of clouds from its map: how much each place's hide is its grey level.
+pub fn picture_of(map: &Image) -> Picture {
+    let (width, height) = (map.width() as usize, map.height() as usize);
+    let cloud = map.data[..4 * width * height]
+        .chunks(4)
+        .map(|pixel| f32::from(pixel[0]) / 255.0)
+        .collect();
+    Picture::new(width, cloud)
 }
 
 /// How much of the light that falls straight through the rings they stop, at [`RING_SAMPLES`]
@@ -268,6 +300,7 @@ struct Ready {
     colour: Handle<Image>,
     relief: Option<Handle<Image>>,
     rough: Option<Handle<Image>>,
+    clouds: Option<(Handle<Image>, Arc<Picture>)>,
     rings: Option<(Handle<Mesh>, Handle<Image>)>,
     ring_hides: [f32; RING_SAMPLES],
 }
@@ -282,6 +315,9 @@ pub struct Surfaced {
     attitude: &'static Attitude,
     /// How far its drawn meridian is from the true one, in radians: what has been held back.
     pub behind_rad: f64,
+    /// How long it has been seen to turn for, by its own spin: the scene's time less what has been
+    /// held back.
+    pub shown_s: f64,
 }
 
 /// On Saturn's rings, a child of Saturn.
@@ -317,6 +353,7 @@ pub fn dress_bodies_system(
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<BodyMaterial>>,
+    seed: Option<Res<WeatherSeed>>,
     camera: Query<&Transform, With<Camera3d>>,
     mut plain: Query<
         (
@@ -388,6 +425,7 @@ pub fn dress_bodies_system(
                 colour: images.add(colour),
                 relief: maps.relief.filter(|_| sloped).map(|map| images.add(map)),
                 rough: maps.rough.map(|map| images.add(map)),
+                clouds: maps.clouds.map(|(map, picture)| (images.add(map), picture)),
                 rings: ring_shape
                     .clone()
                     .zip(maps.rings.map(|map| images.add(map))),
@@ -405,7 +443,17 @@ pub fn dress_bodies_system(
         commands.entity(entity).insert(Surfaced {
             attitude,
             behind_rad: 0.0,
+            shown_s: 0.0,
         });
+        if let Some((drawn, picture)) = &ready.clouds {
+            commands.entity(entity).insert(Weather::new(
+                picture.clone(),
+                drawn.clone(),
+                &mut images,
+                attitude.turned_by(1.0),
+                seed.as_deref().copied().unwrap_or_default(),
+            ));
+        }
         if let Some((ring_mesh, ring_map)) = &ready.rings {
             let material = materials.add(BodyMaterial {
                 base: ring_material(ring_map.clone()),
@@ -495,9 +543,9 @@ pub fn turn_bodies_system(
             .and_then(|planet| attitude.facing(planet - scene.get(id.0)?.body.center()));
         let turn = to_planet.unwrap_or_else(|| {
             let step = attitude.turned_by(clock.last_step().seconds());
-            surfaced.behind_rad = (surfaced.behind_rad
-                + held_back(step, f64::from(watched.motion_step_seconds())))
-            .rem_euclid(std::f64::consts::TAU);
+            let held = held_back(step, f64::from(watched.motion_step_seconds()));
+            surfaced.behind_rad = (surfaced.behind_rad + held).rem_euclid(std::f64::consts::TAU);
+            surfaced.shown_s += (step - held) / attitude.turned_by(1.0);
             let true_meridian =
                 attitude.meridian_deg.to_radians() + attitude.turned_by(clock.elapsed_seconds());
             attitude.at_meridian(

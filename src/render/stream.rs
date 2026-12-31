@@ -22,9 +22,8 @@
 //!
 //! # The meshes
 //!
-//! - **The bed**: one vertex per cell centre, coloured as the experiment says (sand and rock in
-//!   the stream; gravel, bars, banks, rock and meadow in the creek), and for the stream a grassy bank
-//!   beyond each wall. Built once.
+//! - **The bed**: one vertex per cell centre, at the height the water runs over. Two
+//!   pictures are laid over it, of its colours and of the grain finer than its cells ([`Skin`]). Built once.
 //! - **The water**: a flat grid with one vertex per cell, uploaded once. Its vertex shader places
 //!   each vertex at its cell's surface, from the cells where they lie on the GPU
 //!   ([`crate::render::water_surface`]). Nothing is rebuilt on the CPU each frame.
@@ -46,8 +45,8 @@ use bevy::pbr::{
 };
 use bevy::prelude::{
     default, AlphaMode, App, Assets, ButtonInput, ClearColor, Color, Commands, Entity, EventReader,
-    Gizmos, IntoSystemConfigs, KeyCode, Mesh, PerspectiveProjection, Plugin, Query, Res, ResMut,
-    Resource, StateScoped, Time, Transform, Update, With,
+    Gizmos, Image, IntoSystemConfigs, KeyCode, Mesh, PerspectiveProjection, Plugin, Query, Res,
+    ResMut, Resource, StateScoped, Time, Transform, Update, With,
 };
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_asset::RenderAssetUsages;
@@ -67,16 +66,18 @@ use crate::input::camera::{CameraSettings, OwnSpeed};
 use crate::projects::fluids::catalog::FluidExperimentId;
 use crate::projects::fluids::constants::{STREAM_CPU_MAX_CELLS, STREAM_MAX_FRAME_S};
 use crate::projects::fluids::creek::{creek_setup, CreekSettings};
-use crate::projects::fluids::setup::{cell_within, FluidSetup};
+use crate::projects::fluids::ground::Ground;
+use crate::projects::fluids::setup::{cell_within, FluidSetup, Skin};
 use crate::projects::fluids::stream::{stream_setup, StreamSettings};
 use crate::projects::interstellar::random::Rng;
 use crate::render::constants::{
-    STREAM_AMBIENT_BRIGHTNESS, STREAM_BANK_HEIGHT_M, STREAM_BANK_WIDTH_M,
-    STREAM_SUN_ILLUMINANCE_LUX, STREAM_SUN_TOWARDS, STREAM_TRACER_LIFETIME_S,
-    STREAM_TRACER_TRAIL_S, STREAM_TRACER_TRAIL_SAMPLES, STREAM_TRACER_TRAIL_SPACING_M,
+    STREAM_AMBIENT_BRIGHTNESS, STREAM_SUN_ILLUMINANCE_LUX, STREAM_SUN_TOWARDS,
+    STREAM_TRACER_LIFETIME_S, STREAM_TRACER_TRAIL_S, STREAM_TRACER_TRAIL_SAMPLES,
+    STREAM_TRACER_TRAIL_SPACING_M,
 };
 use crate::render::showing::{transition, Showing, Switching};
 use crate::render::stream_gpu::{step_on_gpu, StreamBackend, StreamDevice, StreamGpu};
+use crate::render::surfaces::read_picture;
 use crate::render::trail::TrailPath;
 use crate::render::water_jet::{jet_material, jet_mesh, FallingSheet, JetView, WaterJetMaterial};
 use crate::render::water_surface::{SurfaceGrid, WaterMaterial, WaterSurface};
@@ -299,62 +300,71 @@ fn out_to_edge(at: f64, k: usize, count: usize, extent: f64) -> f64 {
     }
 }
 
-/// The bed's mesh: the cell centres in the experiment's colours, the outermost moved out to the grid's
-/// edge as the water's are ([`crate::render::water_surface`]), and, where it has banks for walls
-/// ([`FluidSetup::banks`]), beyond each wall a bank that stands [`STREAM_BANK_HEIGHT_M`] above the
-/// edge's bed, straight up as the wall is in the solver, with a grassy top [`STREAM_BANK_WIDTH_M`]
-/// wide. Three rows of vertices per bank: the wall's foot and its top at the same `y`, then the
-/// top's far edge.
+/// The bed's mesh: the cell centres, the outermost moved out to the grid's edge as the water's are
+/// ([`crate::render::water_surface`]). Each vertex also says where it lies in the pictures laid over the
+/// bed ([`FluidSetup::skin`]), and which way is down the stream.
 pub fn bed_mesh(setup: &FluidSetup) -> Mesh {
     let water = &setup.water;
     let (nx, ny) = water.size();
     let (dx, dy) = water.cell();
     let (length, width) = (nx as f64 * dx, ny as f64 * dy);
-    let bank_rows = if setup.banks { 3 } else { 0 };
-    let rows = ny + 2 * bank_rows;
-    let mut positions = Vec::with_capacity(nx * rows);
-    let mut colours = Vec::with_capacity(nx * rows);
-    let grass = [0.20, 0.35, 0.12, 1.0];
-    let earth = [0.30, 0.22, 0.15, 1.0];
-    for r in 0..rows {
+    let mut positions = Vec::with_capacity(nx * ny);
+    let mut places = Vec::with_capacity(nx * ny);
+    for j in 0..ny {
         for i in 0..nx {
-            let x = out_to_edge(water.centre(i, 0).0, i, nx, length);
-            let south = water.bed(i, 0);
-            let north = water.bed(i, ny - 1);
-            let (y, z, colour) = if setup.banks && r < 3 {
-                match r {
-                    0 => (-STREAM_BANK_WIDTH_M, south + STREAM_BANK_HEIGHT_M, grass),
-                    1 => (0.0, south + STREAM_BANK_HEIGHT_M, earth),
-                    _ => (0.0, south, earth),
-                }
-            } else if setup.banks && r >= rows - 3 {
-                match rows - 1 - r {
-                    2 => (width, north, earth),
-                    1 => (width, north + STREAM_BANK_HEIGHT_M, earth),
-                    _ => (
-                        width + STREAM_BANK_WIDTH_M,
-                        north + STREAM_BANK_HEIGHT_M,
-                        grass,
-                    ),
-                }
-            } else {
-                let j = r - bank_rows;
-                let y = out_to_edge(water.centre(i, j).1, j, ny, width);
-                (y, water.bed(i, j), setup.bed_colours[j * nx + i])
-            };
-            positions.push(world_point(x, y, z, length, width).into());
-            colours.push(colour);
+            let (x, y) = water.centre(i, j);
+            let x = out_to_edge(x, i, nx, length);
+            let y = out_to_edge(y, j, ny, width);
+            positions.push(world_point(x, y, water.bed(i, j), length, width).into());
+            // A picture's first row is its top: the left bank.
+            places.push([(x / length) as f32, (1.0 - y / width) as f32]);
         }
     }
-    let normals = grid_normals(&positions, nx, rows);
+    let normals = grid_normals(&positions, nx, ny);
+    // Down the stream, along the bed. The shader's third axis is then the normal × this: across the
+    // stream from the right bank, as the picture of the slopes has it.
+    let tangents: Vec<[f32; 4]> = normals
+        .iter()
+        .map(|n| {
+            let along = Vec3::new(n[1], -n[0], 0.0).normalize_or(Vec3::X);
+            [along.x, along.y, along.z, 1.0]
+        })
+        .collect();
     Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
     )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, places)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, tangents)
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
-    .with_inserted_indices(Indices::U32(grid_indices(nx, rows)))
+    .with_inserted_indices(Indices::U32(grid_indices(nx, ny)))
+}
+
+/// The bed's material: rough, and with its pictures if they can be read. Without its colours it is plain
+/// brown.
+pub fn bed_material(skin: &Skin, images: Option<&mut Assets<Image>>) -> StandardMaterial {
+    let mut material = StandardMaterial {
+        perceptual_roughness: 0.95,
+        ..default()
+    };
+    let Some(images) = images else {
+        return material;
+    };
+    // Two at once: each takes a tenth of a second or two to read and shrink.
+    let (colours, slopes) = std::thread::scope(|scope| {
+        let slopes = scope.spawn(|| read_picture(&skin.slopes, false, false));
+        (
+            read_picture(&skin.colours, true, false),
+            slopes.join().ok().flatten(),
+        )
+    });
+    if colours.is_none() {
+        material.base_color = Color::srgb(0.42, 0.37, 0.30);
+    }
+    material.base_color_texture = colours.map(|image| images.add(image));
+    material.normal_map_texture = slopes.map(|image| images.add(image));
+    material
 }
 
 /// The water's mesh: a flat `nx × ny` grid at the cell centres, the order of the cells, for the
@@ -456,7 +466,8 @@ pub fn fluid_setup(
 ) -> Option<(FluidSetup, f64)> {
     Some(match choice {
         FluidExperimentId::Stream => {
-            let cell = cell_within(stream.cell_m, stream.length_m, stream.width_m, max_cells);
+            let (length, width) = Ground::stream().extent();
+            let cell = cell_within(stream.cell_m, length, width, max_cells);
             let settings = StreamSettings {
                 cell_m: cell,
                 ..stream.clone()
@@ -464,7 +475,8 @@ pub fn fluid_setup(
             (stream_setup(&settings), settings.discharge_m3_s)
         }
         FluidExperimentId::Creek => {
-            let cell = cell_within(creek.cell_m, creek.length_m, creek.width_m, max_cells);
+            let (length, width) = Ground::creek().extent();
+            let cell = cell_within(creek.cell_m, length, width, max_cells);
             let settings = CreekSettings {
                 cell_m: cell,
                 ..creek.clone()
@@ -489,6 +501,7 @@ pub fn spawn_stream_system(
     render: Option<Res<RenderDevice>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: Option<ResMut<Assets<Image>>>,
     water_materials: Option<ResMut<Assets<WaterMaterial>>>,
     jet_materials: Option<ResMut<Assets<WaterJetMaterial>>>,
 ) {
@@ -519,10 +532,7 @@ pub fn spawn_stream_system(
     commands.spawn((
         PbrBundle {
             mesh: meshes.add(bed_mesh(&setup)),
-            material: materials.add(StandardMaterial {
-                perceptual_roughness: 0.95,
-                ..default()
-            }),
+            material: materials.add(bed_material(&setup.skin, images.as_deref_mut())),
             ..default()
         },
         scope.clone(),
@@ -556,7 +566,10 @@ pub fn spawn_stream_system(
                         ..default()
                     },
                     extension: WaterSurface {
-                        grid: SurfaceGrid::of(&stream.params),
+                        grid: SurfaceGrid {
+                            clear: setup.clear_m as f32,
+                            ..SurfaceGrid::of(&stream.params)
+                        },
                         cells,
                     },
                 }),

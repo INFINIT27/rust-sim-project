@@ -24,12 +24,12 @@ use crate::core::scene::{CollisionSettings, Color, PlanetModel};
 use crate::input::camera::CameraSettings;
 use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings, SkyDetail, SkyMode};
 use crate::physics_utils::physics_constants::STANDARD_GRAVITY_M_S2;
-use crate::projects::fluids::creek::{CreekSettings, Step};
+use crate::projects::fluids::creek::CreekSettings;
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
 use crate::projects::fluids::reactor::{
     BurstChoice, CutPage, EdgeChoice, ReactorMachine, ReactorSettings, Scenario, SectionQuantity,
 };
-use crate::projects::fluids::stream::{Rock, StreamSettings};
+use crate::projects::fluids::stream::StreamSettings;
 use crate::projects::interstellar::binary_black_hole::BinarySettings;
 use crate::projects::interstellar::constants::{
     WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
@@ -558,50 +558,23 @@ impl BinaryFile {
 // stream.toml
 // ---------------------------------------------------------------------------------------------
 
-/// One `[[rocks]]` table of `stream.toml`.
-#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct RockFile {
-    /// Its centre down the channel, in metres from the inlet.
-    pub x_m: f64,
-    /// Its centre across the channel, in metres from the right bank.
-    pub y_m: f64,
-    /// Its radius on the bed, in metres.
-    pub radius_m: f64,
-    /// Its top above the bed, in metres.
-    pub height_m: f64,
-}
-
-/// `stream.toml`: `experiment_11`'s channel, flow and look. Applies from the next launch.
+/// `stream.toml`: `experiment_11`'s grid, flow and look. Applies from the next launch. The stream's
+/// shape is `assets/stream/ground.bin`'s.
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct StreamFile {
-    /// The channel's length, in metres.
-    pub length_m: f64,
-    /// The channel's width, in metres.
-    pub width_m: f64,
-    /// A grid cell's side, in metres.
+    /// A grid cell's side, in metres, up to `0.5`.
     pub cell_m: f64,
-    /// The bed's drop per metre along the channel, `0` to `0.1`.
-    pub slope: f64,
-    /// The water poured in at the inlet, in `m³/s`.
+    /// The water poured in at the inlet, in `m³/s`, up to `20`.
     pub discharge_m3_s: f64,
     /// Manning's roughness of the bed, in `s/m^{1/3}`, `0` to `0.2`.
     pub manning: f64,
-    /// Where the sill's crest stands, in metres from the inlet.
-    pub sill_x_m: f64,
-    /// The sill's height, in metres; `0` for none.
-    pub sill_height_m: f64,
-    /// The sill's length along the flow, in metres.
-    pub sill_length_m: f64,
     /// Simulated seconds per real second, `0.01` to `16`.
     pub time_scale: f64,
     /// How many tracers float on the water, up to `10 000`.
     pub tracers: usize,
     /// The camera's speed, in metres per second.
     pub camera_speed_m_s: f32,
-    /// The boulders on the bed.
-    pub rocks: Vec<RockFile>,
 }
 
 impl Default for StreamFile {
@@ -614,28 +587,12 @@ impl StreamFile {
     /// The file that describes `settings`.
     pub fn from_runtime(settings: &StreamSettings) -> Self {
         Self {
-            length_m: settings.length_m,
-            width_m: settings.width_m,
             cell_m: settings.cell_m,
-            slope: settings.slope,
             discharge_m3_s: settings.discharge_m3_s,
             manning: settings.manning,
-            sill_x_m: settings.sill_x_m,
-            sill_height_m: settings.sill_height_m,
-            sill_length_m: settings.sill_length_m,
             time_scale: settings.time_scale,
             tracers: settings.tracers,
             camera_speed_m_s: settings.camera_speed_m_s,
-            rocks: settings
-                .rocks
-                .iter()
-                .map(|rock| RockFile {
-                    x_m: rock.x_m,
-                    y_m: rock.y_m,
-                    radius_m: rock.radius_m,
-                    height_m: rock.height_m,
-                })
-                .collect(),
         }
     }
 
@@ -643,25 +600,9 @@ impl StreamFile {
     /// are [`StreamSettings::check`]'s, which the menu applies to an edit too.
     pub fn into_runtime(self) -> Result<StreamSettings, String> {
         let settings = StreamSettings {
-            length_m: self.length_m,
-            width_m: self.width_m,
             cell_m: self.cell_m,
-            slope: self.slope,
             discharge_m3_s: self.discharge_m3_s,
             manning: self.manning,
-            sill_x_m: self.sill_x_m,
-            sill_height_m: self.sill_height_m,
-            sill_length_m: self.sill_length_m,
-            rocks: self
-                .rocks
-                .into_iter()
-                .map(|rock| Rock {
-                    x_m: rock.x_m,
-                    y_m: rock.y_m,
-                    radius_m: rock.radius_m,
-                    height_m: rock.height_m,
-                })
-                .collect(),
             time_scale: self.time_scale,
             tracers: self.tracers,
             camera_speed_m_s: self.camera_speed_m_s,
@@ -675,74 +616,25 @@ impl StreamFile {
 // creek.toml
 // ---------------------------------------------------------------------------------------------
 
-/// One `[[steps]]` table of `creek.toml`.
-#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct StepFile {
-    /// Its lip, in metres down the valley.
-    pub x_m: f64,
-    /// How far the valley floor drops there, in metres.
-    pub drop_m: f64,
-}
-
-/// `creek.toml`: `experiment_12`'s valley, creek and look. Applies from the next launch.
+/// `creek.toml`: `experiment_12`'s grid, flow and look. Applies from the next launch. The creek's
+/// shape is `assets/creek/ground.bin`'s.
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct CreekFile {
-    /// The valley's length, in metres.
-    pub length_m: f64,
-    /// The valley's width, in metres.
-    pub width_m: f64,
-    /// A grid cell's side, in metres.
+    /// A grid cell's side, in metres, up to `0.5`.
     pub cell_m: f64,
-    /// The water poured in at the top, in `m³/s`.
+    /// The water poured in at the top, in `m³/s`, up to `20`.
     pub discharge_m3_s: f64,
-    /// Manning's roughness of the bed, in `s/m^{1/3}`, above `0` and at most `0.2`.
+    /// Manning's roughness of the bed, in `s/m^{1/3}`, `0` to `0.2`.
     pub manning: f64,
-    /// The valley's fall per metre, above `0` and at most `0.1`.
-    pub slope: f64,
-    /// The channel's width, in metres.
-    pub channel_width_m: f64,
-    /// The banks' height above the channel's bed, in metres.
-    pub bank_height_m: f64,
-    /// How far the bends swing either way of the valley's middle, in metres.
-    pub meander_amplitude_m: f64,
-    /// One full meander's length, in metres.
-    pub meander_wavelength_m: f64,
-    /// How far the riffles rise and the pools dip, in metres, `0` to the bank's height.
-    pub riffle_height_m: f64,
-    /// How far a point bar rises inside a bend, in metres, `0` to the bank's height.
-    pub bar_height_m: f64,
-    /// The pebbles' relief either way, in metres, `0` to the bank's height.
-    pub pebble_relief_m: f64,
-    /// The pebbles' size, in metres.
-    pub pebble_size_m: f64,
-    /// Where the narrows start, in metres down the valley.
-    pub narrows_from_m: f64,
-    /// Where they end.
-    pub narrows_to_m: f64,
-    /// The narrows' channel width, in metres.
-    pub narrows_width_m: f64,
-    /// The narrows' walls' height above their bed, in metres.
-    pub narrows_bank_height_m: f64,
-    /// How many boulders lie in the channel, up to `1000`.
-    pub boulders: usize,
-    /// The seed that places them, and the pebbles.
-    pub boulder_seed: u64,
     /// Whether the run opens on an empty channel and the creek's first flood.
     pub start_dry: bool,
     /// Simulated seconds per real second, `0.01` to `16`.
     pub time_scale: f64,
-    /// How many tracers ride the water, up to `10 000`.
+    /// How many tracers float on the water, up to `10 000`.
     pub tracers: usize,
     /// The camera's speed, in metres per second.
     pub camera_speed_m_s: f32,
-    /// Where the waterfall's brink stands, in metres down the valley.
-    pub waterfall_x_m: f64,
-    /// How far the waterfall drops, in metres, `0` (none) to `10`.
-    pub waterfall_drop_m: f64,
-    /// The steps in the bed.
-    pub steps: Vec<StepFile>,
 }
 
 impl Default for CreekFile {
@@ -755,40 +647,13 @@ impl CreekFile {
     /// The file that describes `settings`.
     pub fn from_runtime(settings: &CreekSettings) -> Self {
         Self {
-            length_m: settings.length_m,
-            width_m: settings.width_m,
             cell_m: settings.cell_m,
             discharge_m3_s: settings.discharge_m3_s,
             manning: settings.manning,
-            slope: settings.slope,
-            channel_width_m: settings.channel_width_m,
-            bank_height_m: settings.bank_height_m,
-            meander_amplitude_m: settings.meander_amplitude_m,
-            meander_wavelength_m: settings.meander_wavelength_m,
-            riffle_height_m: settings.riffle_height_m,
-            bar_height_m: settings.bar_height_m,
-            pebble_relief_m: settings.pebble_relief_m,
-            pebble_size_m: settings.pebble_size_m,
-            narrows_from_m: settings.narrows_from_m,
-            narrows_to_m: settings.narrows_to_m,
-            narrows_width_m: settings.narrows_width_m,
-            narrows_bank_height_m: settings.narrows_bank_height_m,
-            boulders: settings.boulders,
-            boulder_seed: settings.boulder_seed,
             start_dry: settings.start_dry,
             time_scale: settings.time_scale,
             tracers: settings.tracers,
             camera_speed_m_s: settings.camera_speed_m_s,
-            waterfall_x_m: settings.waterfall_x_m,
-            waterfall_drop_m: settings.waterfall_drop_m,
-            steps: settings
-                .steps
-                .iter()
-                .map(|step| StepFile {
-                    x_m: step.x_m,
-                    drop_m: step.drop_m,
-                })
-                .collect(),
         }
     }
 
@@ -796,36 +661,9 @@ impl CreekFile {
     /// are [`CreekSettings::check`]'s, which the menu applies to an edit too.
     pub fn into_runtime(self) -> Result<CreekSettings, String> {
         let settings = CreekSettings {
-            length_m: self.length_m,
-            width_m: self.width_m,
             cell_m: self.cell_m,
             discharge_m3_s: self.discharge_m3_s,
             manning: self.manning,
-            slope: self.slope,
-            channel_width_m: self.channel_width_m,
-            bank_height_m: self.bank_height_m,
-            meander_amplitude_m: self.meander_amplitude_m,
-            meander_wavelength_m: self.meander_wavelength_m,
-            riffle_height_m: self.riffle_height_m,
-            bar_height_m: self.bar_height_m,
-            pebble_relief_m: self.pebble_relief_m,
-            pebble_size_m: self.pebble_size_m,
-            waterfall_x_m: self.waterfall_x_m,
-            waterfall_drop_m: self.waterfall_drop_m,
-            steps: self
-                .steps
-                .into_iter()
-                .map(|step| Step {
-                    x_m: step.x_m,
-                    drop_m: step.drop_m,
-                })
-                .collect(),
-            narrows_from_m: self.narrows_from_m,
-            narrows_to_m: self.narrows_to_m,
-            narrows_width_m: self.narrows_width_m,
-            narrows_bank_height_m: self.narrows_bank_height_m,
-            boulders: self.boulders,
-            boulder_seed: self.boulder_seed,
             start_dry: self.start_dry,
             time_scale: self.time_scale,
             tracers: self.tracers,

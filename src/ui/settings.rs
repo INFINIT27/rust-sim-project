@@ -20,8 +20,7 @@
 //! # A change is checked before it applies
 //!
 //! A group may carry a [`Group::check`], the same check `config` reads its file through (the
-//! stream's and the creek's cross-field rules: cells within the budget, the bends inside the
-//! valley). An edit that fails it is not applied, and the reason is shown under the group.
+//! stream's and the creek's rules: a flow and a roughness in range, cells within the budget). An edit that fails it is not applied, and the reason is shown under the group.
 
 use std::ops::RangeInclusive;
 
@@ -39,6 +38,7 @@ use crate::input::menu::SettingsTab;
 use crate::performance::{AntiAliasing, BlackHoleQuality, PerformanceSettings, SkyDetail, SkyMode};
 use crate::projects::catalog::{CatalogEntry, Project};
 use crate::projects::fluids::catalog::FluidExperimentId;
+use crate::projects::fluids::constants::{STREAM_MAX_CELL_M, STREAM_MAX_DISCHARGE_M3_S};
 use crate::projects::fluids::creek::CreekSettings;
 use crate::projects::fluids::gas::{GasSettings, GasShapeKind, SliceQuantity};
 use crate::projects::fluids::reactor::{
@@ -1194,47 +1194,21 @@ pub fn binary_group() -> Group<BinarySettings> {
     ])
 }
 
-/// Settings > Stream: `stream.toml`, the stream of `experiment_11`, in groups. Its boulders are
-/// edited in the file.
+/// Settings > Stream: `stream.toml`, the stream of `experiment_11`, in groups.
 pub fn stream_groups() -> Vec<Group<StreamSettings>> {
     let restart = Applies::OnRestart;
     vec![
         Group::<StreamSettings>::new(
-            "Channel",
+            "Flow",
             vec![
                 Field::<StreamSettings>::number(
-                    "Length (m)",
-                    |s: &StreamSettings| s.length_m,
-                    |s, v| s.length_m = v,
-                    3.0..=2000.0,
-                    0.5,
+                    "Discharge (m³/s)",
+                    |s: &StreamSettings| s.discharge_m3_s,
+                    |s, v| s.discharge_m3_s = v,
+                    0.01..=STREAM_MAX_DISCHARGE_M3_S,
+                    0.05,
                 )
-                .applies(restart),
-                Field::<StreamSettings>::number(
-                    "Width (m)",
-                    |s| s.width_m,
-                    |s, v| s.width_m = v,
-                    0.5..=500.0,
-                    0.1,
-                )
-                .applies(restart),
-                Field::<StreamSettings>::number(
-                    "Cell (m)",
-                    |s| s.cell_m,
-                    |s, v| s.cell_m = v,
-                    0.01..=5.0,
-                    0.005,
-                )
-                .hint("A grid cell's side: finer is more detailed and slower.")
-                .applies(restart),
-                Field::<StreamSettings>::number(
-                    "Slope (m/m)",
-                    |s| s.slope,
-                    |s, v| s.slope = v,
-                    0.0001..=0.1,
-                    0.0005,
-                )
-                .hint("The bed's drop per metre along the channel.")
+                .hint("The water poured in at the inlet.")
                 .applies(restart),
                 Field::<StreamSettings>::number(
                     "Manning n (s/m^⅓)",
@@ -1245,46 +1219,14 @@ pub fn stream_groups() -> Vec<Group<StreamSettings>> {
                 )
                 .hint("The bed's roughness: 0.03 is a clean natural channel.")
                 .applies(restart),
-            ],
-        )
-        .checked(StreamSettings::check),
-        Group::<StreamSettings>::new(
-            "Flow and sill",
-            vec![
                 Field::<StreamSettings>::number(
-                    "Discharge (m³/s)",
-                    |s: &StreamSettings| s.discharge_m3_s,
-                    |s, v| s.discharge_m3_s = v,
-                    0.01..=200.0,
-                    0.05,
+                    "Cell (m)",
+                    |s| s.cell_m,
+                    |s, v| s.cell_m = v,
+                    0.01..=STREAM_MAX_CELL_M,
+                    0.005,
                 )
-                .hint("The water poured in at the inlet.")
-                .applies(restart),
-                Field::<StreamSettings>::number(
-                    "Sill at (m)",
-                    |s| s.sill_x_m,
-                    |s, v| s.sill_x_m = v,
-                    0.0..=2000.0,
-                    0.5,
-                )
-                .hint("Where the sill's crest stands, from the inlet.")
-                .applies(restart),
-                Field::<StreamSettings>::number(
-                    "Sill height (m)",
-                    |s| s.sill_height_m,
-                    |s, v| s.sill_height_m = v,
-                    0.0..=10.0,
-                    0.01,
-                )
-                .hint("0 for none.")
-                .applies(restart),
-                Field::<StreamSettings>::number(
-                    "Sill length (m)",
-                    |s| s.sill_length_m,
-                    |s, v| s.sill_length_m = v,
-                    0.01..=100.0,
-                    0.05,
-                )
+                .hint("A grid cell's side: finer is more detailed and slower.")
                 .applies(restart),
             ],
         )
@@ -1319,201 +1261,43 @@ pub fn stream_groups() -> Vec<Group<StreamSettings>> {
                 .applies(restart),
             ],
         )
-        .checked(StreamSettings::check)
-        .notes(&["The boulders are listed in stream.toml, as [[rocks]]."]),
+        .checked(StreamSettings::check),
     ]
 }
 
-/// Settings > Creek: `creek.toml`, the creek of `experiment_12`, in groups. Its steps are edited
-/// in the file.
+/// Settings > Creek: `creek.toml`, the creek of `experiment_12`, in groups.
 pub fn creek_groups() -> Vec<Group<CreekSettings>> {
     let restart = Applies::OnRestart;
     vec![
         Group::<CreekSettings>::new(
-            "Valley and channel",
+            "Flow",
             vec![
                 Field::<CreekSettings>::number(
-                    "Length (m)",
-                    |c: &CreekSettings| c.length_m,
-                    |c, v| c.length_m = v,
-                    5.0..=2000.0,
-                    0.5,
+                    "Discharge (m³/s)",
+                    |s: &CreekSettings| s.discharge_m3_s,
+                    |s, v| s.discharge_m3_s = v,
+                    0.01..=STREAM_MAX_DISCHARGE_M3_S,
+                    0.05,
                 )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Valley width (m)",
-                    |c| c.width_m,
-                    |c, v| c.width_m = v,
-                    1.0..=500.0,
-                    0.1,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Cell (m)",
-                    |c| c.cell_m,
-                    |c, v| c.cell_m = v,
-                    0.01..=5.0,
-                    0.005,
-                )
-                .hint("A grid cell's side: finer is more detailed and slower.")
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Slope (m/m)",
-                    |c| c.slope,
-                    |c, v| c.slope = v,
-                    0.0001..=0.1,
-                    0.0005,
-                )
+                .hint("The water poured in at the top.")
                 .applies(restart),
                 Field::<CreekSettings>::number(
                     "Manning n (s/m^⅓)",
-                    |c| c.manning,
-                    |c, v| c.manning = v,
-                    0.001..=0.2,
+                    |s| s.manning,
+                    |s, v| s.manning = v,
+                    0.0..=0.2,
                     0.001,
                 )
+                .hint("The bed's roughness: 0.03 is a clean natural channel.")
                 .applies(restart),
                 Field::<CreekSettings>::number(
-                    "Channel width (m)",
-                    |c| c.channel_width_m,
-                    |c, v| c.channel_width_m = v,
-                    0.1..=200.0,
-                    0.05,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Bank height (m)",
-                    |c| c.bank_height_m,
-                    |c, v| c.bank_height_m = v,
-                    0.01..=10.0,
-                    0.01,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Meander amplitude (m)",
-                    |c| c.meander_amplitude_m,
-                    |c, v| c.meander_amplitude_m = v,
-                    0.0..=250.0,
-                    0.1,
-                )
-                .hint("How far the bends swing either way of the valley's middle.")
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Meander wavelength (m)",
-                    |c| c.meander_wavelength_m,
-                    |c, v| c.meander_wavelength_m = v,
-                    0.5..=4000.0,
-                    0.5,
-                )
-                .applies(restart),
-            ],
-        )
-        .checked(CreekSettings::check),
-        Group::<CreekSettings>::new(
-            "Bed",
-            vec![
-                Field::<CreekSettings>::number(
-                    "Riffle height (m)",
-                    |c: &CreekSettings| c.riffle_height_m,
-                    |c, v| c.riffle_height_m = v,
-                    0.0..=10.0,
+                    "Cell (m)",
+                    |s| s.cell_m,
+                    |s, v| s.cell_m = v,
+                    0.01..=STREAM_MAX_CELL_M,
                     0.005,
                 )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Bar height (m)",
-                    |c| c.bar_height_m,
-                    |c, v| c.bar_height_m = v,
-                    0.0..=10.0,
-                    0.005,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Pebble relief (m)",
-                    |c| c.pebble_relief_m,
-                    |c, v| c.pebble_relief_m = v,
-                    0.0..=10.0,
-                    0.002,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Pebble size (m)",
-                    |c| c.pebble_size_m,
-                    |c, v| c.pebble_size_m = v,
-                    0.01..=20.0,
-                    0.01,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::count(
-                    "Boulders",
-                    |c| c.boulders as f64,
-                    |c, v| c.boulders = v as usize,
-                    0.0..=1000.0,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::count(
-                    "Boulder seed",
-                    |c| c.boulder_seed as f64,
-                    |c, v| c.boulder_seed = v as u64,
-                    0.0..=1.0e9,
-                )
-                .hint("The seed that places the boulders and the pebbles.")
-                .applies(restart),
-            ],
-        )
-        .checked(CreekSettings::check),
-        Group::<CreekSettings>::new(
-            "Narrows and waterfall",
-            vec![
-                Field::<CreekSettings>::number(
-                    "Narrows from (m)",
-                    |c: &CreekSettings| c.narrows_from_m,
-                    |c, v| c.narrows_from_m = v,
-                    0.0..=2000.0,
-                    0.5,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Narrows to (m)",
-                    |c| c.narrows_to_m,
-                    |c, v| c.narrows_to_m = v,
-                    0.0..=2000.0,
-                    0.5,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Narrows width (m)",
-                    |c| c.narrows_width_m,
-                    |c, v| c.narrows_width_m = v,
-                    0.1..=200.0,
-                    0.05,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Narrows wall height (m)",
-                    |c| c.narrows_bank_height_m,
-                    |c, v| c.narrows_bank_height_m = v,
-                    0.01..=20.0,
-                    0.01,
-                )
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Waterfall at (m)",
-                    |c| c.waterfall_x_m,
-                    |c, v| c.waterfall_x_m = v,
-                    0.0..=2000.0,
-                    0.5,
-                )
-                .hint("Where the waterfall's brink stands, down the valley.")
-                .applies(restart),
-                Field::<CreekSettings>::number(
-                    "Waterfall drop (m)",
-                    |c| c.waterfall_drop_m,
-                    |c, v| c.waterfall_drop_m = v,
-                    0.0..=10.0,
-                    0.05,
-                )
-                .hint("0 for none.")
+                .hint("A grid cell's side: finer is more detailed and slower.")
                 .applies(restart),
             ],
         )
@@ -1521,26 +1305,17 @@ pub fn creek_groups() -> Vec<Group<CreekSettings>> {
         Group::<CreekSettings>::new(
             "Run",
             vec![
-                Field::<CreekSettings>::number(
-                    "Discharge (m³/s)",
-                    |c: &CreekSettings| c.discharge_m3_s,
-                    |c, v| c.discharge_m3_s = v,
-                    0.01..=200.0,
-                    0.05,
-                )
-                .hint("The water poured in at the top.")
-                .applies(restart),
                 Field::<CreekSettings>::toggle(
                     "Start dry",
                     "Open on an empty channel and the creek's first flood",
-                    |c| c.start_dry,
-                    |c, on| c.start_dry = on,
+                    |s| s.start_dry,
+                    |s, on| s.start_dry = on,
                 )
                 .applies(restart),
                 Field::<CreekSettings>::number(
                     "Time scale",
-                    |c| c.time_scale,
-                    |c, v| c.time_scale = v,
+                    |s: &CreekSettings| s.time_scale,
+                    |s, v| s.time_scale = v,
                     0.01..=16.0,
                     0.01,
                 )
@@ -1548,23 +1323,23 @@ pub fn creek_groups() -> Vec<Group<CreekSettings>> {
                 .applies(restart),
                 Field::<CreekSettings>::count(
                     "Tracers",
-                    |c| c.tracers as f64,
-                    |c, v| c.tracers = v as usize,
+                    |s| s.tracers as f64,
+                    |s, v| s.tracers = v as usize,
                     0.0..=10_000.0,
                 )
+                .hint("How many floats ride the water.")
                 .applies(restart),
                 Field::<CreekSettings>::number(
                     "Camera speed (m/s)",
-                    |c| f64::from(c.camera_speed_m_s),
-                    |c, v| c.camera_speed_m_s = v as f32,
+                    |s| f64::from(s.camera_speed_m_s),
+                    |s, v| s.camera_speed_m_s = v as f32,
                     0.1..=500.0,
                     0.1,
                 )
                 .applies(restart),
             ],
         )
-        .checked(CreekSettings::check)
-        .notes(&["The steps in the bed are listed in creek.toml, as [[steps]]."]),
+        .checked(CreekSettings::check),
     ]
 }
 

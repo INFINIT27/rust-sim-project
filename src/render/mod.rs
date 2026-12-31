@@ -41,6 +41,7 @@ pub mod surfaces;
 pub mod trail;
 pub mod water_jet;
 pub mod water_surface;
+pub mod weather;
 pub mod wormhole_camera;
 pub mod wormhole_ray;
 pub mod wormhole_view;

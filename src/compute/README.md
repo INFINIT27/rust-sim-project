@@ -59,7 +59,7 @@ Over twenty steps of a basin with waves, wetting and drying, the GPU and the twi
 the last place (`3e-8 m`). Where a face's normal velocity is round-off, as across a stream that starts
 straight, the HLL flux's upwind choice for the tangential momentum follows the round-off's sign, which
 the GPU and the CPU need not share; the stream then differs by up to `3e-3 m²/s` for a few steps
-before it dies away, and after `90 s` the stream is the `f64` solver's within the test's `1 cm`.
+before it dies away, and after `120 s` the stream is the `f64` solver's within the test's `1 cm`.
 
 At `2400 × 640` cells (`1.5` million) a step takes `77 µs`, and the creek's `2000 × 360` `46 µs`, or
 `61 µs` with its waterfall's falling sheet (2026-12-19, in advances of `256` steps); the CPU,

@@ -12,7 +12,9 @@
 | --- | --- |
 | `<body>.glb` | The body's shape, in units of its mean radius: north `+Y`, longitude `0` along `+X`, `90°` east along `−Z`. |
 | `<body>.jpg` | Its colours, sRGB: `180°` west at the left edge, north at the top, a degree as wide as it is high. |
-| `earth_rough.jpg` | How rough the Earth is (green): the sea shines, the land and the clouds do not. |
+| `earth.jpg` | Its ground and seas alone. |
+| `earth_clouds.jpg` | Its clouds alone: how much of the ground each place's hide. The app lays them over the ground and its winds carry them (`src/render/weather.rs`). |
+| `earth_rough.jpg` | How rough the Earth's ground is (green): the sea shines, the land does not. |
 | `moon_relief.jpg`, `mars_relief.jpg` | Their slopes, as a normal map: red east, green north. True, not exaggerated. |
 | `saturn_rings.glb`, `saturn_rings.png` | The rings, and their colour and how much they hide along their radius. |
 
@@ -51,8 +53,10 @@ pole is in its winter night: run the clock on some ten years to see it in the Su
 
 ## What is not measured
 
-- **The Earth's clouds** are real ones, but put together from three days (NASA's picture of 2002), and they stay where they are. How much each hides
-  is its brightness in NASA's picture, and how bright the thickest is, `0.8`, is chosen.
+- **The Earth's clouds** are real ones, but put together from three days (NASA's picture of 2002). From there simulated winds carry them:
+  a weather that could be, not the one that was. How much each hides is its brightness in NASA's picture, and how
+  bright the thickest is, `0.8`, is chosen. Past `62°` south and `74°` north, where the picture shows ice or
+  nothing, they are evened out to the mean of the ten degrees before.
 - **The Sun's spots.** No whole map of it in visible light was found open to all, so how many there are, how large and
   where within their bands is made up. How dark they are is Planck's law at a spot's temperature, and the
   bands (Hathaway 2015, arXiv:1502.07020) and the size of the granules are the real ones.

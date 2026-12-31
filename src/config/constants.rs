@@ -102,7 +102,7 @@ pub const WORMHOLE_FILE: &str = "wormhole.toml";
 /// **If you change it.** Rename the shipped file, or the pair starts on a circle.
 pub const BINARY_FILE: &str = "binary.toml";
 
-/// The stream file: `experiment_11`'s channel, its rocks and sill, and its flow.
+/// The stream file: `experiment_11`'s grid, its flow and its look.
 ///
 /// **Why this value.** Named for what it sets, as the other files are.
 ///
@@ -111,8 +111,7 @@ pub const BINARY_FILE: &str = "binary.toml";
 /// **If you change it.** Rename the shipped file, or the built-in stream is used.
 pub const STREAM_FILE: &str = "stream.toml";
 
-/// The creek file: `experiment_12`'s valley, its bends, riffles, bars, steps, narrows and boulders,
-/// and its flow.
+/// The creek file: `experiment_12`'s grid, its flow and its look.
 ///
 /// **Why this value.** Named for what it sets, as the other files are.
 ///

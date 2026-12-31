@@ -11,6 +11,7 @@ fn grid(nx: u32, ny: u32) -> SurfaceGrid {
         dx: 1.0,
         dy: 1.0,
         gravity: 9.81,
+        clear: 0.0,
     }
 }
 
@@ -86,7 +87,7 @@ fn the_shader_mirrors_its_twin() {
         .take_while(|line| !line.starts_with('}'))
         .map(|line| line.trim().split(':').next().unwrap())
         .collect();
-    assert_eq!(fields, ["nx", "ny", "dx", "dy", "gravity"]);
+    assert_eq!(fields, ["nx", "ny", "dx", "dy", "gravity", "clear"]);
     assert!(source.contains("@group(2) @binding(100) var<uniform> grid: SurfaceGrid;"));
     assert!(source.contains("@group(2) @binding(101) var<storage, read> cells: array<vec4<f32>>;"));
     // The pieces most easily got wrong.
@@ -102,7 +103,10 @@ fn the_shader_mirrors_its_twin() {
     assert!(normal.contains("var n = cross(along, across);"));
     assert!(function(&source, "water_colour")
         .contains("let aerated = smoothstep(AERATE_FROM, AERATE_TO, 1.0 - upright);"));
-    assert!(function(&source, "surface_colour").contains("return water_colour(froude, normal.y);"));
+    let colour = function(&source, "surface_colour");
+    assert!(colour.contains("var colour = water_colour(froude, normal.y);"));
+    assert!(colour.contains("(colour.r - QUICK.r) / (FOAM.r - QUICK.r)"));
+    assert!(colour.contains("colour.a *= 1.0 - exp(-max(c.x, 0.0) / grid.clear) * (1.0 - white);"));
     assert!(function(&source, "vertex").contains("out.color = surface_colour(i, j, normal);"));
 }
 
@@ -166,6 +170,33 @@ fn the_normal_is_up_on_still_water_and_leans_away_from_a_rise() {
     assert!(n[0] < 0.0 && n[1] > 0.99, "{n:?}");
     assert!((n[0] / n[1] + 0.1).abs() < 1e-5, "the slope's: {n:?}");
     assert!(n[2].abs() < 1e-6);
+}
+
+#[test]
+fn clear_water_hides_its_bed_the_more_the_deeper_it_is_unless_it_is_white() {
+    let clear = SurfaceGrid {
+        clear: 0.5,
+        ..grid(4, 1)
+    };
+    let level = [0.0, 1.0, 0.0];
+    // Dry; half a metre; ten; and half a metre at five times the critical speed, all foam.
+    let foam = 0.5 * 5.0 * (9.81f32 * 0.5).sqrt();
+    let cells = [
+        [0.0, 0.0, 0.0, 0.0],
+        [0.5, 0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0, 0.0],
+        [0.5, foam, 0.0, 0.0],
+    ];
+    let hides = |i| surface_colour(&cells, &clear, i, 0, level)[3];
+    assert_eq!(hides(0), 0.0);
+    assert!((hides(1) - 0.88 * (1.0 - (-1.0f32).exp())).abs() < 1e-6);
+    assert!((hides(2) - 0.88).abs() < 1e-6);
+    assert!((hides(3) - 0.88).abs() < 1e-6);
+    // The colour itself is the same as ever.
+    assert_eq!(
+        surface_colour(&cells, &clear, 1, 0, level)[..3],
+        water_colour(0.0, 1.0)[..3]
+    );
 }
 
 #[test]
