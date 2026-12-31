@@ -184,7 +184,7 @@ fn recorded(machine: ReactorMachine) -> Vec<(&'static str, Vec<Sample>, Option<L
 #[test]
 #[cfg_attr(
     not(feature = "heavy-tests"),
-    ignore = "heavy: runs locally, see tst/README.md"
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
 )]
 fn the_readmes_table_is_what_was_recorded() {
     let readme = include_str!("../../../src/projects/fluids/README.md");

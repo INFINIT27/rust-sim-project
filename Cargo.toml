@@ -1,7 +1,7 @@
 [package]
 name = "physics-sandbox"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 rust-version = "1.87"
 description = "A desktop 3D physics sandbox: the solar system under Newtonian gravity, at true scale."
 license = "MIT"
@@ -46,14 +46,15 @@ path = "tst/conventions_tests.rs"
 
 [features]
 # `gpu-tests` compiles the unit tests that open a GPU (`tst/**/*_gpu_tests.rs`). On by default: they
-# fail on a machine without one. CI's required job turns it off (`--no-default-features`). Without
+# fail on a machine without one. CI turns it off (`--no-default-features`). Without
 # it a unit-test build has no `GpuDevice::request`, so a GPU test left unmarked does not compile.
 # It changes nothing in the app. See `tst/README.md`.
 #
-# `heavy-tests` runs the few tests that take minutes rather than seconds (whole impacts run several
-# ways, every experiment run for hundreds of frames). On by default, so `cargo test` runs them
-# locally; without it they are marked ignored, still compiled and linted. Both CI jobs leave it off.
-default = ["gpu-tests", "heavy-tests"]
+# `heavy-tests` runs the tests that take over half a minute (whole impacts run several
+# ways, every experiment run for hundreds of frames). Off by default: they take some twenty minutes
+# between them. Without it they are marked ignored, still compiled and linted. Run them with
+# `--features heavy-tests`, or `tools/check.ps1 -Heavy`.
+default = ["gpu-tests"]
 gpu-tests = []
 heavy-tests = []
 

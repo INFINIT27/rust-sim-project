@@ -22,7 +22,7 @@
 | `coils_tests.rs` | Published coils (ITER, EU-DEMO, ARC) are up to two fifths thicker than the simple model; ITER's solenoid gives its flux; what a solenoid bears is its field's push, summed; the steel is at just the stress allowed. |
 | `bent_tests.rs` | A ring's field and push are the exact ones; what coils push on each other adds up to nothing; their energy is what moving one takes; twice as many pieces change nothing. |
 | `traced_tests.rs` | A tokamak's middle and twist, by following its lines, are what its flux has; half the steps change nothing; a line that leaves is said to. |
-| `strikes_tests.rs` | What leaks out lands on stripes that do not mind where the wall is, wider if it wanders further, the same in steps half as long; the wall is as far off as asked, and its cells cover it. |
+| `strikes_tests.rs` | Three are heavy. What leaks out lands on stripes that do not mind where the wall is, wider if it wanders further, the same in steps half as long; the wall is as far off as asked, and its cells cover it. |
 | `stellarator_tests.rs` | The coils make the published shape: hardly any field through its edge, its twist, whole surfaces past it. Room between the coils and before them; what they push; its inner surfaces and its table of the field. |
 | `cage_tests.rs` | A beam bends and twists as in textbooks; one part with its likeness bears what the whole ring does; without a shell the coils are not held. |
 | `twisters_tests.rs` | What coils beside a tokamak's own are pushed with, and that weaker ones are no way out, as proved in Lean; bent coils' even field is taken off; the twist at an area is read between surfaces. |

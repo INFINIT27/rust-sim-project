@@ -82,10 +82,12 @@ pub fn is_relaunch_dir(dir: &Path) -> bool {
 /// The directory the run that started this one left its settings in, if it was started by a
 /// relaunch. Clears [`RELAUNCH_CONFIG_VAR`], so a program this one starts does not inherit it.
 ///
-/// For `main.rs`, before it loads the configuration.
+/// For `main.rs`, before it loads the configuration, and before it starts any thread: changing the
+/// environment while another thread reads it is undefined behaviour on Unix.
 pub fn take_relaunch_dir() -> Option<PathBuf> {
     let dir = std::env::var_os(RELAUNCH_CONFIG_VAR)?;
-    std::env::remove_var(RELAUNCH_CONFIG_VAR);
+    // SAFETY: called once, first thing in `main`, before the app and so any other thread is started.
+    unsafe { std::env::remove_var(RELAUNCH_CONFIG_VAR) };
     Some(PathBuf::from(dir))
 }
 

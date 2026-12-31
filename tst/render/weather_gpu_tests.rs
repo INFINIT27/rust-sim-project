@@ -116,8 +116,7 @@ fn read(app: &App, canvas: &Handle<Image>) -> Vec<u8> {
     let slice = buffer.slice(..);
     device.map_buffer(&slice, MapMode::Read, |done| done.unwrap());
     device.poll(Maintain::Wait);
-    let bytes = slice.get_mapped_range().to_vec();
-    bytes
+    slice.get_mapped_range().to_vec()
 }
 
 /// Draw until something is seen: the shader is read and built on other threads.

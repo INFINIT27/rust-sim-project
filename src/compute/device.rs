@@ -8,7 +8,7 @@
 //! Particle simulations need a GPU (see `src/compute/README.md`): without one [`GpuDevice::request`]
 //! returns `None` and the app falls back to the frozen CPU path. A machine with no GPU driver at all (a CI runner, a remote session) can still have
 //! one through a software Vulkan driver such as Mesa's `lavapipe`, which `wgpu` finds like any
-//! other; it is slow, and CI runs the GPU tests on it in a job that is not required.
+//! other; it is slow. CI runs no GPU tests.
 
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 

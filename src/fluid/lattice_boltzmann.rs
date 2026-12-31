@@ -454,13 +454,23 @@ impl Before<'_> {
     }
 }
 
-/// Runs `work(first_node, band)` over `out` in bands of whole rows, on as many threads as pay, and
-/// sums what the bands return.
-fn by_rows<W>(out: &mut [f64], nx: usize, ny: usize, work: W) -> [f64; 2]
+/// How many cores a gas's step may share itself over: all of them, but one in unit tests, which run a
+/// test on each core already. Sharing there made the slowest of them six times slower (measured
+/// 2026-12-31 on 16 threads). [`by_rows`]'s own test shares.
+pub(super) fn cores_to_share() -> usize {
+    if cfg!(test) {
+        1
+    } else {
+        thread::available_parallelism().map_or(1, |n| n.get())
+    }
+}
+
+/// Runs `work(first_node, band)` over `out` in bands of whole rows, on as many of `cores` threads as
+/// pay, and sums what the bands return.
+fn by_rows<W>(cores: usize, out: &mut [f64], nx: usize, ny: usize, work: W) -> [f64; 2]
 where
     W: Fn(usize, &mut [f64]) -> [f64; 2] + Sync,
 {
-    let cores = thread::available_parallelism().map_or(1, |n| n.get());
     let threads = cores.min((nx * ny) / NODES_PER_THREAD).clamp(1, ny);
     if threads == 1 {
         return work(0, out);
@@ -633,19 +643,25 @@ impl GasFlow2d {
             smagorinsky: self.smagorinsky,
         };
         let nx = self.nx;
-        self.force = by_rows(&mut self.next, nx, self.ny, |first, band| {
-            let mut force = [0.0; 2];
-            for (row, cells) in band.chunks_mut(nx * DIRECTIONS).enumerate() {
-                let y = (first / nx + row) as i64;
-                for (x, out) in cells.chunks_mut(DIRECTIONS).enumerate() {
-                    let node = first + row * nx + x;
-                    let part = before.update(node, x as i64, y, out);
-                    force[0] += part[0];
-                    force[1] += part[1];
+        self.force = by_rows(
+            cores_to_share(),
+            &mut self.next,
+            nx,
+            self.ny,
+            |first, band| {
+                let mut force = [0.0; 2];
+                for (row, cells) in band.chunks_mut(nx * DIRECTIONS).enumerate() {
+                    let y = (first / nx + row) as i64;
+                    for (x, out) in cells.chunks_mut(DIRECTIONS).enumerate() {
+                        let node = first + row * nx + x;
+                        let part = before.update(node, x as i64, y, out);
+                        force[0] += part[0];
+                        force[1] += part[1];
+                    }
                 }
-            }
-            force
-        });
+                force
+            },
+        );
         std::mem::swap(&mut self.f, &mut self.next);
         self.steps += 1;
     }

@@ -237,7 +237,13 @@ fn long_model() -> std::sync::Arc<Model> {
     crate::fluid::gas_mesh::read_model(&path.to_string_lossy()).unwrap()
 }
 
+/// No quick test does this: it takes every triangle of the model against every case. The pipes alone are
+/// held by `none_of_its_pipes_goes_through_a_case`.
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn nothing_of_its_model_goes_through_a_case() {
     let model = refit(&long_model(), &REACTOR_HYBRID);
     let (vessel, coils) = (Vessel::of(&REACTOR_HYBRID), cased());

@@ -783,7 +783,12 @@ fn modelled_runs() -> Vec<(GasShapeKind, GasRun)> {
         .collect()
 }
 
+/// No quick test does this: it is of every shape, each on its own grid.
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn the_solid_the_gas_meets_reaches_all_that_is_drawn() {
     let runs = modelled_runs();
     assert_eq!(runs.len(), 6);
@@ -798,7 +803,13 @@ fn the_solid_the_gas_meets_reaches_all_that_is_drawn() {
 
 /// The solid may be fatter than the drawing, never by more than is said: these are the shapes whose
 /// front is over a tenth larger for the gas than drawn, and the README gives by how much.
+///
+/// No quick test does this: it is of every shape, each on its own grid.
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn the_shapes_the_grid_fattens_are_those_the_readme_names() {
     let readme = include_str!("../../../src/projects/fluids/README.md");
     let mut fattened = Vec::new();

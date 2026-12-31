@@ -59,6 +59,10 @@ fn it_is_registered_as_experiment_8() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn rubble_planets_meet_on_time_merge_and_keep_their_angular_momentum() {
     let mut scene = moon_forming_impact_with(&CollisionSettings {
         planet_model: PlanetModel::Rubble,

@@ -260,7 +260,7 @@ fn meets_no_wall(machine: crate::physics_utils::plasma::machine::Tokamak) {
         .triangles
         .iter()
         .zip(&model.material_of)
-        .filter(|(_, &m)| {
+        .filter(|&(_, &m)| {
             !matches!(
                 model.materials[m as usize].name.as_str(),
                 "guide_tube" | "strut"

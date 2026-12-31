@@ -248,7 +248,7 @@ fn giant_impact_on_gpu(
 #[test]
 #[cfg_attr(
     not(feature = "heavy-tests"),
-    ignore = "heavy: runs locally, see tst/README.md"
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
 )]
 fn the_giant_impact_on_the_gpu_comes_out_as_on_the_cpu_with_every_algorithm() {
     // Measured on an RTX 4070 SUPER; see `src/compute/README.md` for the table.
@@ -346,7 +346,7 @@ fn measure_gpu_speed() {
 #[test]
 #[cfg_attr(
     not(feature = "heavy-tests"),
-    ignore = "heavy: runs locally, see tst/README.md"
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
 )]
 fn the_moon_forming_impact_on_the_gpu_keeps_its_angular_momentum_with_either_solver() {
     use crate::projects::interstellar::moon_forming::{
@@ -1385,7 +1385,7 @@ fn measure_through_the_impact() {
 #[test]
 #[cfg_attr(
     not(feature = "heavy-tests"),
-    ignore = "heavy: runs locally, see tst/README.md"
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
 )]
 fn gravity_every_few_ticks_follows_gravity_every_tick() {
     use crate::projects::interstellar::moon_forming::moon_forming_impact_with;

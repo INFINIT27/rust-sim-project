@@ -1,0 +1,2 @@
+# The 2024 edition would sort imports and break lines another way: kept as they were.
+style_edition = "2021"

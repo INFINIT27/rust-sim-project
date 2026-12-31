@@ -16,7 +16,7 @@
 //!
 //! This exercises the full section-7 wiring (startup spawn + per-frame
 //! `step → sync`) end-to-end without touching Bevy's render pipeline,
-//! so it runs on CI without a GPU. `MinimalPlugins` provides the
+//! so it runs without a GPU. `MinimalPlugins` provides the
 //! `Startup`/`Update` schedules and the `Time` resource; the asset
 //! collections needed by `spawn_scene_entities` are inserted manually
 //! rather than pulling in `DefaultPlugins` (which would require a

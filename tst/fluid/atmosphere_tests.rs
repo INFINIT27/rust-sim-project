@@ -94,6 +94,10 @@ fn free_air_keeps_its_energy_and_enstrophy() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn storms_grow_on_a_slope_of_temperature_and_nowhere_else() {
     let north = |shear: f64| {
         let mut air = stirred(
@@ -213,6 +217,10 @@ struct Climate {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn the_winds_blow_where_the_earth_s_do() {
     let c = climate(42, 128, 1_800.0, 30.0, 90.0);
     // At the ground: easterlies from the tropics to 30°, westerlies between 30° and 60°.
@@ -229,7 +237,7 @@ fn the_winds_blow_where_the_earth_s_do() {
 #[test]
 #[cfg_attr(
     not(feature = "heavy-tests"),
-    ignore = "heavy: runs locally, see tst/README.md"
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
 )]
 fn a_grid_twice_as_fine_has_the_same_climate() {
     let coarse = climate(42, 128, 1_800.0, 30.0, 130.0);

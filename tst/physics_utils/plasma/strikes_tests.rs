@@ -44,6 +44,10 @@ fn its_wall_is_as_far_off_all_round_as_asked() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn what_leaks_out_lands_on_stripes_that_do_not_mind_where_the_wall_is() {
     // Bader et al. (2017), §III B: "the position of the helical strike lines do not differ significantly".
     let (near, far) = (landed(0.1, 1.1e-5), landed(0.2, 1.1e-5));
@@ -71,6 +75,10 @@ fn what_leaks_out_lands_on_stripes_that_do_not_mind_where_the_wall_is() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn wandering_twice_as_far_it_lands_wider_in_the_same_places() {
     // As the root of the rate, in one stripe; here the stripes are not alone.
     let (slow, fast) = (landed(0.2, 1.1e-5), landed(0.2, 4.4e-5));
@@ -121,6 +129,10 @@ fn the_cells_cover_the_wall_and_each_place_is_in_its_own() {
 const PI_ROUND: f64 = std::f64::consts::PI;
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn steps_half_as_long_find_the_same_stripes() {
     let wall = inside().outside(0.15);
     let by = |step_m: f64, count: usize| {

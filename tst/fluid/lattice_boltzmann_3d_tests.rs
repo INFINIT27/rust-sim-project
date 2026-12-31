@@ -412,7 +412,7 @@ fn poiseuille_flow_on_twenty_rows_is_near_its_parabola_and_its_pressure_gradient
 #[test]
 #[cfg_attr(
     not(feature = "heavy-tests"),
-    ignore = "heavy: runs locally, see tst/README.md"
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
 )]
 fn poiseuille_flow_holds_its_parabola_and_its_pressure_gradient() {
     let (coarse, fine) = (poiseuille_errors(20), poiseuille_errors(40));
@@ -645,6 +645,10 @@ fn wing_forces(section: [f64; 3], angle: f64, steps: u64) -> [f64; 2] {
 /// (round-off), `4.88e-3` at `4°` (`C_L = 0.20`), `8.98e-3` at `8°` (`0.36`), and `3.8e-4` for a
 /// 4412 at `0°`.
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn a_symmetric_wing_lifts_only_when_tilted_and_a_cambered_one_at_no_angle() {
     let steps = 4000;
     let [drag, flat] = wing_forces([0.0, 0.0, 0.12], 0.0, steps);
@@ -726,6 +730,10 @@ fn dfg_channels(diameter: usize, mean: f64, nz: usize) -> (GasFlow2d, GasFlow3d)
 /// error, not to round-off. Measured over 3000 steps of the DFG channel at 10 nodes across: the
 /// drag `+0.02%`, the lift `+0.08%`.
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn a_flow_the_same_all_along_z_is_the_two_dimensional_flow() {
     let (diameter, mean) = (10, 0.025);
     let (mut flat, mut deep) = dfg_channels(diameter, mean, 3);
@@ -930,4 +938,29 @@ fn a_sphere_has_the_drag_of_clift_grace_and_weber_s_correlation() {
     );
     // Axisymmetric: no force across the stream.
     assert!(side < 1e-3 * drag, "sideways {side}");
+}
+
+/// The steps' tests run on one thread (`cores_to_share`), so that a step shared out is the same step
+/// is held here: every node is visited once, as itself, and each band's sum is counted.
+#[test]
+fn a_step_shared_over_threads_visits_every_node_once_and_sums_every_band() {
+    let (nx, rows) = (128, 5 * NODES_PER_THREAD / 128 + 3);
+    let shared = |cores: usize| {
+        let mut out = vec![0.0; nx * rows * DIRECTIONS];
+        let sum = by_rows(cores, &mut out, nx, rows, |first, band| {
+            for (at, value) in band.iter_mut().enumerate() {
+                *value += (first * DIRECTIONS + at) as f64;
+            }
+            let nodes = (band.len() / DIRECTIONS) as f64;
+            [nodes, 1.0, first as f64]
+        });
+        (out, sum)
+    };
+    let every: Vec<f64> = (0..nx * rows * DIRECTIONS).map(|i| i as f64).collect();
+    for cores in [1, 2, 3, 5] {
+        let (out, sum) = shared(cores);
+        assert!(out == every, "{cores} threads missed or moved a node");
+        assert_eq!(sum[0], (nx * rows) as f64, "{cores} threads");
+        assert_eq!(sum[1], cores as f64, "it was not shared over {cores}");
+    }
 }

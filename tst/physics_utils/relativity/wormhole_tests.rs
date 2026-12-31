@@ -313,6 +313,10 @@ fn the_shortest_path_lands_where_it_was_aimed() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn from_the_flat_guess_the_path_found_is_the_shortest_for_places_close_together() {
     for shape in shapes() {
         let rho = shape.throat();
