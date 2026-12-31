@@ -6,10 +6,10 @@ warm 10
 0 say Air past a cylinder: eddies leave it on one side, then the other
 6 view -0.06,0.03,0 80 -60 0.2 4
 11 hold PageUp 1.5
-11 say The layer shown, raised and lowered
+11 say The layer of air that is shown can be raised and lowered
 13 hold PageDown 1.5
 15 key Escape
-15 say The menu: lines of the flow, and speed in place of spin
+15 say The menu adds lines along the flow, and colours the air by its speed
 16 move 960 540 0.7
 17 click
 17.6 move 868 357 0.7
@@ -25,7 +25,7 @@ warm 10
 25 key Escape
 25 view -0.06,0.03,0 40 -35 0.17 4
 31 key Escape
-31 say Another shape
+31 say The menu changes the shape in the wind
 31.5 move 960 540 0.6
 32.4 click
 33 move 868 357 0.6
@@ -40,7 +40,7 @@ warm 10
 38.4 key Escape
 38.6 move 960 498 0.6
 39.6 click
-39.6 say The airliner, and the run started again
+39.6 say Air past an airliner, coloured by its speed
 39.7 view -0.018,0.008,0 50 -25 0.045 0
 45 view -0.008,0.008,0 80 -45 0.065 5
 54 end

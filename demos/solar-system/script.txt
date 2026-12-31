@@ -33,33 +33,33 @@ warm 12
 38 view Moon 80 8 2.2 4
 43 view Mars 300 -10 4.2 0
 43 drift 6
-43 say Mars
+43 say Mars, from Viking's map
 48 view Sun 0 -8 3.4 0
 48 drift 8
-48 say The Sun, with its spots and its darker edge
+48 say The Sun, darker towards its edge; its spots are made up
 53 view Sun 60 -50 3600 5
-53 say Out past Saturn, with a trail behind each planet
+53 say The solar system, from out past Saturn
 57 key KeyH
 58 key Equal
 59 key Equal
 60 key Equal
 61 key Equal
-61 say Ten thousand times faster: four presses of a key
+61 say The solar system ten thousand times faster: four presses of a key
 66 key KeyT
-66 say Trails off, and on again
+66 say The planets' trails, switched off and on again
 68 key KeyT
 70 key KeyT
 70 key KeyH
 70.3 view Saturn 175 -38 5 2.5
 70.3 key BracketRight
 70.7 key BracketRight
-71 say More than a year each second: spring comes to the north of Saturn, and the shadow of its rings leaves it
+71 say Saturn at more than a year each second: spring comes to its north, and the shadow of its rings leaves it
 81 key Minus
 81.4 key Minus
 81.8 key Minus
 82.2 key Minus
 82.6 key BracketLeft
 83 view Saturn 170 -60 2.6 4
-83 say In the sunlight, the six-sided jet stream round its north pole
+83 say The six-sided jet stream round Saturn's north pole
 85 drift 3
 92 end

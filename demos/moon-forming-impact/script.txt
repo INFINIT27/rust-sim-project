@@ -8,11 +8,11 @@ warm 2
 0 drift 3
 0 say A body the size of Mars nears the early Earth: 8,000 pieces of rock and iron
 6 view 0,0,0 20 -20 0.07 5
-6 say It strikes at 45 degrees and 9 km/s
+6 say A body the size of Mars strikes the early Earth at 45 degrees and 9 km/s
 18 view 0,0,0 60 -35 0.13 5
-18 say Rock is thrown off, and much of it falls back
+18 say The impact throws rock into space, and much of it falls back
 27 key BracketRight
-27 say The clock, twice as fast
+27 say The impact's debris, with the clock twice as fast
 31 view 0,0,0 90 -20 0.05 6
-31 say The Earth it leaves: the two bodies' rock, mixed
+31 say The Earth after the impact: the rock of two bodies, mixed
 40 end

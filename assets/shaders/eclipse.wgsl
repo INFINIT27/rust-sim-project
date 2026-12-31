@@ -36,9 +36,21 @@ struct Eclipse {
     ring_edges: vec4<f32>,
     // How much of the light straight through them the rings stop, in even steps outward.
     ring_hides: array<vec4<f32>, 16>,
+    // x = 1 on a body whose clouds move, y = how far from the hour before to the hour after it is,
+    // z = the first laying's share of the clouds' grain.
+    weather: vec4<f32>,
 }
 
 @group(2) @binding(100) var<uniform> eclipse: Eclipse;
+// The picture of clouds, and for each place, at the hours before and after, which direction in it the
+// air came from (xyz) and how cloudy it is (w), for each of two layings.
+@group(2) @binding(101) var clouds: texture_2d<f32>;
+@group(2) @binding(102) var clouds_sampler: sampler;
+@group(2) @binding(103) var before_first: texture_2d<f32>;
+@group(2) @binding(104) var air_sampler: sampler;
+@group(2) @binding(105) var before_second: texture_2d<f32>;
+@group(2) @binding(106) var after_first: texture_2d<f32>;
+@group(2) @binding(107) var after_second: texture_2d<f32>;
 
 // Mirrors `MISS_COSINE_MARGIN`: keeps the trig-free miss test strictly inside the region the angle
 // test also calls a miss, so rounding never turns a sliver of penumbra into full light.
@@ -213,10 +225,53 @@ fn fill_light(in: PbrInput) -> vec3<f32> {
     return view.exposure * (near + far);
 }
 
+// How bright the thickest cloud is, in linear light: chosen, a little under ice's white.
+const CLOUD_WHITE: f32 = 0.8;
+const CLOUD_FLOOR: f32 = 0.05;
+// The smaller copy of the picture with ROUND_COLUMNS columns, of a picture 2048 wide.
+const CLOUD_ROUND_LEVEL: f32 = 5.0;
+const TURN: f32 = 6.2831853;
+
+// The picture's cloud in a direction over how cloudy it is round there. Mirrors `cover`'s `grain`.
+fn cloud_grain(source: vec3<f32>) -> f32 {
+    let way = normalize(source);
+    let place = vec2<f32>(0.5 + atan2(way.y, way.x) / TURN, 0.5 - asin(clamp(way.z, -1.0, 1.0)) / (0.5 * TURN));
+    // How much of the picture this pixel covers, from the directions: the map's own coordinates jump
+    // at its edge.
+    let across = max(length(dpdx(way)), length(dpdy(way))) / TURN * f32(textureDimensions(clouds).x);
+    let cloud = textureSampleLevel(clouds, clouds_sampler, place, max(log2(across), 0.0)).r;
+    let round = textureSampleLevel(clouds, clouds_sampler, place, CLOUD_ROUND_LEVEL).r;
+    return (cloud + CLOUD_FLOOR) / (round + CLOUD_FLOOR);
+}
+
+// How much of the ground the clouds hide here. Mirrors `cover` in `src/fluid/clouds.rs`.
+fn cloud_cover(uv: vec2<f32>) -> f32 {
+    let between = eclipse.weather.y;
+    let first = mix(
+        textureSampleLevel(before_first, air_sampler, uv, 0.0),
+        textureSampleLevel(after_first, air_sampler, uv, 0.0), between);
+    let second = mix(
+        textureSampleLevel(before_second, air_sampler, uv, 0.0),
+        textureSampleLevel(after_second, air_sampler, uv, 0.0), between);
+    let share = eclipse.weather.z;
+    let grains = share * cloud_grain(first.xyz) + (1.0 - share) * cloud_grain(second.xyz);
+    return clamp((first.w + CLOUD_FLOOR) * grains - CLOUD_FLOOR, 0.0, 1.0);
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     pbr_input.material.base_color = alpha_discard(pbr_input.material, pbr_input.material.base_color);
+
+#ifdef VERTEX_UVS_A
+    if eclipse.weather.x > 0.0 {
+        let cover = cloud_cover(in.uv);
+        let ground = pbr_input.material.base_color;
+        pbr_input.material.base_color = vec4<f32>(mix(ground.rgb, vec3<f32>(CLOUD_WHITE), cover), ground.a);
+        // Cloud does not shine as the sea does.
+        pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 1.0, cover);
+    }
+#endif
 
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);

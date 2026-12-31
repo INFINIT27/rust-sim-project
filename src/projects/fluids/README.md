@@ -32,8 +32,10 @@ water's device, `StreamDevice`); without one their panels say so.
 | --- | --- |
 | `mod.rs` | Declares the project. |
 | `catalog.rs` | `FluidExperimentId`: the fluid experiments, numbered after the interstellar ones (`experiment_11`, aliases `11`, `stream`, `water`; `experiment_12`, aliases `12`, `creek`, `brook`; `experiment_13`, aliases `13`, `gas`, `wind`; `experiment_14`, aliases `14`, `reactor`, `fusion`, `tokamak`). |
-| `stream.rs` | `StreamSettings` (`config/stream.toml`), `Rock`, and `build_stream`, which turns them into a grid with the water already running: the inflow, the outlet held at the normal depth, the pool behind the sill filled. Also the normal depth and the level the sill holds the pool to. `stream_setup` adds its colours, banks and camera. |
-| `creek.rs` | `CreekSettings` (`config/creek.toml`), `Step`, and `build_creek`: a valley `100 m` long carved into terrain (not walled), its gravel channel winding on a sine eased straight at both ends, riffles between the bends and pools at them, a point bar inside each bend, pebbles (smooth seeded noise), a waterfall (its face a smoothstep across the whole valley, bare dark rock, a plunge pool scoured at its foot, no boulders on it), a rock step with a pool below, a narrows between rock walls, and seeded boulders (SplitMix64, as `interstellar::random::Rng` has it). The water comes in across the channel's mouth (an inflow over part of the west side, widened to whole cells) and starts level at Manning's normal depth over the even bed. `creek_setup` adds its colours and camera, the camera below the waterfall looking back up at it. |
+| `stream.rs` | `StreamSettings` (`config/stream.toml`) and `build_stream`, which runs them over `Ground::stream` by `channel.rs`. `stream_setup` adds the ground's pictures, how clear the water is, and the camera. |
+| `channel.rs` | What the stream and the creek share. `Asked`: a ground and the flow asked of it, with `check`, the rules both settings files must meet. `build` makes a grid of them with the water already running (or none): the inflow over the deep part of the first cut, free outflow, and the level each cut starts at (`levels`: critical flow's energy, or the cut below's and friction's, from the outlet up). |
+| `ground.rs` | `Ground`: heights for each `2 cm` square of the stream's bed and banks (`Ground::stream`) and each `2.5 cm` of the creek's (`Ground::creek`), from `assets/stream/` and `assets/creek/`, which are built into the program; `over_cells`, their means over a grid's cells. |
+| `creek.rs` | `CreekSettings` (`config/creek.toml`) and `build_creek`, which runs them over `Ground::creek` by `channel.rs`: `100 m` of a small valley with bends, bars, a waterfall, a step and a narrows. `creek_brink` is where the waterfall's water leaves the ground. `creek_setup` adds that, the pictures and the camera, below the waterfall looking back up at it. |
 | `gas.rs` | `experiment_13`, gas past a shape. `GasSettings` (`config/gas.toml`: the air's temperature and pressure, the wind, the shape and its size, the wing's NACA digits, angle and span, the car's slant, the rocket's or the airliner's pitch, a model's file, axes and footing, the box in shape sizes, tunnel walls or open sides, the resolution, the lattice speed, Smagorinsky's `C`, the outlet's viscous layer, the views), with `check` (the box at least twice the shape's `extent` across and up, half a size of gas before and behind it); `GasShapeKind` (cylinder, sphere, block, wing, car; the Saturn V, an airliner, a saloon and an open-wheel racing car, a wind turbine; the CAARC building and the BARC bridge deck, sharp blocks; a model file). Each built-in one is a Blender model in `assets/models/` (`models_dir`, `tools/blender/`), which `GasRun::drawn` holds placed for the renderer; the gas flows past the same model (`fluid::gas_mesh`), or past the formula where there is an exact one (cylinder, sphere, block, wing, building, deck). The wing's section and the car's slant move the model's corners. Each has its `fit` (`ShapeFit`: a box, a distance from the inlet and nodes across that hold it, which the menu sets on choosing it and `gas.toml` assumes when they are left out). `SliceQuantity` is speed, pressure or vorticity. `build_gas` (or `try_build_gas`, which says why a model cannot be read) turns them into a `GasRun`: the lattice's `GasSetup3d` with the shape placed, the `Air` (`fluid::air`), the `LatticeUnits` that turn lattice numbers into metres, seconds, newtons and pascals, the Reynolds and Mach numbers, and the start (the wind everywhere, with a nudge across the wake so a symmetric shape starts shedding). `shedding_frequency` reads the strongest peak of the lift's spectrum (block-averaged, Hann-windowed, refined between bins), if it stands `PEAK_OVER_MEDIAN` above the band's median, so a turbulent wake's many crossings of its mean are not periods; `mach_warning` cautions past `COMPRESSIBLE_MACH` (`0.3`), giving the air's `stagnation_density_rise`; `roshko_strouhal` is Roshko's (NACA Report 1191, Eqs. 2a and 2b); `naca_digits` reads a four-digit section. The rocket's five engines are jets (`Posed::engines`), blowing at `exhaust_winds` times the wind, off at `0`. |
 | `reactor.rs` | `experiment_14`, a fusion reactor. `ReactorSettings` (`config/reactor.toml`), `ReactorMachine` (ITER, SPARC or our own, and how each is run), `Scenario` (full power, or a longer pulse, and the heating that drives its current), `SectionQuantity`. `Burn`: what is in the plasma, how hot its ions and electrons are, its power and how fast it turns, moved on by `particles::Lifecycle`, and all that has gone in and out. `History`: what it held, made and took since the start, a `Moment` at a time, for the panel's charts. `ions_drawn`: how many ions to draw of what is there. `hold`: the field in balance with the plasma at a temperature, and what is drawn from it (`HeldPlasma`: the ions' table, where fuel lies and fuses, field lines, surfaces, the ways out to the pumps, the edge's safety factor); it takes most of a second, so the view calls it off the frame. `section_values`, `fuel_births`, `product_speeds_m_s`; `starved` and `choked`, for what the panel cautions of; `limits_passed`, for what would end a real plasma; `limit_passed` and `Burn::watch`, for what ends this one. |
 | `reactor_design.rs` | Choosing our own reactor. `appraise` runs a machine of a given size, field, current, density and heating until it is settled, and says whether it could burn without end. |
@@ -54,30 +56,23 @@ water's device, `StreamDevice`); without one their panels say so.
 | `stellarator_shape.rs` | `Shape`: what is drawn of it, worked out once: the coils, how hard each piece of steel is strained, the plates of the shell, field lines, where ions are born, and the two cuts. |
 | `hybrid.rs` | Our hybrid, the slim tokamak with its main coils bent: those coils and the gaps between them (`gap_near`), the steel that holds them (`cage_of`), the tokamak's model fitted to them (`refit`, `recut`), the field its ions fly in (`table`), and which field lines close (`closed`). |
 | `uneven.rs` | What single coils make uneven round a ring: a tokamak's main coils as lines, as many as asked (`flat_coils`), how much their field ripples (`ripple`), and the field its ions then fly in (`Uneven`, `table`, `rippled`). |
-| `setup.rs` | `FluidSetup`, what the view needs of any fluid experiment (water, the brink it falls from if any, bed colours, banks, inlet, camera, tracers); `cell_within`, the coarsest cell that keeps a grid under a cell limit (the CPU's fallback); `mix_colour`. |
+| `setup.rs` | `FluidSetup`, what the view needs of any fluid experiment (water, the brink it falls from if any, the pictures laid over the bed, how clear the water is, inlet, camera, tracers); `Skin`, those pictures' files; `cell_within`, the coarsest cell that keeps a grid under a cell limit (the CPU's fallback). |
 | `constants.rs` | The shipped stream, creek, gas and reactor: their size, slope, flow, roughness and features, and the cell limits. The module docs work through the depths these give. |
 
 ## Constants
 
 | Constant | Value | Why |
 | --- | --- | --- |
-| `STREAM_LENGTH_M`, `STREAM_WIDTH_M` | `60 m`, `8 m` | A small river, long enough for the flow to settle between features. |
-| `STREAM_CELL_M` | `0.1 m` | `600 × 80` cells: `12 µs` a step on the GPU; where there is none, real time at a quarter of one core. |
-| `STREAM_SLOPE` | `0.002` | A lowland stream. Its normal flow is subcritical (`Fr ≈ 0.4`). |
-| `STREAM_DISCHARGE_M3_S` | `4 m³/s` | `0.5 m²/s` per metre of width. The normal depth is `0.55 m`. |
+| `STREAM_CELL_M` | `0.05 m` | `1200 × 280` cells over the ground's `60 × 14 m`: a boulder is ten to forty cells across. `0.15 s` of an RTX 4070 SUPER a second. |
+| `STREAM_DISCHARGE_M3_S` | `1.2 m³/s` | Chosen for the ground: boulders and gravel bars stand out, and the ledge is covered. |
 | `STREAM_MANNING` | `0.033` | SWASHES's natural channel (Delestre et al. 2013, §3.2.1). |
-| `STREAM_SILL_*` | `0.6 m` high at `40 m`, `3 m` long | Chokes the flow: a pool about `1 m` deep upstream, supercritical down its face, a hydraulic jump below. |
-| `STREAM_ROCKS` | Three, `1.5` to `1.8 m` tall | They stand above the pool, so the water parts round them. |
+| `STREAM_CLEAR_M` | `0.4 m` | How deep the stream's water is where it hides all but `1/e` of what it could of its bed. Chosen. |
 | `STREAM_MAX_CELLS` | `4 000 000` | The most cells `stream.toml` or `creek.toml` may ask for: the creek's `720 000` take `94 µs` a step on an RTX 4070 SUPER, `1.5` million `77 µs`. |
 | `STREAM_CPU_MAX_CELLS` | `100 000` | Without a GPU, a finer grid is coarsened to this: the creek at `0.134 m` cells, `4.3 ms` a step on one Ryzen 7 7800X3D core, real time. |
-| `CREEK_LENGTH_M`, `CREEK_VALLEY_WIDTH_M`, `CREEK_CELL_M` | `100 m`, `18 m`, `0.05 m` | `2000 × 360` cells: two and a half bends, a step and a narrows; a hand-sized stone six cells across. |
-| `CREEK_DISCHARGE_M3_S`, `CREEK_SLOPE`, `CREEK_MANNING` | `0.8 m³/s`, `0.01`, `0.033` | Ankle to knee deep: normal depth `0.15 m`, `Fr ≈ 0.7`, with under a centimetre of spare energy, so every riffle chokes it. |
-| `CREEK_CHANNEL_WIDTH_M`, `CREEK_BANK_HEIGHT_M` | `6 m`, `0.6 m` | Broad and shallow, forty depths wide; banks four depths high. |
-| `CREEK_MEANDER_*` | `2.5 m` swing, `45 m` wavelength | A bend every `22.5 m`, a pool at each and a riffle between. |
-| `CREEK_RIFFLE_HEIGHT_M`, `CREEK_BAR_HEIGHT_M`, `CREEK_PEBBLES` | `0.08 m`; `0.3 m`; `0.02 m` over `0.35 m` | Riffles that choke the flow; bars that dry out inside the bends; pebbles that ruffle the surface. |
-| `CREEK_WATERFALL` | `1.5 m` at `45 m` | A waterfall into a plunge pool `0.6 m` deep. The equations have no free-falling sheet, so on the GPU the water falls as parcels (`fluid/jet.rs`) and lands at `5.7 m/s`; on the CPU it runs down the face, held to `3.0 m/s` by friction. |
-| `CREEK_STEPS`, `CREEK_NARROWS*` | `0.3 m` at `58 m`; `76–84 m`, `3 m` wide, `1 m` walls | A spill and a jump below it; a narrows that deepens and quickens the water. |
-| `CREEK_BOULDERS` | `80`, seed `7` | A hand across to a knee high, about half standing out of the water. |
+| `CREEK_CELL_M` | `0.05 m` | `2000 × 360` cells over the ground's `100 × 18 m`: a hand-sized stone is a few cells across. |
+| `CREEK_DISCHARGE_M3_S`, `CREEK_MANNING` | `0.5 m³/s`, `0.033` | Chosen for the ground: ankle to knee deep, with boulders and bars dry. The roughness is the stream's. |
+| `CREEK_CLEAR_M` | `0.4 m` | As the stream's. |
+| `CREEK_BRINK` | `1.5 m` at `45 m`, its foot by `46 m` | Where the ground's waterfall is: `creek.py` has the same, and a test holds them together. The equations have no free-falling sheet, so on the GPU the water falls as parcels (`fluid/jet.rs`); on the CPU it runs down the face, held back by friction. |
 | `GAS_WIND_M_S`, `GAS_SHAPE_SIZE_M`, `GAS_TEMPERATURE_C` | `0.1 m/s` past `2 cm` of air at `15 °C` | `Re 137`, inside Roshko's stable range: a clean Kármán street, `St ≈ 0.18`. |
 | `GAS_CELLS_ACROSS`, `GAS_BOX_SIZES`, `GAS_UPSTREAM_SIZES` | `16`; `20 × 8 × 3` sizes; `5` upstream | `320 × 128 × 48` nodes (`1.97` million), `0.9 ms` a step on an RTX 4070 SUPER; fifteen sizes of wake. |
 | `GAS_LATTICE_SPEED`, `GAS_SMAGORINSKY`, `GAS_SPONGE_SIZES` | `0.05`; `0.02`; `2` sizes | The solver tests' speed (lattice Mach `0.087`); the model that keeps a fast wind bounded (it raises the cylinder's St by about `7 %` at this resolution); a viscous layer the street dies in before the outlet. |
@@ -127,16 +122,16 @@ why it has its value, what uses it, and what changing it does.
 
 - **No Bevy at all, not even `bevy::math`.** Only `crate::fluid` and `physics_utils`, and no
   other project.
-- **The shipped values work together.** The sill must be tall enough to choke the flow, the jump
-  must stand free below it, and the rocks must clear the pool. Change one and check the depths in
-  `constants.rs`'s module docs; the tests in `tst/projects/fluids/` hold each of them.
-- **The stream starts near steady.** `build_stream` fills the pool and starts the water moving, so
-  the run opens on a stream and settles within a minute of simulated time.
-- **The creek starts flowing** level at its normal depth over its even bed (or dry, with
-  `start_dry`). The bars and riffles hold back more than that, so it fills for about three minutes
-  before its outflow matches its inflow (measured: `0.78` of `0.8 m³/s` at `180 s`, `0.7975` at
-  `240 s`). Its bends ease out at both ends so it meets its inlet and outlet square: an outlet
-  crossed at a slant stood an eddy across the outflow side.
+- **A ground and its flow belong together.** The water must keep between the banks, be held
+  back by the ledge and leave the boulders standing out. Change the ground or the inflow and check what
+  `constants.rs`'s module docs say of the flow; the tests in `tst/projects/fluids/` hold it.
+- **The stream starts near steady.** `build_stream` fills it to about its own level and starts the water
+  moving, so the run opens on a stream; it settles in about `100 s` of simulated time.
+- **The creek starts flowing** in the same way, or dry with `start_dry`. Its bars and riffles hold back more than
+  its start gives them, so it fills for about three minutes before what leaves matches what comes in (measured: `0.36` of
+  `0.5 m³/s` at `80 s`, `0.49` at `180 s`, `0.499` at `240 s`).
+- **The creek's waterfall is where `CREEK_BRINK` says.** The water leaves the grid along a line straight across it, so the
+  ground's cliff must break off along that line.
 - **A setup, not a view.** Each water experiment returns a `FluidSetup`; the view draws any of
   them. The gas returns a `GasRun`, which `render::gas` draws.
 - **The reactor has two clocks.** Its ions run slowed (`64` steps, `50 ns`, a frame) and its
@@ -350,8 +345,7 @@ why it has its value, what uses it, and what changing it does.
   `16` nodes deep and a depth of span, has BARC's wind-tunnel drag (`C_D 1.022` against `1.0`
   to `1.029`) but sheds faster (`St 0.171` against `0.105` to `0.132`): why is open.
 - **The water's fastest cell and its highest Froude number depend on the cell.** Each is one cell's, at a brink or a boulder: on
-  cells half as wide the creek's are about a fifth higher and still rising, though its depths, its volume and what flows out
-  are the same within some `2%`. The panel says they are one cell's.
+  cells half as wide the creek's are `15%` and `28%` higher, though its volume and what flows out are the same within `0.4%`. The panel says they are one cell's.
 - **Thin parts are fatter for the gas than drawn**, as one thinner than `1.2` nodes could fall between nodes
   (`gas_mesh::THINNEST_HALF_NODES`). The front the gas meets, over the front drawn, at each shape's own fit; the
   others are within a tenth. The drag likely reads high for it, by how much was not found; the panel says so.

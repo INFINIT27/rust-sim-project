@@ -45,7 +45,16 @@ Gone through on 2026-12-28.
 | `light:exposure` how bright what the star lights is | `render::exposure` | `white_paper_is_as_bright_at_every_planet` | `0.1%`; the camera adapts, so two planets seen one after the other do not show which gets more light |
 | `phases:start` where on its orbit each begins | published | not held: the planets' orbits are circles in one plane, so only where they begin is real |  |
 | `body:shape` each body's flattening, and the Moon's and Mars's relief | the IAU's radii | `every_model_has_the_iau_s_radii_and_wears_its_map_the_right_way` | `2` parts in a million; under `22 km` of relief on Mars, `11` on the Moon |
-| `body:map` what is where on it | survey maps | `the_maps_have_their_landmarks_where_they_are` | landmarks on the Earth and the Moon; the Earth's clouds are real ones, of three days put together, and do not move |
+| `body:map` what is where on it | survey maps | `the_maps_have_their_landmarks_where_they_are` | landmarks on the Earth and the Moon; the Earth's clouds begin as real ones, of three days put together |
+| `clouds:drawn` the Earth's clouds | `fluid::clouds` | `the_shader_draws_the_clouds_that_were_worked_out` | `0.03` of cover at the worst place |
+| `clouds:way` where the wind carries them | the same | `clouds_are_carried_round_with_the_air_and_over_the_poles` | a place of the grid (`78 km`) in a quarter of a turn |
+| `clouds:cover` how much cloud, and how soon | a rule | not held: that rising air makes cloud is true, but how much is chosen; the air here has no moisture |  |
+| `clouds:time` how fast the weather goes | `render::surfaces` | `the_earth_puts_on_its_clouds_and_the_weather_goes_by_its_turning` | `0.1%` of the turning that is seen, at a fast clock |
+| `clouds:pace` how fast it goes at a slow clock | `render::weather` | not held: chosen, at least three hours of it a second, so that the clouds are seen to flow; it is then ahead of the clock |  |
+| `weather:waves` how its waves travel | `fluid::atmosphere` | `a_lone_wave_drifts_west_at_the_exact_rate` | `0.01%` of an exact solution |
+| `weather:belts` westerlies, and easterlies nearer the equator | the same | `the_winds_blow_where_the_earth_s_do` | which way they blow, and roughly how fast; no reference found for their strength |
+| `weather:grid` its mean winds | the same | `a_grid_twice_as_fine_has_the_same_climate` | `5 m/s` on a grid twice as fine |
+| `weather:day` which storms there are | the same | not held: a weather that could be, new each time, not any day's; and near the equator its equations do not hold |  |
 | `body:slopes` which way slopes face | measured heights | `slopes_are_drawn_along_east_and_north` | as that test says |
 | `body:lean` which way its poles point | the IAU's 2015 report | `every_planet_leans_as_published` | its orbit's inclination, which the scene leaves out |
 | `body:turn` which side is lit | the same | `it_is_noon_at_greenwich_at_the_start_of_j2000` | `0.1°` |
@@ -102,6 +111,15 @@ Gone through on 2026-12-28.
 | --- | --- | --- | --- |
 | `body:size` both bodies' size | published radii | `both_bodies_are_stored_at_their_true_radius` | rounding |
 | `motion:month` the Moon's orbit | `core::integrator` | `the_moon_completes_one_orbit_in_one_period_and_comes_back` | as that test says |
+| `clouds:drawn` the Earth's clouds | `fluid::clouds` | `the_shader_draws_the_clouds_that_were_worked_out` | `0.03` of cover at the worst place |
+| `clouds:way` where the wind carries them | the same | `clouds_are_carried_round_with_the_air_and_over_the_poles` | a place of the grid (`78 km`) in a quarter of a turn |
+| `clouds:cover` how much cloud, and how soon | a rule | not held: that rising air makes cloud is true, but how much is chosen; the air here has no moisture |  |
+| `clouds:time` how fast the weather goes | `render::surfaces` | `the_earth_puts_on_its_clouds_and_the_weather_goes_by_its_turning` | `0.1%` of the turning that is seen, at a fast clock |
+| `clouds:pace` how fast it goes at a slow clock | `render::weather` | not held: chosen, at least three hours of it a second, so that the clouds are seen to flow; it is then ahead of the clock |  |
+| `weather:waves` how its waves travel | `fluid::atmosphere` | `a_lone_wave_drifts_west_at_the_exact_rate` | `0.01%` of an exact solution |
+| `weather:belts` westerlies, and easterlies nearer the equator | the same | `the_winds_blow_where_the_earth_s_do` | which way they blow, and roughly how fast; no reference found for their strength |
+| `weather:grid` its mean winds | the same | `a_grid_twice_as_fine_has_the_same_climate` | `5 m/s` on a grid twice as fine |
+| `weather:day` which storms there are | the same | not held: a weather that could be, new each time, not any day's; and near the equator its equations do not hold |  |
 | `body:facing` the side the Moon shows | `attitude` | `the_moon_puts_on_its_model_and_faces_the_earth` | rounding; the real one nods by up to `7°` |
 
 ## experiment_8
@@ -141,33 +159,41 @@ Gone through on 2026-12-28.
 
 ## experiment_11
 
-Gone through on 2026-12-28.
+Gone through on 2026-12-30. Its ground was modelled in Blender; it is no real place.
 
 | Shown | Reckoned by | Held by | Within |
 | --- | --- | --- | --- |
 | `surface:place` the bed and the water | the solver's cells | `the_bed_and_the_water_are_drawn_where_the_solver_has_them` | 0.1 mm; a tenth of a percent of the water, under 1 cm deep, is not drawn |
+| `bed:heights` the ground the water runs over | `assets/stream/ground.bin` | `the_grid_is_the_ground_in_whole_cells` | exact: the mean over each cell |
+| `bed:pictures` its colours and fine grain | the same scene in Blender | `the_streams_pictures_are_of_its_own_ground` | grass on the banks and none under water, to half a metre |
+| `bed:grain` pebbles, cracks and blades finer than `5 cm` | the slopes' picture | not held: for the eye only; to the water they are Manning's roughness | |
 | `surface:shader` how the shader places it | its twin in `render::water_surface` | `the_shader_mirrors_its_twin` | the same lines |
 | `surface:colour` blue to white | the Froude number | `the_colour_is_by_the_froude_number_and_dry_cells_are_still` | exact |
+| `surface:clear` how much of the bed shows through | the water's depth | `clear_water_hides_its_bed_the_more_the_deeper_it_is_unless_it_is_white` | exact; how clear it is is chosen |
 | `solver:law` how it flows | exact solutions (SWASHES) | `transcritical_flow_over_a_bump_jumps_where_rankine_hugoniot_says` | as that test says |
-| `solver:cells` depth, volume and what flows out | `compute::shallow_water` | `cells_half_as_wide_show_the_same_stream` | 1%; 2 cm of depth but for a fiftieth of the cells |
-| `panel:peaks` the fastest cell and the highest Froude number | the same | `cells_half_as_wide_show_the_same_stream` | 5% and 8% |
+| `solver:cells` depth, volume and what flows out | `compute::shallow_water` | `cells_half_as_wide_show_the_same_stream` | 1% (means over 20 s: it swirls behind the boulders); 2 cm of depth but for a fiftieth of the cells |
+| `panel:peaks` the fastest cell and the highest Froude number | the same | `cells_half_as_wide_show_the_same_stream` | 5% and 12%: on finer cells they are 3% and 10% higher |
 | `panel:figures` the figures from the GPU | their twin | `the_gpus_tracers_and_figures_are_the_twins` | as that test says |
 | `line:tracers` the streaks | the water's velocity | `a_tracer_rides_uniform_flow_exactly_and_ages` | as that test says |
 
 ## experiment_12
 
-Gone through on 2026-12-28. Drawn as `experiment_11` is.
+Gone through on 2026-12-31. Its ground was modelled in Blender; it is no real place. Drawn as `experiment_11` is.
 
 | Shown | Reckoned by | Held by | Within |
 | --- | --- | --- | --- |
 | `surface:place` the bed and the water | the solver's cells | `the_bed_and_the_water_are_drawn_where_the_solver_has_them` | 0.1 mm |
+| `bed:heights` the ground the water runs over | `assets/creek/ground.bin` | `the_shipped_grounds_are_the_same_on_any_grid` | exact: the mean over each cell |
+| `bed:pictures` its colours and fine grain | the same scene in Blender | `the_creeks_pictures_are_of_its_own_ground` | grass on the banks and none under water, to half a metre |
+| `bed:grain` pebbles, cracks and blades finer than `5 cm` | the slopes' picture | not held: for the eye only; to the water they are Manning's roughness | |
+| `fall:brink` where the water leaves the ground | the ground's cliff | `the_ground_breaks_off_where_the_water_is_to_fall` | a cell, right across the valley |
 | `fall:path` where the falling sheet goes | `fluid::jet` | `the_sheet_leaves_at_three_halves_of_critical_speed_and_falls_a_parabola` | 3% in speed, 2 mm in place |
 | `fall:water` how much is in it | the same | `the_falling_sheet_neither_makes_nor_loses_water` | 1e-5 |
 | `fall:shader` the sheet through the parcels | nothing | not held: that its shader reads the parcels as laid out is tested, how it joins them is not |  |
 | `fall:white` the white in it | nothing | not held: chosen for looks |  |
-| `solver:cells` depth, volume and what flows out | `compute::shallow_water` | not held: measured on 2026-12-28 and too long for a test; on cells of `2.5 cm` for `5` the volume is `0.2%` less after a minute |  |
+| `solver:cells` depth, volume and what flows out | `compute::shallow_water` | not held: measured on 2026-12-31 and too long for a test; on cells of `2.5 cm` for `5` the volume is `0.4%` more after four minutes and what flows out the same |  |
 | `panel:volume` the water there is | the cells | not held: what is in the air over the fall is left out, some `0.3%` |  |
-| `panel:peaks` the fastest cell and the highest Froude number | the same | not held: a fifth higher on cells half as wide, and not settled; the panel says they are one cell's |  |
+| `panel:peaks` the fastest cell and the highest Froude number | the same | not held: `15%` and `28%` higher on cells half as wide, and the second not settled; the panel says they are one cell's |  |
 
 ## experiment_13
 

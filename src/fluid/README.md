@@ -2,13 +2,13 @@
 
 > **Purpose:** Water and gas on a grid, in `f64`. The shallow-water solver: water over a bed, a
 > depth and a velocity per cell, for a stream, in SI. The lattice Boltzmann solver: gas past a
-> shape, in lattice units.
+> shape, in lattice units. And a whole planet's air on a globe, with its clouds.
 > **Edit here to:** change a scheme, add a boundary kind, a friction law or a shape, or add an
 > exact solution to test against.
 > **Not here:** a stream's scene (its channel, rocks and inflow) and the gas's (its air, box and
 > shape in metres) are in [`projects/fluids/`](../projects/fluids/README.md); the GPU's solvers in
 > [`compute/`](../compute/README.md); drawing and stepping them in `render/stream.rs` and
-> `render/gas.rs`.
+> `render/gas.rs`, and the planet's clouds in `render/weather.rs`.
 
 The shallow-water (Saint-Venant) equations average a flow over its depth. That suits water much
 wider than it is deep, such as streams, rivers, floods and tides. It cannot show splashes or
@@ -32,7 +32,10 @@ comes first.
 | `gas_mesh.rs` | A model file's shape, as the experiment's own are (made in Blender, `tools/blender/`). `read_model` (cached while the file is unchanged), `parse_stl` (binary or ASCII), `parse_obj` (fans, `usemtl`) and `parse_mtl` give a `Model`: corners, triangles and `ModelMaterial`s, which the renderer draws. `MeshField` is its signed distance on a grid (Ericson's nearest point on a triangle within `BAND_SPACINGS`; the sign by rays along each axis, two of three to call a node inside), interpolated trilinearly. A closed model (`is_closed`) is solid inside any of its shells, so its parts may overlap; its parts thinner than `2 × THINNEST_HALF_NODES` are grown to it so the lattice sees them. `Model::frontal_area`. |
 | `gas_twin.rs` | `GasTwin`: the D3Q19 gas in `f32`, kernel for kernel as `compute/lattice_boltzmann.wgsl` runs it, built from a `GasLayout` and held to `GasFlow3d`. Its populations are stored shifted by their weights (`f − w`, Lehmann et al., arXiv:2112.08926 §2.2), in structure-of-arrays order; the force summed in `FORCE_CHUNK`s as the GPU's workgroups do. `GasParams` (the GPU's uniform, `SIDE_*` kinds), `GasLink` (a Bouzidi link as the shader reads it, `NO_NODE`), and the step's parts: `shifted_moments`, `shifted_equilibrium`, `update_node`, `open_end`, `collide`. A link carries what a jet blows (`blow`) and whether its force counts (`felt`). |
 | `air.rs` | Air from its temperature and pressure by the U.S. Standard Atmosphere 1976 (NASA TM-X-74335): `density_kg_m3` (Eq. 42), `viscosity_pa_s` (Sutherland, Eq. 51), `kinematic_viscosity_m2_s` (Eq. 52), `sound_speed_m_s` (Eq. 50), from `physics_utils`' constants. |
-| `constants.rs` | `DRY_DEPTH_M`, `TWIN_DRY_DEPTH_M`, `TWIN_FIGURE_DEPTH_M`, `SHALLOW_WATER_COURANT`, `JET_SLOTS` and `JET_LANDED_SCALE`. |
+| `sphere.rs` | `Sphere`: fields on a globe as spherical harmonics up to a triangular truncation, and back, on Gauss's latitudes; their slopes east and north (`Part`), a mean, and a value at any place, over the poles too. |
+| `atmosphere.rs` | `Atmosphere`: a turning planet's air in two layers, by the quasi-geostrophic equations (C. Herbert, arXiv:1310.2280, Eqs. 2–3) with Marshall & Molteni's heating, drag and wear (as Lucarini & Gritsun give them, arXiv:1902.08464). Jets and storms form in it by themselves. `wind`, `rising_pa_s`. No mountains, seas or moisture, and not to be believed near the equator. |
+| `clouds.rs` | `Clouds`: how cloudy each place is, carried by the lower wind and drawn to more where air rises (`gathered`, a chosen rule), and where in a `Picture` of real clouds each place's air came from, so that their grain flows; `cover`, which the shader mirrors. |
+| `constants.rs` | `DRY_DEPTH_M`, `TWIN_DRY_DEPTH_M`, `TWIN_FIGURE_DEPTH_M`, `SHALLOW_WATER_COURANT`, `JET_SLOTS` and `JET_LANDED_SCALE`; the planet's air (`AIR_*`) and its clouds (`CLOUD_*`), each with its source or that it is chosen. |
 
 ## Constants
 
@@ -85,6 +88,8 @@ comes first.
 - **A wake needs the viscous layer before the outlet.** Zou & He's outlet holds the pressure even
   across a passing eddy; at small viscosity (`τ = 0.515`) the DFG wake blew the gas up there
   without it.
+- **The planet's air is driven by a slope of temperature and nothing else.** No wind, storm or place for
+  one is put in. Left alone (`AirSetup::free`) it keeps its energy.
 - **The twin is the shader.** A change to the scheme goes into `shallow_water.rs`, then `twin.rs`,
   then `compute/shallow_water.wgsl`, in that order, each held to the one before by its tests.
 

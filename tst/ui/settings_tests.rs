@@ -86,48 +86,21 @@ fn assert_unique_labels(labels: impl IntoIterator<Item = &'static str>, page: &s
 /// A stream with every setting given.
 fn stream_settings() -> StreamSettings {
     StreamSettings {
-        length_m: 60.0,
-        width_m: 8.0,
         cell_m: 0.1,
-        slope: 0.004,
         discharge_m3_s: 4.0,
-        manning: 0.035,
-        sill_x_m: 30.0,
-        sill_height_m: 0.6,
-        sill_length_m: 4.0,
-        rocks: Vec::new(),
+        manning: 0.033,
         time_scale: 1.0,
         tracers: 200,
         camera_speed_m_s: 6.0,
     }
 }
 
-/// A creek with every setting given.
+/// The creek with every setting given.
 fn creek_settings() -> CreekSettings {
     CreekSettings {
-        length_m: 100.0,
-        width_m: 40.0,
         cell_m: 0.1,
         discharge_m3_s: 2.0,
         manning: 0.04,
-        slope: 0.01,
-        channel_width_m: 5.0,
-        bank_height_m: 0.8,
-        meander_amplitude_m: 6.0,
-        meander_wavelength_m: 50.0,
-        riffle_height_m: 0.1,
-        bar_height_m: 0.3,
-        pebble_relief_m: 0.02,
-        pebble_size_m: 0.5,
-        waterfall_x_m: 60.0,
-        waterfall_drop_m: 1.0,
-        steps: Vec::new(),
-        narrows_from_m: 75.0,
-        narrows_to_m: 85.0,
-        narrows_width_m: 3.0,
-        narrows_bank_height_m: 1.5,
-        boulders: 80,
-        boulder_seed: 7,
         start_dry: false,
         time_scale: 1.0,
         tracers: 100,
@@ -303,13 +276,11 @@ fn the_fluid_pages_check_an_edit_as_their_files_are_checked() {
     for group in creek_groups() {
         let check = group.check.expect("every creek group is checked");
         assert_eq!(check(&creek_settings()), Ok(()));
-        let swinging = CreekSettings {
-            meander_amplitude_m: 30.0,
+        let too_fine = CreekSettings {
+            cell_m: 0.001,
             ..creek_settings()
         };
-        assert!(check(&swinging)
-            .unwrap_err()
-            .contains("meander_amplitude_m"));
+        assert!(check(&too_fine).unwrap_err().contains("cell_m"));
     }
 }
 

@@ -12,51 +12,24 @@ use bevy::asset::AssetApp;
 use bevy::pbr::StandardMaterial;
 use bevy::prelude::{ButtonInput, KeyCode, Mesh, NextState, State};
 
-/// A small stream, every setting given: `20 × 4 m` in `0.5 m` cells.
+/// The stream, every setting given: its `60 × 14 m` in `0.5 m` cells.
 fn stream() -> StreamSettings {
     StreamSettings {
-        length_m: 20.0,
-        width_m: 4.0,
         cell_m: 0.5,
-        slope: 0.002,
-        discharge_m3_s: 2.0,
+        discharge_m3_s: 2.5,
         manning: 0.033,
-        sill_x_m: 12.0,
-        sill_height_m: 0.0,
-        sill_length_m: 3.0,
-        rocks: Vec::new(),
         time_scale: 1.0,
         tracers: 10,
         camera_speed_m_s: 6.0,
     }
 }
 
-/// A small creek, every setting given: `40 × 20 m` in `0.5 m` cells, with no step or waterfall.
+/// The creek, every setting given: its `100 × 18 m` in `0.5 m` cells.
 fn creek() -> CreekSettings {
     CreekSettings {
-        length_m: 40.0,
-        width_m: 20.0,
         cell_m: 0.5,
-        discharge_m3_s: 2.0,
+        discharge_m3_s: 1.0,
         manning: 0.033,
-        slope: 0.01,
-        channel_width_m: 5.0,
-        bank_height_m: 0.8,
-        meander_amplitude_m: 3.0,
-        meander_wavelength_m: 40.0,
-        riffle_height_m: 0.05,
-        bar_height_m: 0.2,
-        pebble_relief_m: 0.01,
-        pebble_size_m: 1.0,
-        waterfall_x_m: 10.0,
-        waterfall_drop_m: 0.0,
-        steps: Vec::new(),
-        narrows_from_m: 28.0,
-        narrows_to_m: 34.0,
-        narrows_width_m: 3.0,
-        narrows_bank_height_m: 1.2,
-        boulders: 2,
-        boulder_seed: 7,
         start_dry: false,
         time_scale: 1.0,
         tracers: 5,
@@ -155,7 +128,7 @@ fn switching_experiments_tears_the_last_one_down_and_builds_the_next() {
     app.update();
     let built = scoped(&mut app, STREAM);
     assert!(built > 0);
-    assert_eq!(app.world().resource::<Stream>().water.size(), (40, 8));
+    assert_eq!(app.world().resource::<Stream>().water.size(), (120, 28));
 
     switch(&mut app, CREEK);
     assert_eq!(
@@ -164,7 +137,7 @@ fn switching_experiments_tears_the_last_one_down_and_builds_the_next() {
         "the stream's entities are gone"
     );
     assert!(scoped(&mut app, CREEK) > 0);
-    assert_eq!(app.world().resource::<Stream>().water.size(), (80, 40));
+    assert_eq!(app.world().resource::<Stream>().water.size(), (200, 36));
     assert_eq!(cameras(&mut app), 1, "one camera, the creek's");
 
     switch(&mut app, STREAM);
@@ -197,15 +170,15 @@ fn an_edit_to_the_settings_applies_when_the_experiment_next_starts() {
     let mut app = app(STREAM);
     app.update();
     app.update();
-    app.world_mut().resource_mut::<StreamSettings>().length_m = 30.0;
+    app.world_mut().resource_mut::<StreamSettings>().cell_m = 0.25;
     assert_eq!(
         app.world().resource::<Stream>().water.size(),
-        (40, 8),
+        (120, 28),
         "not yet"
     );
 
     switch(&mut app, STREAM);
-    assert_eq!(app.world().resource::<Stream>().water.size(), (60, 8));
+    assert_eq!(app.world().resource::<Stream>().water.size(), (240, 56));
 }
 
 #[test]

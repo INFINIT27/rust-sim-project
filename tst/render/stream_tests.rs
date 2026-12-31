@@ -4,62 +4,26 @@
 
 use super::*;
 use crate::fluid::shallow_water::{Boundaries, Physics};
-use crate::projects::fluids::creek::Step;
-use crate::projects::fluids::stream::Rock;
 use bevy::asset::AssetApp;
 
-/// A small stream with every setting given.
+/// The stream on coarse cells, every setting given.
 fn settings() -> StreamSettings {
     StreamSettings {
-        length_m: 20.0,
-        width_m: 4.0,
         cell_m: 0.5,
-        slope: 0.002,
-        discharge_m3_s: 2.0,
+        discharge_m3_s: 2.5,
         manning: 0.033,
-        sill_x_m: 12.0,
-        sill_height_m: 0.0,
-        sill_length_m: 3.0,
-        rocks: vec![Rock {
-            x_m: 6.0,
-            y_m: 2.0,
-            radius_m: 0.8,
-            height_m: 1.5,
-        }],
         time_scale: 1.0,
         tracers: 50,
         camera_speed_m_s: 6.0,
     }
 }
-/// A small creek with every setting given: one bend, one step, a short narrows.
+
+/// The creek on coarse cells, every setting given.
 fn creek() -> CreekSettings {
     CreekSettings {
-        length_m: 40.0,
-        width_m: 20.0,
         cell_m: 0.5,
-        discharge_m3_s: 2.0,
+        discharge_m3_s: 1.0,
         manning: 0.033,
-        slope: 0.01,
-        channel_width_m: 5.0,
-        bank_height_m: 0.8,
-        meander_amplitude_m: 3.0,
-        meander_wavelength_m: 40.0,
-        riffle_height_m: 0.05,
-        bar_height_m: 0.2,
-        pebble_relief_m: 0.01,
-        pebble_size_m: 1.0,
-        waterfall_x_m: 10.0,
-        waterfall_drop_m: 0.4,
-        steps: vec![Step {
-            x_m: 20.0,
-            drop_m: 0.3,
-        }],
-        narrows_from_m: 28.0,
-        narrows_to_m: 34.0,
-        narrows_width_m: 3.0,
-        narrows_bank_height_m: 1.2,
-        boulders: 4,
-        boulder_seed: 7,
         start_dry: false,
         time_scale: 1.0,
         tracers: 30,
@@ -87,15 +51,14 @@ fn still(nx: usize, ny: usize, depth: f64) -> ShallowWater {
     water
 }
 
-/// `water` as an experiment to draw: a plain grey bed, the inlet the whole west side.
+/// `water` as an experiment to draw: a bed with no pictures to be found, the inlet the whole west side.
 fn setup_of(water: ShallowWater, tracers: usize) -> FluidSetup {
-    let (nx, ny) = water.size();
-    let width = ny as f64 * water.cell().1;
+    let width = water.size().1 as f64 * water.cell().1;
     FluidSetup {
         water,
         brink: None,
-        bed_colours: vec![[0.5, 0.5, 0.5, 1.0]; nx * ny],
-        banks: true,
+        skin: Skin::of("no such ground"),
+        clear_m: 0.0,
         inlet: (0.0, width),
         eye: [0.0, 0.0, 5.0],
         target: [1.0, 1.0, 0.0],
@@ -166,41 +129,52 @@ fn the_waters_mesh_is_one_vertex_per_cell_in_the_cells_order() {
     ));
 }
 
+/// Where the pictures lie on the bed: at each corner of the ground, its own corner of the picture; and
+/// the slopes' picture is read down the stream, across it from the right bank, and out of the bed.
 #[test]
-fn the_beds_mesh_has_a_bank_beyond_each_wall_where_asked() {
-    let settings = settings();
-    let setup = stream_setup(&settings);
-    let water = &setup.water;
-    let (nx, ny) = water.size();
+fn the_beds_pictures_lie_the_way_they_were_taken() {
+    use bevy::render::mesh::VertexAttributeValues::{Float32x2, Float32x3, Float32x4};
+    let setup = stream_setup(&settings());
+    let (nx, ny) = setup.water.size();
     let mesh = bed_mesh(&setup);
-    assert_eq!(mesh.count_vertices(), nx * (ny + 6));
-    let Some(bevy::render::mesh::VertexAttributeValues::Float32x3(positions)) =
-        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    let (
+        Some(Float32x3(positions)),
+        Some(Float32x3(normals)),
+        Some(Float32x2(places)),
+        Some(Float32x4(tangents)),
+    ) = (
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+        mesh.attribute(Mesh::ATTRIBUTE_NORMAL),
+        mesh.attribute(Mesh::ATTRIBUTE_UV_0),
+        mesh.attribute(Mesh::ATTRIBUTE_TANGENT),
+    )
     else {
-        panic!("no positions");
+        panic!("the bed lacks what its pictures need");
     };
-    // The first and last rows are the banks' tops, above the channel at their end.
-    let first = positions[0];
-    let last = positions[positions.len() - 1];
-    assert!(
-        (first[1] as f64 - (settings.channel_bed(water.centre(0, 0).0) + STREAM_BANK_HEIGHT_M))
-            .abs()
-            < 1e-5
-    );
-    assert!(last[1] > 1.0);
-    assert!(
-        first[2] > last[2],
-        "the right bank is at +Z, the left at −Z"
-    );
-    // The wall stands straight up from the bed at the channel's edge, as in the solver.
-    let (top, foot) = (positions[nx], positions[2 * nx]);
-    assert_eq!((top[0], top[2]), (foot[0], foot[2]));
-    assert!((top[1] - foot[1] - STREAM_BANK_HEIGHT_M as f32).abs() < 1e-5);
-    assert_eq!(top[2], world_point(0.0, 0.0, 0.0, 20.0, 4.0).z);
-    // A valley has no banks drawn: its banks are its terrain.
-    let valley = creek_setup(&creek());
-    let (nx, ny) = valley.water.size();
-    assert_eq!(bed_mesh(&valley).count_vertices(), nx * ny);
+    assert_eq!(positions.len(), nx * ny);
+    // The inlet's right corner is the picture's lower left; the outlet's left one its upper right.
+    assert_eq!(places[0], [0.0, 1.0]);
+    assert_eq!(places[nx * ny - 1], [1.0, 0.0]);
+    for ((at, place), (normal, tangent)) in positions
+        .iter()
+        .zip(places)
+        .zip(normals.iter().zip(tangents))
+    {
+        let there = world_point(
+            f64::from(place[0]) * 60.0,
+            (1.0 - f64::from(place[1])) * 14.0,
+            f64::from(at[1]),
+            60.0,
+            14.0,
+        );
+        assert!((there - Vec3::from(*at)).length() < 1e-4);
+        let (normal, along) = (Vec3::from(*normal), Vec3::from_slice(&tangent[..3]));
+        assert!(normal.dot(along).abs() < 1e-5 && (along.length() - 1.0).abs() < 1e-5);
+        assert!(along.x > 0.0, "down the stream");
+        // As Bevy's shader makes the third axis.
+        let across = normal.cross(along) * tangent[3];
+        assert!(across.z < 0.0, "towards the left bank");
+    }
 }
 
 /// Of both experiments as shipped: the bed drawn is the bed the water runs over, the surface drawn is
@@ -211,7 +185,7 @@ fn the_bed_and_the_water_are_drawn_where_the_solver_has_them() {
     use crate::render::water_surface::surface_point;
     let stream = stream_setup(&StreamSettings::default());
     let creek = creek_setup(&CreekSettings::default());
-    for (setup, banks) in [(stream, 3), (creek, 0)] {
+    for setup in [stream, creek] {
         let water = &setup.water;
         let (nx, ny) = water.size();
         let (dx, dy) = water.cell();
@@ -226,7 +200,7 @@ fn the_bed_and_the_water_are_drawn_where_the_solver_has_them() {
         let (mut all, mut undrawn) = (0.0, 0.0);
         for j in 0..ny {
             for i in 0..nx {
-                let drawn = bed[(j + banks) * nx + i];
+                let drawn = bed[j * nx + i];
                 assert!((f64::from(drawn[1]) - water.bed(i, j)).abs() < 1e-5);
                 let surface = surface_point(&cells, &grid, i as i32, j as i32);
                 assert!((surface[0] - drawn[0]).abs() < 1e-4, "{i} {j}");
@@ -343,9 +317,9 @@ fn a_fluid_on_the_cpu_is_coarsened_to_the_cells_it_can_step() {
     let stream = settings();
     let creek = creek();
     // Under the limit: as asked.
-    let (setup, inflow) = fluid_setup(FluidExperimentId::Stream, &stream, &creek, 1_000).unwrap();
-    assert_eq!(setup.water.size(), (40, 8));
-    assert_eq!(inflow, 2.0);
+    let (setup, inflow) = fluid_setup(FluidExperimentId::Stream, &stream, &creek, 4_000).unwrap();
+    assert_eq!(setup.water.size(), (120, 28));
+    assert_eq!(inflow, 2.5);
     // Over it: the smallest cells that keep under it.
     let (setup, inflow) = fluid_setup(FluidExperimentId::Creek, &stream, &creek, 1_000).unwrap();
     let (nx, ny) = setup.water.size();
@@ -354,7 +328,7 @@ fn a_fluid_on_the_cpu_is_coarsened_to_the_cells_it_can_step() {
         nx * ny > 800,
         "not coarsened more than it needs: {nx} × {ny}"
     );
-    assert_eq!(inflow, 2.0);
+    assert_eq!(inflow, 1.0);
     // The gas is no water: `render::gas` runs it.
     assert!(fluid_setup(FluidExperimentId::Gas, &stream, &creek, 1_000).is_none());
     // Nor the plasma: `render::reactor` does.
@@ -404,7 +378,7 @@ fn the_plugin_builds_the_stream_and_runs_it() {
     app.update();
     app.update();
     let stream = app.world().resource::<Stream>();
-    assert_eq!(stream.water.size(), (40, 8));
+    assert_eq!(stream.water.size(), (120, 28));
     assert_eq!(stream.tracers.len(), 50);
     assert_eq!(stream.name, "Water in a stream");
     let camera = app
@@ -420,9 +394,9 @@ fn the_plugin_builds_the_creek_and_runs_it() {
     app.update();
     app.update();
     let stream = app.world().resource::<Stream>();
-    assert_eq!(stream.water.size(), (80, 40));
+    assert_eq!(stream.water.size(), (200, 36));
     assert_eq!(stream.tracers.len(), 30);
-    assert_eq!(stream.inflow_m3_s, 2.0);
+    assert_eq!(stream.inflow_m3_s, 1.0);
     let camera = app
         .world_mut()
         .query::<&crate::input::camera::FreeFlyController>()
@@ -514,4 +488,67 @@ fn the_plugin_keeps_a_trail_for_each_tracer() {
     }
     let trails = app.world().resource::<TracerTrails>();
     assert_eq!(trails.len(), 50);
+}
+
+/// The pictures laid on a bed are of that bed. What the slopes' picture says, blurred to the size of the
+/// cells, is next to nothing: the rest is in the bed itself. And grass, which grows on the banks only, is
+/// green in the picture where the ground is high, and nowhere under the water. `deep` is under water for
+/// certain, and `high` above the deepest of its cut on the banks.
+fn pictures_are_of_the_bed(setup: &FluidSetup, picture: (usize, usize), deep: f64, high: f64) {
+    let colours = read_picture(&setup.skin.colours, true, false).unwrap();
+    let slopes = read_picture(&setup.skin.slopes, false, false).unwrap();
+    for image in [&colours, &slopes] {
+        assert_eq!((image.width() as usize, image.height() as usize), picture);
+    }
+    let water = &setup.water;
+    let (nx, ny) = water.size();
+    let across = picture.0 / nx;
+    assert_eq!((across * nx, across * ny), picture);
+    let mean = |image: &Image, i: usize, j: usize| -> [f64; 3] {
+        let mut sum = [0.0; 3];
+        for row in 0..across {
+            for column in 0..across {
+                let at = (picture.1 - 1 - (across * j + row)) * picture.0 + across * i + column;
+                for (c, sum) in sum.iter_mut().enumerate() {
+                    *sum += f64::from(image.data[4 * at + c]) / (across * across) as f64;
+                }
+            }
+        }
+        sum
+    };
+    let (mut wet, mut banks) = (0, 0);
+    let (mut wet_green, mut banks_green) = (0, 0);
+    for i in 0..nx {
+        let deepest = (0..ny).map(|j| water.bed(i, j)).fold(9.0, f64::min);
+        for j in 0..ny {
+            let [r, g, _] = mean(&colours, i, j);
+            let green = g > 1.05 * r;
+            if water.depth(i, j) > deep {
+                wet += 1;
+                wet_green += usize::from(green);
+            } else if water.bed(i, j) > deepest + high {
+                banks += 1;
+                banks_green += usize::from(green);
+            }
+            let [x, y, _] = mean(&slopes, i, j);
+            let lean = (x - 127.5).hypot(y - 127.5) / 127.5;
+            assert!(lean < 0.35, "cell {i}, {j} leans by {lean}");
+        }
+    }
+    assert!(wet > 300 && banks > 300, "{wet} {banks}");
+    assert!(wet_green * 50 < wet, "{wet_green} of {wet} under water");
+    assert!(
+        banks_green * 10 > banks * 8,
+        "{banks_green} of {banks} on the banks"
+    );
+}
+
+#[test]
+fn the_streams_pictures_are_of_its_own_ground() {
+    pictures_are_of_the_bed(&stream_setup(&settings()), (6000, 1400), 0.1, 1.6);
+}
+
+#[test]
+fn the_creeks_pictures_are_of_its_own_ground() {
+    pictures_are_of_the_bed(&creek_setup(&creek()), (8000, 1440), 0.1, 1.1);
 }

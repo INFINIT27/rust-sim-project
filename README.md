@@ -56,7 +56,7 @@ The first build compiles Bevy and takes a few minutes. Later builds are incremen
 | `8` | `moon-forming` | The oblique impact thought to have made the Moon |
 | `9` | `wormhole` | A traversable wormhole to look through and fly through |
 | `10` | `binary` | Two black holes spiralling together until they merge |
-| `11` | `stream` | Water in a channel, round rocks and over a sill |
+| `11` | `stream` | Water in a stream, round boulders and over a ledge of rock |
 | `12` | `creek` | A shallow creek over gravel, stones, riffles and pools |
 | `13` | `gas` | Wind past a shape: a cylinder, a wing, the Saturn V, a car |
 | `14` | `reactor` | A fusion reactor cut open: heat its plasma till it burns |

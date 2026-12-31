@@ -8,8 +8,10 @@
 //! | Module | What it holds |
 //! | --- | --- |
 //! | [`catalog`] | [`FluidExperimentId`](catalog::FluidExperimentId): the fluid experiments, numbered after the interstellar ones. |
-//! | [`stream`] | `experiment_11`: a sloping channel with rocks and a sill, built from `config/stream.toml`. |
-//! | [`creek`] | `experiment_12`: a shallow creek, built from `config/creek.toml`. |
+//! | [`stream`] | `experiment_11`: a gravel stream with boulders and a ledge, built from `config/stream.toml`. |
+//! | [`ground`] | The grounds the stream and the creek run over, modelled in Blender. |
+//! | [`channel`] | Water already running down one of those grounds, as a grid. |
+//! | [`creek`] | `experiment_12`: a shallow creek with a waterfall, built from `config/creek.toml`. |
 //! | [`gas`] | `experiment_13`: wind past a shape, built from `config/gas.toml`: the air, the lattice's units, the shape, and the shedding frequency against Roshko's. |
 //! | [`reactor`] | `experiment_14`: a fusion reactor, a tokamak's burning plasma, built from `config/reactor.toml`. |
 //! | [`protection`] | What guards it: fuel and heating held back near a limit, an early end, and a gentle one if a limit is passed. |
@@ -26,9 +28,11 @@
 //! [`Scene`]: crate::core::scene::Scene
 
 pub mod catalog;
+pub mod channel;
 pub mod constants;
 pub mod creek;
 pub mod gas;
+pub mod ground;
 pub mod hybrid;
 pub mod protection;
 pub mod pulse;

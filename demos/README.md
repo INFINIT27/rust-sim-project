@@ -16,7 +16,7 @@ writes them here: move them out before a commit.
 | `gas-past-a-shape.mp4` | `13` | Eddies behind a cylinder; the layer raised and lowered; flow lines, speed and an airliner from the menu | over `200` |
 | `fusion-reactor.mp4` | `14` | Our three `13 m` reactors, each whole and then cut open: 13-T with the cut through it by pressure, stress and field and the field round it from the menu; 13-H; 13-S | `126`, over `80`, over `100` |
 
-`highlights.mp4` is 51 seconds cut from all six, `1280 × 720` and under `10 MB`, the most GitHub takes for
+`highlights.mp4` is 50 seconds cut from all six, `1280 × 720` and under `10 MB`, the most GitHub takes for
 a video in a README on a free plan. `record.sh` does not make that one: it was cut separately.
 
 The last column is the mean over the demo played without being filmed, at `1920 × 1080` on an RTX 4070
@@ -47,3 +47,5 @@ changed. Clicks are at pixels of a screen `1920 × 1080`: after a change to the 
 | --- | --- |
 | `record.sh` | Plays a demo, writes its frames, and has the film made. |
 | `encode.py` | The frames to an `.mp4`, in Blender. |
+
+A caption stands by itself: whoever sees one scene alone, or a clip cut from a film, has not read the last one.

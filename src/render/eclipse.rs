@@ -58,11 +58,12 @@
 //! is a shade too uniform. And an occluder is a perfect sphere, which for Jupiter — flattened by
 //! `6.5%` — makes its shadow slightly the wrong shape.
 
-use bevy::asset::Asset;
+use bevy::asset::{Asset, Handle};
 use bevy::math::{Vec3, Vec4};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, StandardMaterial};
 use bevy::reflect::TypePath;
 use bevy::render::render_resource::{AsBindGroup, ShaderRef};
+use bevy::render::texture::Image;
 
 use crate::render::constants::{ECLIPSE_SHADER_PATH, RING_SAMPLES};
 
@@ -118,6 +119,9 @@ mod uniform {
         pub ring_edges: Vec4,
         /// How much of the light straight through them the rings stop, in even steps outward.
         pub ring_hides: [Vec4; RING_SAMPLES / 4],
+        /// For a body whose clouds move (`render::weather`): `x` is `1` if it is one, `y` how far from
+        /// the hour before to the hour after it is, `z` the first laying's share of the clouds' grain.
+        pub weather: Vec4,
     }
 
     impl Default for EclipseUniform {
@@ -134,6 +138,7 @@ mod uniform {
                 ring_centre: Vec4::ZERO,
                 ring_edges: Vec4::ZERO,
                 ring_hides: [Vec4::ZERO; RING_SAMPLES / 4],
+                weather: Vec4::ZERO,
             }
         }
     }
@@ -149,6 +154,24 @@ pub struct EclipseExtension {
     /// [`update_eclipse_occluders_system`](crate::render::plugin::update_eclipse_occluders_system).
     #[uniform(100)]
     pub uniform: EclipseUniform,
+    /// The picture of its clouds, for a body whose clouds move.
+    #[texture(101)]
+    #[sampler(102)]
+    pub clouds: Option<Handle<Image>>,
+    /// Where each place's air came from in the picture and how cloudy it is, at the hour before now,
+    /// for the first laying.
+    #[texture(103)]
+    #[sampler(104)]
+    pub before_first: Option<Handle<Image>>,
+    /// The same for the second.
+    #[texture(105)]
+    pub before_second: Option<Handle<Image>>,
+    /// The first at the hour after.
+    #[texture(106)]
+    pub after_first: Option<Handle<Image>>,
+    /// The second at the hour after.
+    #[texture(107)]
+    pub after_second: Option<Handle<Image>>,
 }
 
 impl MaterialExtension for EclipseExtension {

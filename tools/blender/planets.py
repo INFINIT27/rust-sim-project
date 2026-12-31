@@ -77,10 +77,6 @@ KEPT = {
 }
 LIGHT = np.array([0.2126, 0.7152, 0.0722])
 
-# How bright the thickest cloud on the Earth is drawn, in linear light: chosen, a little under white,
-# so that ice and cloud do not run together.
-CLOUD = 0.8
-
 # Where a map's middle is, and how its values are coded.
 MAPS = {
     "mercury": dict(file="mercury.tif", centre=0, width=4096, grey=True),
@@ -201,19 +197,20 @@ def matched(image, name):
     return np.where(out > 0.8, 1 - 0.2 * np.exp(-(out - 0.8) / 0.2), out)
 
 
-def clouds(folder, width):
-    """How much of the ground NASA's clouds hide, 0 to 1, `width` pixels round. The map is a picture of
-    the clouds alone, white on black; its brightness as shown is taken for how much they hide."""
+def clouds(folder):
+    """NASA's clouds alone, white on black, as grey levels. The map's brightness as shown is taken for
+    how much of the ground they hide; the app lays them over it and lets its winds carry them."""
     image, _ = read_map(os.path.join(folder, "earth_clouds.tif"), 2048, linear=True, bad=-1.0)
     grey = image.mean(2)
-    # Up to `width` by straight lines between the middles of its pixels.
-    def finer(a, n, axis, wrap):
-        at = (np.arange(n) + 0.5) * a.shape[axis] / n - 0.5
-        low = np.floor(at).astype(int)
-        pick = lambda i: np.take(a, i % a.shape[axis] if wrap else np.clip(i, 0, a.shape[axis] - 1), axis)
-        part = (at - low)[:, None] if axis == 0 else (at - low)[None]
-        return pick(low) * (1 - part) + pick(low + 1) * part
-    return finer(finer(grey, width // 2, 0, False), width, 1, True)
+    # Antarctica's ice is white in it too, and round the north pole nothing was seen: past these
+    # latitudes it is brought to the mean of the ten degrees before them, over eight.
+    north = np.degrees(latitudes(grey.shape[0]))
+    for sign, edge in ((-1, 62.0), (1, 74.0)):
+        beyond = sign * north - edge
+        belt = grey[(beyond > -10) & (beyond <= 0)].mean()
+        share = np.clip(beyond / 8.0, 0, 1)[:, None]
+        grey = grey * (1 - share) + belt * share
+    return np.repeat(grey[..., None], 3, 2)
 
 
 def surface(folder, name):
@@ -549,18 +546,16 @@ def build_planets(root):
             image = banded(maps, name)
         else:
             image = surface(maps, name)
-        if name == "earth":
-            ground, cover = image, clouds(maps, image.shape[1])[..., None]
-            image = ground * (1 - cover) + CLOUD * cover
         write_jpeg(os.path.join(folder, name + ".jpg"), to_srgb(image), 90)
         if name == "earth":
             # Water is smooth and shines; land, ice and cloud do not. Water: darker in red than blue.
             # How rough: a sea in a wind of 7 m/s has slopes of mean square 0.04 (Cox and Munk 1954,
             # J. Opt. Soc. Am. 44, 838, as usually quoted; not read), and roughness is its fourth root.
-            water = np.clip((ground[..., 2] - 1.3 * ground[..., 0]) * 40, 0, 1) * (1 - cover[..., 0])
+            water = np.clip((image[..., 2] - 1.3 * image[..., 0]) * 40, 0, 1)
             rough = np.stack([np.ones_like(water), 1 - 0.56 * water, 0 * water], 2)
             small = (rough[0::2, 0::2] + rough[1::2, 0::2] + rough[0::2, 1::2] + rough[1::2, 1::2]) / 4
             write_jpeg(os.path.join(folder, "earth_rough.jpg"), small, 88)
+            write_jpeg(os.path.join(folder, "earth_clouds.jpg"), clouds(maps), 92)
         if name in ("moon", "mars"):
             relief[name] = heights(maps, name, 4096)
             write_jpeg(os.path.join(folder, name + "_relief.jpg"),
