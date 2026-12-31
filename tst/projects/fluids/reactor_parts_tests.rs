@@ -188,6 +188,10 @@ fn a_plasma_let_go_at_the_end_of_its_pulse_is_not_critical() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn a_burst_left_to_itself_melts_the_plates_and_a_controlled_one_does_not() {
     use crate::projects::fluids::reactor::BurstChoice;
     // What ITER's plates are to bear, and three times that, which melts them in places: Lang et al. (2013), §1.

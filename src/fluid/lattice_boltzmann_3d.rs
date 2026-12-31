@@ -49,7 +49,7 @@
 use std::thread;
 
 use super::lattice_boltzmann::{
-    relaxation_time, relaxation_time_of, sponge_relaxation_time, Banks,
+    cores_to_share, relaxation_time, relaxation_time_of, sponge_relaxation_time, Banks,
 };
 
 /// D3Q19's directions: Hecht & Harting's Eq. 3, the rest direction first.
@@ -748,12 +748,11 @@ impl Before<'_> {
 }
 
 /// Runs `work(first_node, band)` over `out` in bands of whole rows of `x` (`rows` of them), on as
-/// many threads as pay, and sums what the bands return.
-fn by_rows<W>(out: &mut [f64], nx: usize, rows: usize, work: W) -> [f64; 3]
+/// many of `cores` threads as pay, and sums what the bands return.
+fn by_rows<W>(cores: usize, out: &mut [f64], nx: usize, rows: usize, work: W) -> [f64; 3]
 where
     W: Fn(usize, &mut [f64]) -> [f64; 3] + Sync,
 {
-    let cores = thread::available_parallelism().map_or(1, |n| n.get());
     let threads = cores.min((nx * rows) / NODES_PER_THREAD).clamp(1, rows);
     if threads == 1 {
         return work(0, out);
@@ -928,21 +927,27 @@ impl GasFlow3d {
             smagorinsky: self.smagorinsky,
         };
         let (nx, ny) = (self.nx, self.ny);
-        self.force = by_rows(&mut self.next, nx, ny * self.nz, |first, band| {
-            let mut force = [0.0; 3];
-            for (r, cells) in band.chunks_mut(nx * DIRECTIONS).enumerate() {
-                let row = first / nx + r;
-                let (y, z) = ((row % ny) as i64, (row / ny) as i64);
-                for (x, out) in cells.chunks_mut(DIRECTIONS).enumerate() {
-                    let node = row * nx + x;
-                    let part = before.update(node, [x as i64, y, z], out);
-                    for a in 0..3 {
-                        force[a] += part[a];
+        self.force = by_rows(
+            cores_to_share(),
+            &mut self.next,
+            nx,
+            ny * self.nz,
+            |first, band| {
+                let mut force = [0.0; 3];
+                for (r, cells) in band.chunks_mut(nx * DIRECTIONS).enumerate() {
+                    let row = first / nx + r;
+                    let (y, z) = ((row % ny) as i64, (row / ny) as i64);
+                    for (x, out) in cells.chunks_mut(DIRECTIONS).enumerate() {
+                        let node = row * nx + x;
+                        let part = before.update(node, [x as i64, y, z], out);
+                        for a in 0..3 {
+                            force[a] += part[a];
+                        }
                     }
                 }
-            }
-            force
-        });
+                force
+            },
+        );
         std::mem::swap(&mut self.f, &mut self.next);
         self.steps += 1;
     }

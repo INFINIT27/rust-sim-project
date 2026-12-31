@@ -210,7 +210,8 @@ fn point_bevy_at_the_assets_directory() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
 
     if root.join("assets").is_dir() {
-        std::env::set_var("BEVY_ASSET_ROOT", root);
+        // SAFETY: in `main`, before the app and so any other thread is started.
+        unsafe { std::env::set_var("BEVY_ASSET_ROOT", root) };
     }
 }
 

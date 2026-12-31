@@ -7,6 +7,30 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2026-12-31
+
+### Changed
+
+- **The full local check takes under `3` minutes, for some `26`**, with everything built already; after a change that rebuilds the crate, `4` for `13½` without the heavy tests. Measured on a Ryzen 7 7800X3D and an RTX 4070 SUPER:
+
+  | Step | Before | After | By |
+  | --- | --- | --- | --- |
+  | Unit tests | `728 s` with the heavy ones, `155 s` without | `95 s` | heavy tests only when asked for, and `19` more of them |
+  | GPU tests | `617 s` with the heavy ones, `133 s` without | `49 s` | the same, and four at a time for one |
+  | Doc tests | `233 s` | `7 s` | built as one program, by the 2024 edition |
+  | The whole, built already | `26` min | `165 s` | |
+
+  No test was removed and no tolerance loosened. The heavy tests' own time is not in the new figures: `tools/check.ps1 -Heavy` still takes it. The entries below say how.
+- **GitHub runs only formatting, lints and the physics tests, in one job, and the Lean proofs** (`.github/workflows/rust.yml`). Its seven jobs took `41` to `88` minutes a run between them; the two are not yet timed there. The GPU job, the other unit tests, and the integration and doc tests run locally only.
+- **The heavy tests are off by default** (the `heavy-tests` feature): with them a full check took half an hour. `cargo test --features heavy-tests` runs them. The `19` slowest of the others, over 30 seconds each, are heavy now too.
+- **The crate is on Rust's 2024 edition**, which builds the `228` doc tests as one program: `233 s` of them take `7`. `rustfmt.toml` keeps the layout as it was.
+- **A gas steps on one thread in the unit tests** (`cores_to_share`): sharing itself over sixteen, beside fifteen other tests, made one test six times slower. The app still uses every core, and a test of its own holds how a step is shared.
+
+### Added
+
+- **A rule for slow tests** (`.claude/steering/tests.md`): over 30 seconds in the full check, a test is tagged heavy from the start and leaves a quick sibling. `tools/check.ps1` names any that is not.
+- **`tools/check.ps1`** builds the package and checks it, the GPU tests (four at a time: all at once some found no GPU left) and the proofs too: what to run before a push, now that GitHub does not. `-Heavy` adds the heavy tests.
+
 ## 2026-12-30
 
 ### Changed

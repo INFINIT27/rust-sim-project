@@ -202,7 +202,12 @@ fn a_pellet_boils_away_in_its_plasma_and_a_larger_one_goes_deeper() {
     assert!(small > REACTOR_STELLARATOR_WALL_M && large > 1.2 * small);
 }
 
+/// No quick test does this: the salt is only known once the whole machine is worked out.
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn its_salt_carries_all_the_heat_in_below_and_out_above() {
     let (inside, _) = made();
     let heat_w = 1.1e9;

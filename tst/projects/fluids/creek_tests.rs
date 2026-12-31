@@ -84,6 +84,10 @@ fn the_creek_starts_carrying_what_pours_in_or_dry() {
 /// Run until it is steady, the creek carries what pours in, keeps between its banks, leaves its bars
 /// and stones dry, is quicker than its waves off its riffles, and leaves faster than waves can climb.
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn the_creek_settles_between_its_banks_and_shows_its_shallows() {
     let mut water = build_creek(&creek(0.25));
     water.advance(150.0);

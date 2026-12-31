@@ -270,6 +270,10 @@ fn places(shape: &WormholeShape) -> Vec<WormholePlace> {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn the_nearby_separation_is_within_a_factor_two_of_the_true_one() {
     use crate::physics_utils::relativity::wormhole::shortest_between;
     // `separation` follows no pair the nearby separation puts more than twice `within` apart, so it

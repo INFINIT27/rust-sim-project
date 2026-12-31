@@ -436,6 +436,10 @@ fn bodies_orbiting_different_primaries_are_not_bounded() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn a_gravity_assisted_voyage_flown_live_passes_its_planet_and_lands() {
     // Europa to Callisto through a pass of Ganymede, planned with the assist search alone and flown
     // frame by frame through the live integrator, correction burns around the flyby included.

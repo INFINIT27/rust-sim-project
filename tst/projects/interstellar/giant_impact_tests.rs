@@ -333,6 +333,10 @@ fn a_fluid_planet_is_built_in_layers_with_its_true_mass() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn rubble_planets_meet_on_time_and_merge_with_every_joule_accounted_for() {
     use crate::collision::aggregate::impact_outcome;
     use crate::collision::collision::particle_energy;

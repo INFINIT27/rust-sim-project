@@ -66,32 +66,34 @@ mod gpu_tests;
 
 - **`cargo test`** includes them (the `gpu-tests` feature is on by default), and they fail without
   a GPU. They never skip themselves.
-- **`cargo test --no-default-features`** leaves them out. CI's required jobs run this, the unit tests in four parts.
+- **`cargo test --no-default-features`** leaves them out. CI builds the tests so, and runs those of `physics_utils`.
 - **Forgetting to mark one is a compile error, not a gap.** Without the feature,
   `GpuDevice::request` and `GpuParticles::request` do not exist in a unit-test build. Two things
   get round this, so do neither: opening a raw `wgpu::Instance` in a test, or opening a GPU from an
   integration or doc test, which sees the library as the app does.
-- **CI's `gpu` job** runs every `gpu_tests` module on lavapipe, one test at a time. It does not
-  fail the workflow. Name the module `gpu_tests`: the job finds them by that name.
+- **CI runs none of them.** They run only on your machine, so run them before a push (`tools/check.ps1`),
+  four at a time: all at once some find no GPU left. Name the module `gpu_tests`: the script finds them by that name.
 
 ## Heavy tests
 
-A test that takes minutes rather than seconds, such as a whole impact run several ways or every
-experiment run for hundreds of frames, carries
+A test that takes over 30 seconds in the full check, or 15 alone, such as a whole impact or every experiment
+run for hundreds of frames, carries the tag below from the day it is written. The rule, and how to tell, are in
+[`.claude/steering/tests.md`](../.claude/steering/tests.md):
 
 ```rust
 #[test]
 #[cfg_attr(
     not(feature = "heavy-tests"),
-    ignore = "heavy: runs locally, see tst/README.md"
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
 )]
 ```
 
-- **`cargo test`** runs them: the `heavy-tests` feature is on by default.
-- **CI leaves the feature off**, so there they are compiled, linted and listed as ignored,
-  but not run. Run `cargo test` locally before a merge; that is the only place they run.
-- **Keep the quick version in CI.** A heavy test should have a lighter sibling that covers the
-  same kernel or law on a small scene, so CI still catches a break in it.
+- **`cargo test` leaves them out**, listed as ignored: the `heavy-tests` feature is off by default, as they take
+  some twenty minutes between them. `cargo test --features heavy-tests` or `tools/check.ps1 -Heavy` runs them. Do
+  so when you change what they cover.
+- **CI does not run them.** It runs only the tests of `physics_utils`; the rest are compiled and linted there.
+- **Keep a quick version.** A heavy test should have a lighter sibling that covers the same kernel or
+  law on a small scene, so the everyday run still catches a break in it.
 - `git grep -A9 heavy-tests -- tst` lists them. Among them: `the_giant_impact_on_the_gpu_comes_out_as_on_the_cpu_with_every_algorithm`
   (about 170 s on an RTX 4070 SUPER), `the_moon_forming_impact_on_the_gpu_keeps_its_angular_momentum_with_either_solver`
   (20 s), `gravity_every_few_ticks_follows_gravity_every_tick` (11 s) and

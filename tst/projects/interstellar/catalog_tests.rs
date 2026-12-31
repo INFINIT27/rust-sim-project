@@ -572,7 +572,7 @@ fn only_the_experiments_that_need_one_ask_for_a_trail_length() {
 #[test]
 #[cfg_attr(
     not(feature = "heavy-tests"),
-    ignore = "heavy: runs locally, see tst/README.md"
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
 )]
 fn every_experiment_runs_without_going_invalid() {
     use crate::time::constants::MAX_REAL_STEP_SECONDS;

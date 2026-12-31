@@ -22,50 +22,55 @@ cargo doc --no-deps
 ```
 
 All five must be clean before a change is finished. Before pushing, also run
-[the CI checks](#before-every-push-the-ci-checks) below. Some long tests are `#[ignore]`d. Run them
+[the full checks](#before-every-push-the-full-checks) below. Some long tests are `#[ignore]`d. Run them
 with `cargo test --release -- --ignored` when you touch what they cover; each one's `ignore`
 reason says what that is.
 
 A change to `assets/shaders/eclipse.wgsl` is not verified by the tests alone. See
 [`assets/README.md`](assets/README.md).
 
-## Before every push: the CI checks
+## Before every push: the full checks
 
-GitHub runs these checks on every push to `main` and every pull request into it
-([`.github/workflows/rust.yml`](.github/workflows/rust.yml)). Run the same commands locally, in
-this order, and push only if all six pass:
-
-```bash
-cargo fmt --check                                    # formatting (fix with `cargo fmt`)
-cargo clippy --all-targets --locked -- -D warnings   # lints: any warning fails
-cargo build --locked                                 # the build
-cargo test --locked --all-targets                    # every test, the GPU and heavy ones too
-cargo test --locked --lib --no-default-features      # no unmarked GPU test (what CI requires)
-cargo test --locked --doc -- --test-threads=4        # doc tests
-```
-
-CI requires the suite without the GPU tests and runs those in a second job that cannot fail the
-workflow, so your machine is what checks them. Neither job runs the heavy tests (the
-`heavy-tests` feature, on by default, off in CI; see [`tst/README.md`](tst/README.md#heavy-tests)):
-`cargo test --locked --all-targets` here is the only place they run. CI splits the unit tests over four runners (the `unit` job), each running every fourth of them by name, so that a new test needs nothing done there; the `check` job passes when all of them and `lint` have.
-Here they run on their own with four threads,
-because compiling all of them at once fails spuriously on Windows. `--locked` fails if
-`Cargo.lock` would change, as it does in CI.
-
-If you changed a formula that [`proofs/`](proofs/README.md) proves something of, also run `lake build --wfail` there.
-
-In Windows PowerShell 5.1, which has no `&&`, the same as one line that stops at the first failure:
+**GitHub runs only the critical checks**, to keep its use down: formatting, lints and the physics tests
+(`physics_utils`) in one job, and the Lean proofs in another, on every push to `main` and every pull request into it
+([`.github/workflows/rust.yml`](.github/workflows/rust.yml)). **Your machine is the only place the rest run**: the
+other unit tests, the GPU ones, the integration and doc tests, and the accuracy ledger. So
+build and check with this, and push only if it passes:
 
 ```powershell
-cargo fmt --check; if ($?) { cargo clippy --all-targets --locked -- -D warnings }; if ($?) { cargo build --locked }; if ($?) { cargo test --locked --all-targets }; if ($?) { cargo test --locked --lib --no-default-features }; if ($?) { cargo test --locked --doc -- --test-threads=4 }
+powershell -ExecutionPolicy Bypass -File tools/check.ps1
 ```
+
+It needs a GPU, and stops at the first failure. The [heavy tests](tst/README.md#heavy-tests), some twenty minutes of
+them, run only with `-Heavy` after it: do that when you change what they cover. It runs, in this order:
+
+```bash
+cargo fmt --check                                        # formatting (fix with `cargo fmt`)
+cargo clippy --all-targets --locked -- -D warnings       # lints: any warning fails
+cargo check --locked --no-default-features --lib --profile test  # no unmarked GPU test: one does not compile
+cargo test --locked --all-targets --no-run               # the app and every test build
+cargo test --locked --bins --test '*'                    # integration tests
+cargo test --locked --lib -- --skip gpu_tests::          # unit tests but the GPU ones
+cargo test --locked --lib gpu_tests:: -- --test-threads=4 # the GPU tests, four at a time
+cargo test --locked --doc                                # doc tests
+lake build --wfail                                       # in proofs/, if Lean is installed
+lake exe values                                          # must be what proofs/values.csv has
+```
+
+The GPU tests run four at a time: all at once they ask more of the GPU than it has, and some fail with "no GPU
+found". They run after the other tests, as some give up when the processor is busy.
+
+While you work on one thing, run its tests alone: `cargo test --no-default-features fluid::` runs those whose path has
+`fluid::` in it.
+
+`--locked` fails if `Cargo.lock` would change.
 
 CI and your machine both use the Rust version pinned in [`rust-toolchain.toml`](rust-toolchain.toml),
 which `cargo` installs on first use, so a lint that fails on GitHub also fails locally.
 `rustc --version` shows which version is in use. Bump the pin on purpose, in a change of its own.
 What these commands cannot catch is a difference between platforms (the maths library's last bits
-differ between Windows and Linux). For that, CI on the pull request is the final check before
-merging.
+differ between Windows and Linux). For the physics tests, CI on the pull request catches that;
+for the others nothing does.
 
 ## The rules, in brief
 
@@ -73,6 +78,7 @@ merging.
 | --- | --- |
 | Every change that alters behaviour, structure, or the documented contract gets a bullet under today's date in [`CHANGELOG.md`](CHANGELOG.md), in the same change, with the reason. | [`changelog.md`](.claude/steering/changelog.md) |
 | Nothing is drawn, shown or quoted unless a test holds it to what the simulation reckons, or [`tst/ACCURACY.md`](tst/ACCURACY.md) says that none does. A limit that is passed is listed by name, never loosened. | [`accuracy.md`](.claude/steering/accuracy.md) |
+| A test that takes over 30 seconds in the full check is tagged heavy in the change that adds it, and leaves a quick sibling behind. `tools/check.ps1` names any that is not. | [`tests.md`](.claude/steering/tests.md) |
 | No named constant in an implementation file. Each layer's constants live in its `constants.rs` (values shared across layers go in `src/constants.rs`), and each one documents why it has its value, who uses it, and what changes if it moves. | [`constants.md`](.claude/steering/constants.md) |
 | Every directory holding code has a `README.md` covering its design, invariants, and known gaps. Its first paragraph is a fixed lookup summary (**Purpose** / **Edit here to** / **Not here**), and the root `README.md` directory map indexes them all. | [`source-directory-docs.md`](.claude/steering/source-directory-docs.md) |
 
@@ -106,7 +112,7 @@ git switch main
 git pull
 git switch -c my-change              # pick a short name for the change
 
-# 2. Make the change, then run the CI checks above until all five pass
+# 2. Make the change, then run the full checks above until all pass
 
 # 3. Review and stage what goes into the commit
 git status                           # what changed

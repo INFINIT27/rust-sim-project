@@ -25,6 +25,31 @@ fn speed(v: [f64; 2]) -> f64 {
     v[0].hypot(v[1])
 }
 
+/// The steps' tests run on one thread (`cores_to_share`), so that a step shared out is the same step
+/// is held here: every node is visited once, as itself, and each band's sum is counted.
+#[test]
+fn a_step_shared_over_threads_visits_every_node_once_and_sums_every_band() {
+    let (nx, rows) = (128, 5 * NODES_PER_THREAD / 128 + 3);
+    let shared = |cores: usize| {
+        let mut out = vec![0.0; nx * rows * DIRECTIONS];
+        let sum = by_rows(cores, &mut out, nx, rows, |first, band| {
+            for (at, value) in band.iter_mut().enumerate() {
+                *value += (first * DIRECTIONS + at) as f64;
+            }
+            let nodes = (band.len() / DIRECTIONS) as f64;
+            [nodes, 1.0]
+        });
+        (out, sum)
+    };
+    let every: Vec<f64> = (0..nx * rows * DIRECTIONS).map(|i| i as f64).collect();
+    for cores in [1, 2, 3, 5] {
+        let (out, sum) = shared(cores);
+        assert!(out == every, "{cores} threads missed or moved a node");
+        assert_eq!(sum[0], (nx * rows) as f64, "{cores} threads");
+        assert_eq!(sum[1], cores as f64, "it was not shared over {cores}");
+    }
+}
+
 #[test]
 fn the_equilibrium_carries_the_density_velocity_and_stress_it_was_given() {
     let (density, u) = (1.07, [0.06, -0.035]);
@@ -378,6 +403,10 @@ const DFG_2D1: [f64; 3] = [5.57953523384, 0.010618948146, 0.11752016697];
 /// which goes as `Ū²`. `C_L` is `+6%` and `Δp` `+5.5%` here (`Δp` is read off the surface, which a
 /// coarse grid places least well).
 #[test]
+#[cfg_attr(
+    not(feature = "heavy-tests"),
+    ignore = "heavy: run with --features heavy-tests, see tst/README.md"
+)]
 fn the_dfg_cylinder_at_reynolds_20_on_a_coarse_grid_is_near_the_published_values() {
     let [drag, lift, drop] = dfg_steady(10, 0.025);
     assert!((drag / DFG_2D1[0] - 1.0).abs() < 0.035, "C_D {drag}");
