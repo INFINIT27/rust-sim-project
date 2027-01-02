@@ -104,11 +104,12 @@ fn every_experiment_builds_a_valid_scene_and_spec() {
             "{:?} produced invalid bounds",
             id
         );
-        // Every experiment has at least one body, except the wormhole, whose subject is the space
-        // itself. Most also have a floor; the black hole is alone
+        // Every experiment has at least one body, except the wormhole and the black hole with more
+        // dimensions, whose subject is the space itself. Most also have a floor; the black hole is alone
         // in empty space, and others (the Jovian system, the ruler) have no floor either.
         assert!(
             experiment.scene.wormhole.is_some()
+                || experiment.scene.higher_hole.is_some()
                 || experiment
                     .scene
                     .props
@@ -215,6 +216,14 @@ fn every_experiment_frames_its_own_scene() {
 
         if experiment.scene.wormhole.is_some() {
             // What it frames is the mouth, at its target.
+            continue;
+        }
+
+        if let Some(hole) = &experiment.scene.higher_hole {
+            // The hole is at the scene's middle: all of its black disc is in view, as large as it gets.
+            let disc = crate::physics_utils::dimensions::holes::shadow_radius(4).unwrap();
+            assert_eq!(spec.camera_target_units, bevy::math::Vec3::ZERO);
+            assert!(disc * hole.horizon_units < f64::from(spec.framed_radius_units));
             continue;
         }
 

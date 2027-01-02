@@ -9,8 +9,8 @@ use std::fmt::Debug;
 use super::*;
 use crate::config::constants::{
     BINARY_FILE, CAMERA_FILE, COLLISION_FILE, CONTROLS_FILE, CREEK_FILE, GAS_FILE,
-    PERFORMANCE_FILE, REACTOR_FILE, SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE, UI_FILE,
-    WORMHOLE_FILE,
+    HIGHER_HOLE_FILE, PERFORMANCE_FILE, REACTOR_FILE, SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE,
+    UI_FILE, WORMHOLE_FILE,
 };
 use crate::ui::menu::SaveTarget;
 
@@ -215,6 +215,7 @@ fn every_built_in_value_lies_within_its_controls_range() {
     check_fields(&solver_group(), &GpuSolver::DEFAULT);
     check_fields(&wormhole_group(), &WormholeSettings::default());
     check_fields(&binary_group(), &BinarySettings::default());
+    check_fields(&higher_hole_group(), &HigherHoleSettings::default());
     check_fields(&binary_group(), &BinarySettings { eccentricity: 0.2 });
     check_fields(&video_group(), &PerformanceSettings::default());
     for group in stream_groups() {
@@ -311,6 +312,7 @@ fn every_tab_has_a_title_a_file_and_a_save_target_of_its_own() {
         COLLISION_FILE,
         WORMHOLE_FILE,
         BINARY_FILE,
+        HIGHER_HOLE_FILE,
         SPACECRAFT_FILE,
         STREAM_FILE,
         CREEK_FILE,
@@ -353,6 +355,9 @@ fn a_projects_pages_are_in_use_only_in_its_experiments() {
     let wormhole = Some(CatalogEntry::Interstellar(ExperimentId::Wormhole));
     assert!(in_use(tab_uses(SettingsTab::Wormhole), wormhole));
     assert!(!in_use(tab_uses(SettingsTab::Spacecraft), wormhole));
+    let higher = Some(CatalogEntry::Interstellar(ExperimentId::HigherBlackHole));
+    assert!(in_use(tab_uses(SettingsTab::HigherHole), higher));
+    assert!(!in_use(tab_uses(SettingsTab::HigherHole), wormhole));
 }
 
 #[test]
@@ -425,6 +430,8 @@ fn an_experiments_own_controls_are_all_drawn_and_change_nothing_untouched() {
         .map(|g| g.title)
         .collect();
     assert_eq!(titles, ["Controls", "Views"]);
+    // So that a write can be told from the insertion.
+    world.increment_change_tick();
     let words = world.run_system_once(move |mut value: ResMut<ReactorSettings>| {
         let (context, before) = (egui::Context::default(), value.last_changed());
         let mut words = String::new();

@@ -21,6 +21,9 @@ pub mod exposure;
 pub mod gas;
 pub mod gpu_particles;
 pub mod grid;
+pub mod higher_hole_ray;
+pub mod higher_hole_sky;
+pub mod higher_hole_view;
 pub mod hybrid;
 pub mod kerr_ray;
 pub mod light_streams;
@@ -45,3 +48,8 @@ pub mod weather;
 pub mod wormhole_camera;
 pub mod wormhole_ray;
 pub mod wormhole_view;
+
+/// What the tests that look at the GPU's drawing share.
+#[cfg(all(test, feature = "gpu-tests"))]
+#[path = "../../tst/render/windowless.rs"]
+mod windowless;

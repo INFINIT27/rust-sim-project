@@ -62,23 +62,23 @@ fn sky_mode() -> u32 {
 }
 
 struct Basis {
-    e1: vec3<f32>,
-    e2: vec3<f32>,
+    across: vec3<f32>,
+    upward: vec3<f32>,
 }
 
 // Mirrors `tangent_basis`.
 fn tangent_basis(d: vec3<f32>) -> Basis {
     let helper = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(d.x) < 0.9);
-    let e1 = normalize(cross(d, helper));
-    return Basis(e1, cross(d, e1));
+    let across = normalize(cross(d, helper));
+    return Basis(across, cross(d, across));
 }
 
 // Mirrors `jacobian`.
 fn jacobian(d: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>) -> mat2x2<f32> {
     let b = tangent_basis(d);
     return mat2x2<f32>(
-        vec2<f32>(dot(b.e1, dx), dot(b.e2, dx)),
-        vec2<f32>(dot(b.e1, dy), dot(b.e2, dy)),
+        vec2<f32>(dot(b.across, dx), dot(b.upward, dx)),
+        vec2<f32>(dot(b.across, dy), dot(b.upward, dy)),
     );
 }
 
@@ -151,7 +151,7 @@ fn point_star_light(
 ) -> vec3<f32> {
     let b = tangent_basis(d);
     let offset = star - d;
-    let delta = vec2<f32>(dot(b.e1, offset), dot(b.e2, offset));
+    let delta = vec2<f32>(dot(b.across, offset), dot(b.upward, offset));
     let det = determinant(j);
     if abs(det) < 1.0e-30 {
         return vec3<f32>(0.0);
@@ -222,7 +222,7 @@ fn point_stars(d: vec3<f32>, j: mat2x2<f32>, camera_area: f32, lapse: f32, far: 
     var total = vec3<f32>(0.0);
     for (var i = 0; i < 3; i = i + 1) {
         for (var k = 0; k < 3; k = k + 1) {
-            let probe = normalize(d + reach * (f32(i - 1) * b.e1 + f32(k - 1) * b.e2));
+            let probe = normalize(d + reach * (f32(i - 1) * b.across + f32(k - 1) * b.upward));
             let cell = cell_of(probe, cells);
             var known = false;
             for (var m = 0u; m < count; m = m + 1u) {

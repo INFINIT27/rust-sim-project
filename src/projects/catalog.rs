@@ -13,9 +13,9 @@ use crate::projects::launch::Launch;
 /// A project: a group of experiments that explore one kind of physics.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Project {
-    /// Gravity at astronomical scale, in `10⁹ m` units: `experiment_1` to `experiment_10`.
+    /// Gravity at astronomical scale, in `10⁹ m` units: `experiment_1` to `experiment_10`, and `experiment_15`.
     Interstellar,
-    /// Water and air you could stand in, in metres: `experiment_11` on.
+    /// Water and air you could stand in, in metres: `experiment_11` to `experiment_14`.
     Fluids,
 }
 
@@ -157,7 +157,10 @@ impl CatalogEntry {
         matches!(
             self,
             Self::Interstellar(
-                ExperimentId::BlackHole | ExperimentId::Wormhole | ExperimentId::BinaryBlackHole
+                ExperimentId::BlackHole
+                    | ExperimentId::Wormhole
+                    | ExperimentId::BinaryBlackHole
+                    | ExperimentId::HigherBlackHole
             )
         )
     }

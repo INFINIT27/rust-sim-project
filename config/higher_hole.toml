@@ -1,0 +1,9 @@
+# The black hole with more dimensions of experiment_15. Every key is optional; see config/README.md.
+
+# The dimensions of space and time together, 4 (ours) to 10 (the superstring's).
+dimensions = 5
+# Our space moves past the hole by itself, to and fro along a direction that is not one of our three. If not, it is moved by
+# hand: with PageUp and PageDown, or the panel's slider. Does nothing with 4 dimensions, which have no such direction.
+sweep = false
+# How far beside the hole's middle our space is at the start, in horizons: -3 to 3.
+slide = 0.0

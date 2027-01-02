@@ -102,6 +102,15 @@ pub const WORMHOLE_FILE: &str = "wormhole.toml";
 /// **If you change it.** Rename the shipped file, or the pair starts on a circle.
 pub const BINARY_FILE: &str = "binary.toml";
 
+/// The file of the black hole with more dimensions: how many, and how our space moves past it.
+///
+/// **Why this value.** Named for what it sets, as the other files are.
+///
+/// **Used by.** [`crate::config::Config::load`], and the menu's Save on its page.
+///
+/// **If you change it.** Rename the shipped file, or the built-in values are used.
+pub const HIGHER_HOLE_FILE: &str = "higher_hole.toml";
+
 /// The stream file: `experiment_11`'s grid, its flow and its look.
 ///
 /// **Why this value.** Named for what it sets, as the other files are.

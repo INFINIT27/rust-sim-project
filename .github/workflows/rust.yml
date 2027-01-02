@@ -72,7 +72,7 @@ jobs:
         grep -c '^physics_utils::.*: test$' physics.txt
         cargo test --locked --no-default-features --lib physics_utils::
 
-  # The Lean proofs of the reactor's formulas, and that the values the Rust tests are held to are theirs.
+  # The Lean proofs of the reactor's formulas and the dimensions', and that the values the Rust tests are held to are theirs.
   proofs:
     runs-on: ubuntu-latest
     timeout-minutes: 10

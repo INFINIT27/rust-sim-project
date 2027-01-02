@@ -45,6 +45,8 @@
 //!   distance, both orbiting their barycentre. See [`earth_moon`].
 //! - **`experiment_9` — the wormhole.** Two skies joined by a throat, seen along exact light paths and
 //!   flown through. See [`wormhole`].
+//! - **`experiment_15` — a black hole with more dimensions.** Four to ten, and our space, one whole slice of a larger
+//!   one, moving past it. See [`higher_black_hole`].
 //!
 //! # Determinism, and why the seed is recorded
 //!
@@ -81,6 +83,7 @@ pub mod catalog;
 pub mod constants;
 pub mod earth_moon;
 pub mod giant_impact;
+pub mod higher_black_hole;
 pub mod jovian;
 pub mod moon_forming;
 pub mod objects;

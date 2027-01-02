@@ -31,13 +31,13 @@ use physics_sandbox::{
     take_relaunch_dir, AccretionDiscPlugin, ArrivalPopupPlugin, BinaryDiscPlugin, BinaryViewPlugin,
     BlackHoleViewPlugin, CompassPlugin, Config, ConfigPlugin, CrosshairPlugin, DebugUiPlugin,
     DemoOverlayPlugin, DemoPlugin, DrawOriginPlugin, ExposurePlugin, FloorGridPlugin,
-    FreeFlyCameraPlugin, GasHudPlugin, GasViewPlugin, GpuPhysicsPlugin, HudPlugin, Launch,
-    LaunchCommand, LaunchInputPlugin, MenuInputPlugin, MenuPanelPlugin, MissionPlugin,
-    PerformancePlugin, PerformanceSettings, PickerPlugin, PlacementInputPlugin,
-    PlacementPanelPlugin, PlacementPlugin, ReactorHudPlugin, ReactorViewPlugin, ScenePlugin,
-    Selection, Showing, ShowingPlugin, SimulationControlsPlugin, StreamGpuPlugin, StreamHudPlugin,
-    StreamViewPlugin, SurfacesPlugin, TrailPlugin, WeatherPlugin, WormholeMapPlugin,
-    WormholeViewPlugin,
+    FreeFlyCameraPlugin, GasHudPlugin, GasViewPlugin, GpuPhysicsPlugin, HigherHoleHudPlugin,
+    HigherHoleViewPlugin, HudPlugin, Launch, LaunchCommand, LaunchInputPlugin, MenuInputPlugin,
+    MenuPanelPlugin, MissionPlugin, PerformancePlugin, PerformanceSettings, PickerPlugin,
+    PlacementInputPlugin, PlacementPanelPlugin, PlacementPlugin, ReactorHudPlugin,
+    ReactorViewPlugin, ScenePlugin, Selection, Showing, ShowingPlugin, SimulationControlsPlugin,
+    StreamGpuPlugin, StreamHudPlugin, StreamViewPlugin, SurfacesPlugin, TrailPlugin, WeatherPlugin,
+    WormholeMapPlugin, WormholeViewPlugin,
 };
 
 fn main() {
@@ -271,6 +271,8 @@ fn run(
     .add_plugins(BinaryViewPlugin)
     // The wormhole, after the black hole, whose view and star keys it shares.
     .add_plugins(WormholeViewPlugin)
+    // The black hole with more dimensions, which shares them too, and its panel.
+    .add_plugins((HigherHoleViewPlugin, HigherHoleHudPlugin))
     .add_plugins(FreeFlyCameraPlugin)
     .add_plugins(DebugUiPlugin)
     .add_plugins(CrosshairPlugin)

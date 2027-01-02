@@ -7,6 +7,23 @@ changed and why, and links the spec clause or amendment that governs it where
 one exists. The convention is specified in
 [`.claude/steering/changelog.md`](.claude/steering/changelog.md).
 
+## 2027-01-01
+
+### Added
+
+- **Our space moves past the hole in `experiment_15`**, along a direction that is not one of our three, as a sheet of paper past a ball. The circles it opened with all lay in one space and looked like any orbit, which said nothing of a further dimension.
+  - **All of our space moves, as one whole slice of a larger space that is filled and stays as it is.** So the stars all over the sky come and go as the hole does. They are made up, as nothing says what would be there. The real sky and the test pattern are not drawn here: they were the same in every slice, which left the hole moving alone before a still picture.
+  - **A haze over the whole sky says which slice our space is**: blue to one side of the hole, white at its middle, orange to the other. Its clouds become others everywhere at once. It has no edge, as whatever has one looks as if it were all that moves.
+  - The hole grows out of nothing, shrinks and is gone; the stars' light bends all the while, also once the hole cannot be seen. Light is followed through four directions of space, so it is what an eye there would see.
+  - **You move it yourself**, to any point of its way past the hole and back: with `PageUp` and `PageDown`, or the slider in the panel. It stays where it is put. `I` lets it go by itself. The panel shows it all from the side, with our space from edge to edge.
+  - That what falls stays in its plane, and that the hole and its shadow are gone from a space far enough beside them, is proved in `proofs/Dimensions/Holes.lean`.
+- `sweep` and `slide` in `config/higher_hole.toml`, and in Settings > Dimensions.
+
+### Removed
+
+- **The balls let go in `experiment_15`.** That they fell out of our space takes for granted that things can leave it, and they took the eye from our space as it moves. Whatever is placed there with `B` still falls as it would.
+- **The beads on circles in `experiment_15`**, their lines, and `nudge`: they drew the eye to an orbit, and not to the space that moves. That circles hold only with our four dimensions stays proved and tested.
+
 ## 2026-12-31
 
 ### Changed
@@ -28,8 +45,14 @@ one exists. The convention is specified in
 
 ### Added
 
+- **`experiment_15`, a black hole with four to ten dimensions**: beads on four circles round it, each nudged by a hundredth. With our four the outer circles hold; with any more every bead falls in or flies out, as proved. `U` adds a dimension; Settings > Dimensions and `config/higher_hole.toml` set it too. Light is followed through the same spacetime, so the shadow shrinks as dimensions are added.
+- **What each number of dimensions would do, proved in Lean** (`proofs/Dimensions/`) and reckoned in Rust (`physics_utils::dimensions`), the two held to the same values: orbits hold in fewer than four dimensions of space only, no circle holds round a black hole in five or more of space and time, what a dimension rolled up small does to gravity, and where string theory's `26` and `10` come from, if things are strings.
 - **A rule for slow tests** (`.claude/steering/tests.md`): over 30 seconds in the full check, a test is tagged heavy from the start and leaves a quick sibling. `tools/check.ps1` names any that is not.
 - **`tools/check.ps1`** builds the package and checks it, the GPU tests (four at a time: all at once some found no GPU left) and the proofs too: what to run before a push, now that GitHub does not. `-Heavy` adds the heavy tests.
+
+### Fixed
+
+- **The real sky's shader is accepted by a build that is not `--release`**: two of its names ended in a digit, which the shader compiler refuses when it checks, and it checks only there. The black holes and the wormhole drew nothing in such a build.
 
 ## 2026-12-30
 

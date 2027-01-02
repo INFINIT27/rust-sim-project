@@ -2,11 +2,10 @@
 //! `render::reactor` runs, or why it is not running ([`ReactorProblem`]); and its controls, the ones the menu
 //! has that act at once, to change as it runs.
 
-use bevy::prelude::{App, DetectChangesMut, IntoSystemConfigs, Plugin, Res, ResMut, Update};
+use bevy::prelude::{App, IntoSystemConfigs, Plugin, Res, ResMut, Update};
 use bevy_egui::{egui, EguiContexts, EguiPlugin};
 
 use crate::bindings::{keymap_or_default, KeyMap};
-use crate::input::panel::PanelFocus;
 use crate::physics_utils::plasma::confinement::Fit;
 use crate::physics_utils::plasma::constants::{BOLTZMANN_J_K, JOULES_PER_KEV};
 use crate::physics_utils::plasma::disruption::{Disruption, Limit};
@@ -36,9 +35,9 @@ use crate::projects::fluids::reactor_water::{salt_kg_s, Circuit};
 use crate::projects::fluids::stellarator_parts::must_radiate;
 use crate::render::reactor::{Look, ReactorProblem, ReactorView};
 use crate::render::reactor_magnets::carried;
-use crate::render::stellarator::StellaratorView;
 use crate::ui::constants::{MENU_SECTION_GAP_PX, REACTOR_KEY_SRGB, REACTOR_PANEL_HIGH};
 use crate::ui::menu::SettingsRow;
+use crate::ui::panel_focus::PanelFocusPlugin;
 use crate::ui::reactor_banner::reactor_banner_system;
 use crate::ui::reactor_charts::{
     reactor_charts_system, small_chart, Enlarged, ReactorCharts, CHARTS, MASS,
@@ -951,41 +950,21 @@ impl Plugin for ReactorHudPlugin {
         if !app.is_plugin_added::<EguiPlugin>() {
             app.add_plugins(EguiPlugin);
         }
-        app.init_resource::<PanelFocus>()
-            .init_resource::<ReactorCharts>()
-            .add_systems(
-                Update,
-                (
-                    reactor_focus_system,
-                    reactor_hud_system.run_if(crate::ui::hud::hud_shown),
-                    reactor_cutaway_system.run_if(crate::ui::hud::hud_shown),
-                    reactor_banner_system,
-                    stellarator_hud_system.run_if(crate::ui::hud::hud_shown),
-                    stellarator_cuts_system.run_if(crate::ui::hud::hud_shown),
-                    stellarator_banner_system,
-                    reactor_charts_system.run_if(crate::ui::hud::hud_shown),
-                )
-                    .chain(),
-            );
+        PanelFocusPlugin::ensure(app);
+        app.init_resource::<ReactorCharts>().add_systems(
+            Update,
+            (
+                reactor_hud_system.run_if(crate::ui::hud::hud_shown),
+                reactor_cutaway_system.run_if(crate::ui::hud::hud_shown),
+                reactor_banner_system,
+                stellarator_hud_system.run_if(crate::ui::hud::hud_shown),
+                stellarator_cuts_system.run_if(crate::ui::hud::hud_shown),
+                stellarator_banner_system,
+                reactor_charts_system.run_if(crate::ui::hud::hud_shown),
+            )
+                .chain(),
+        );
     }
-}
-
-/// Tell the camera and the keys what the panels have hold of ([`PanelFocus`]). Nothing, once the reactor is left.
-pub fn reactor_focus_system(
-    mut contexts: EguiContexts,
-    view: Option<Res<ReactorView>>,
-    bent: Option<Res<StellaratorView>>,
-    mut focus: ResMut<PanelFocus>,
-) {
-    let runs = view.is_some() || bent.is_some();
-    let now = match (runs, contexts.try_ctx_mut()) {
-        (true, Some(context)) => PanelFocus {
-            pointer: context.is_pointer_over_area() || context.is_using_pointer(),
-            keyboard: context.wants_keyboard_input(),
-        },
-        _ => PanelFocus::default(),
-    };
-    focus.set_if_neq(now);
 }
 
 /// The panel, top left, while the reactor runs or has failed to start.

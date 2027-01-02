@@ -22,6 +22,8 @@
 //! - [`newtons_laws`] — Newton's three laws of motion.
 //! - [`conservation_laws`] — momentum and energy: the quantities, the
 //!   conservation checks, and the collision solvers that follow from them.
+//! - [`dimensions`] — how many dimensions there could be: orbits and black holes in any number of them, ones rolled
+//!   up small, and where string theory's `26` and `10` come from. A sub-directory; proved in `proofs/Dimensions/`.
 //! - [`impacts`] — collisions between bodies held together by gravity: the mutual escape speed,
 //!   the specific impact energy, the catastrophic-disruption threshold, and the share of mass that
 //!   survives (Leinhardt & Stewart 2012).
@@ -42,6 +44,7 @@
 //! supplies the geometry itself.
 
 pub mod conservation_laws;
+pub mod dimensions;
 pub mod impacts;
 pub mod kinematics;
 pub mod newtons_laws;

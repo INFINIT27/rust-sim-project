@@ -741,3 +741,30 @@ pub const DEMO_CAPTION_PX: f32 = 26.0;
 ///
 /// **If you change it.** Only how demos look.
 pub const DEMO_KEY_SHOWN_S: f32 = 1.4;
+
+/// The picture of the hole from the side: its width and height, in logical pixels.
+///
+/// **Why this value.** Chosen: as wide as the panel's figures, and tall enough for the hole to be some `50` pixels across.
+///
+/// **Used by.** [`crate::ui::higher_hole_hud`].
+///
+/// **If you change it.** The panel grows with it.
+pub const HIGHER_HOLE_SIDE_SIZE_PX: (f32, f32) = (380.0, 190.0);
+
+/// The room kept to the right of the slider of `experiment_15`'s panel for its last word, in pixels.
+///
+/// **Why this value.** Chosen: as wide as "after" and the gaps beside it.
+///
+/// **Used by.** [`crate::ui::higher_hole_hud::pass_slider`].
+///
+/// **If you change it.** Less, and the panel grows wider.
+pub const HIGHER_HOLE_AFTER_PX: f32 = 44.0;
+
+/// How far up and down from the hole's middle it shows, in horizons.
+///
+/// **Why this value.** Chosen: a little past where our space goes ([`HIGHER_HOLE_SLIDE_RANGE`](crate::projects::interstellar::constants::HIGHER_HOLE_SLIDE_RANGE)), so that its name has room over it or under it. Across it shows twice as much.
+///
+/// **Used by.** [`crate::ui::higher_hole_hud`].
+///
+/// **If you change it.** The hole is drawn smaller or larger.
+pub const HIGHER_HOLE_SIDE_REACH: f64 = 3.9;

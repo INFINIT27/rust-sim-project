@@ -16,6 +16,7 @@
 //! | `collision.toml` | [`CollisionSettings`], copied into the scene every frame |
 //! | `wormhole.toml` | [`WormholeSettings`] |
 //! | `binary.toml` | [`BinarySettings`] |
+//! | `higher_hole.toml` | [`HigherHoleSettings`], for `experiment_15` |
 //! | `stream.toml` | [`StreamSettings`], for `experiment_11` |
 //! | `creek.toml` | [`CreekSettings`], for `experiment_12` |
 //! | `gas.toml` | [`GasSettings`], for `experiment_13` |
@@ -46,12 +47,12 @@ use crate::bindings::KeyMap;
 use crate::compute::particles::GpuSolver;
 use crate::config::constants::{
     BINARY_FILE, CAMERA_FILE, COLLISION_FILE, CONFIG_DIR_NAME, CONFIG_DIR_VAR, CONTROLS_FILE,
-    CREEK_FILE, GAS_FILE, PERFORMANCE_FILE, REACTOR_FILE, SAVED_DIR_NAME, SAVED_FILE_HEADER,
-    SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
+    CREEK_FILE, GAS_FILE, HIGHER_HOLE_FILE, PERFORMANCE_FILE, REACTOR_FILE, SAVED_DIR_NAME,
+    SAVED_FILE_HEADER, SPACECRAFT_FILE, STREAM_FILE, TRAILS_FILE, UI_FILE, WORMHOLE_FILE,
 };
 use crate::config::files::{
-    BinaryFile, CameraFile, CollisionFile, ControlsFile, CreekFile, GasFile, PerformanceFile,
-    ReactorFile, SpacecraftFile, StreamFile, TrailsFile, UiFile, WormholeFile,
+    BinaryFile, CameraFile, CollisionFile, ControlsFile, CreekFile, GasFile, HigherHoleFile,
+    PerformanceFile, ReactorFile, SpacecraftFile, StreamFile, TrailsFile, UiFile, WormholeFile,
 };
 use crate::core::scene::CollisionSettings;
 use crate::input::camera::CameraSettings;
@@ -61,6 +62,7 @@ use crate::projects::fluids::gas::GasSettings;
 use crate::projects::fluids::reactor::ReactorSettings;
 use crate::projects::fluids::stream::StreamSettings;
 use crate::projects::interstellar::binary_black_hole::BinarySettings;
+use crate::projects::interstellar::higher_black_hole::HigherHoleSettings;
 use crate::projects::interstellar::wormhole::WormholeSettings;
 use crate::render::mission::Mission;
 use crate::render::trail::TrailConfig;
@@ -120,6 +122,8 @@ pub struct Config {
     pub wormhole: WormholeSettings,
     /// From `binary.toml`.
     pub binary: BinarySettings,
+    /// From `higher_hole.toml`.
+    pub higher_hole: HigherHoleSettings,
     /// From `stream.toml`.
     pub stream: StreamSettings,
     /// From `creek.toml`.
@@ -167,6 +171,10 @@ impl Config {
             arrival,
             wormhole: read::<WormholeFile, _>(&file(WORMHOLE_FILE), WormholeFile::into_runtime)?,
             binary: read::<BinaryFile, _>(&file(BINARY_FILE), BinaryFile::into_runtime)?,
+            higher_hole: read::<HigherHoleFile, _>(
+                &file(HIGHER_HOLE_FILE),
+                HigherHoleFile::into_runtime,
+            )?,
             stream: read::<StreamFile, _>(&file(STREAM_FILE), StreamFile::into_runtime)?,
             creek: read::<CreekFile, _>(&file(CREEK_FILE), CreekFile::into_runtime)?,
             gas: read::<GasFile, _>(&file(GAS_FILE), GasFile::into_runtime)?,
@@ -193,6 +201,7 @@ impl Config {
             .insert_resource(self.arrival)
             .insert_resource(self.wormhole)
             .insert_resource(self.binary)
+            .insert_resource(self.higher_hole)
             .insert_resource(self.stream)
             .insert_resource(self.creek)
             .insert_resource(self.gas)
@@ -246,6 +255,7 @@ pub struct Configured<'w> {
     arrival: Option<Res<'w, ArrivalPopupConfig>>,
     wormhole: Option<Res<'w, WormholeSettings>>,
     binary: Option<Res<'w, BinarySettings>>,
+    higher_hole: Option<Res<'w, HigherHoleSettings>>,
     trails: Option<Res<'w, TrailConfig>>,
     collision: Option<Res<'w, CollisionSettings>>,
     solver: Option<Res<'w, GpuSolver>>,
@@ -325,6 +335,11 @@ fn write_page(dir: &Path, target: SaveTarget, c: &Configured) -> Result<PathBuf,
             dir,
             BINARY_FILE,
             &BinaryFile::from_runtime(&or_default(&c.binary)),
+        ),
+        SaveTarget::HigherHole => write_file(
+            dir,
+            HIGHER_HOLE_FILE,
+            &HigherHoleFile::from_runtime(&or_default(&c.higher_hole)),
         ),
         SaveTarget::Spacecraft => {
             let fleet = c

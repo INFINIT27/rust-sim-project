@@ -16,7 +16,18 @@ fn the_list_holds_every_experiment_of_every_project_once_in_catalog_order() {
     );
     let slugs: Vec<&str> = all.iter().map(CatalogEntry::slug).collect();
     let expected: Vec<String> = (1..=all.len()).map(|n| format!("experiment_{n}")).collect();
-    assert_eq!(slugs, expected, "numbered in order, project by project");
+    // Each number once. The numbers go by when an experiment was added, so a project's own are in order but need not follow on.
+    for slug in &expected {
+        assert!(slugs.contains(&slug.as_str()), "{slug} is missing");
+    }
+    for project in Project::ALL {
+        let numbers: Vec<u32> = project
+            .experiments()
+            .iter()
+            .map(|entry| entry.slug().rsplit('_').next().unwrap().parse().unwrap())
+            .collect();
+        assert!(numbers.is_sorted(), "{project:?}: {numbers:?}");
+    }
 }
 
 #[test]

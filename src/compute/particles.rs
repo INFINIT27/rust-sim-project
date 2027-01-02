@@ -273,6 +273,7 @@ impl Default for GpuSolver {
 /// on the CPU.
 pub fn can_step_on_gpu(scene: &Scene) -> bool {
     scene.wormhole.is_none()
+        && scene.higher_hole.is_none()
         && scene.props.len() >= 2
         && scene.gravity_model == GravityModel::Newtonian
         && scene
