@@ -34,6 +34,7 @@ use crate::projects::interstellar::binary_black_hole::BinarySettings;
 use crate::projects::interstellar::constants::{
     WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
 };
+use crate::projects::interstellar::higher_black_hole::HigherHoleSettings;
 use crate::projects::interstellar::wormhole::{WormholeForm, WormholeSettings};
 use crate::render::trail::TrailConfig;
 use crate::spacecraft::constants::{CRAFT_COLOR, CRAFT_RADIUS_M, LAUNCH_ALTITUDE_M};
@@ -549,6 +550,49 @@ impl BinaryFile {
     pub fn into_runtime(self) -> Result<BinarySettings, String> {
         let settings = BinarySettings {
             eccentricity: self.eccentricity,
+        };
+        settings.check().map(|()| settings)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// higher_hole.toml
+// ---------------------------------------------------------------------------------------------
+
+/// `higher_hole.toml`: the black hole with more dimensions in `experiment_15`. Changing the dimensions starts it afresh.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct HigherHoleFile {
+    /// The dimensions of space and time together, `4` to `10`.
+    pub dimensions: u32,
+    /// Whether our space moves past the hole along a hidden direction by itself, to and fro.
+    pub sweep: bool,
+    /// How far beside the hole's middle our space is while it does not move, in horizons: `-3` to `3`.
+    pub slide: f64,
+}
+
+impl Default for HigherHoleFile {
+    fn default() -> Self {
+        Self::from_runtime(&HigherHoleSettings::default())
+    }
+}
+
+impl HigherHoleFile {
+    /// The file that describes `settings`, for saving.
+    pub fn from_runtime(settings: &HigherHoleSettings) -> Self {
+        Self {
+            dimensions: settings.dimensions,
+            sweep: settings.sweep,
+            slide: settings.slide,
+        }
+    }
+
+    /// The [`HigherHoleSettings`] this file describes, or a message naming the bad key.
+    pub fn into_runtime(self) -> Result<HigherHoleSettings, String> {
+        let settings = HigherHoleSettings {
+            dimensions: self.dimensions,
+            sweep: self.sweep,
+            slide: self.slide,
         };
         settings.check().map(|()| settings)
     }

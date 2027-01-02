@@ -72,6 +72,8 @@ pub enum ExperimentId {
     Wormhole,
     /// Two black holes of similar mass spiralling together until they merge.
     BinaryBlackHole,
+    /// A black hole with four to ten dimensions, which our space moves past along a hidden direction.
+    HigherBlackHole,
 }
 
 impl Default for ExperimentId {
@@ -87,7 +89,7 @@ impl ExperimentId {
     ///
     /// The order is the order a `--list` prints and a picker would show, so it is
     /// stable and matches the slugs: `experiment_1` first.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::GiantImpact,
         Self::ThreeBodyRing,
         Self::SolarSystem,
@@ -98,9 +100,10 @@ impl ExperimentId {
         Self::MoonForming,
         Self::Wormhole,
         Self::BinaryBlackHole,
+        Self::HigherBlackHole,
     ];
 
-    /// The canonical slug: `"experiment_1"` through `"experiment_10"`.
+    /// The canonical slug: `"experiment_1"` through `"experiment_10"`, and `"experiment_15"`: the numbers between are the fluid experiments'.
     ///
     /// Numbered rather than named because that is how they are referred to in
     /// conversation and on the command line. [`name`](Self::name) is the human label
@@ -118,6 +121,7 @@ impl ExperimentId {
             Self::MoonForming => "experiment_8",
             Self::Wormhole => "experiment_9",
             Self::BinaryBlackHole => "experiment_10",
+            Self::HigherBlackHole => "experiment_15",
         }
     }
 
@@ -135,6 +139,7 @@ impl ExperimentId {
             Self::MoonForming => "Moon-forming impact",
             Self::Wormhole => "Wormhole",
             Self::BinaryBlackHole => "Binary black hole",
+            Self::HigherBlackHole => "Black hole with more dimensions",
         }
     }
 
@@ -185,6 +190,11 @@ impl ExperimentId {
                 "Two black holes of similar mass, 4.3 and 3.4 million suns, spiralling together as \
                  they radiate gravitational waves, until they merge into one spinning hole."
             }
+            Self::HigherBlackHole => {
+                "A black hole with four to ten dimensions. All of our space moves past it along a direction \
+                 we do not have, and the hole and the stars come out of nothing and are gone again. The stars \
+                 and the haze are made up."
+            }
         }
     }
 
@@ -218,6 +228,13 @@ impl ExperimentId {
                 "binary_black_hole",
                 "binary",
                 "merger",
+            ],
+            Self::HigherBlackHole => &[
+                "15",
+                "dimensions",
+                "higher-black-hole",
+                "higher_black_hole",
+                "tangherlini",
             ],
         }
     }
@@ -266,6 +283,7 @@ impl ExperimentId {
             Self::MoonForming => super::moon_forming::moon_forming_impact_with(settings),
             Self::Wormhole => super::wormhole::wormhole(),
             Self::BinaryBlackHole => super::binary_black_hole::binary_black_hole(),
+            Self::HigherBlackHole => super::higher_black_hole::higher_black_hole(),
         }
     }
 
@@ -418,7 +436,7 @@ pub struct Experiment {
 /// Each body has an Earth's mass and a radius of [`THREE_BODY_VISUAL_RADIUS_UNITS`], some `157`
 /// times an Earth's, to be seen from where the camera is. It is also where they touch, so they
 /// collide far more often than three Earths would. Every other experiment's bodies are their
-/// true size (`catalog_tests::only_the_rings_bodies_are_not_their_true_size`).
+/// true size (`catalog_tests::only_the_rings_bodies_and_the_balls_are_not_their_true_size`).
 ///
 /// # Why tangential, and why that reference speed
 ///

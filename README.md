@@ -60,6 +60,7 @@ The first build compiles Bevy and takes a few minutes. Later builds are incremen
 | `12` | `creek` | A shallow creek over gravel, stones, riffles and pools |
 | `13` | `gas` | Wind past a shape: a cylinder, a wing, the Saturn V, a car |
 | `14` | `reactor` | A fusion reactor cut open: heat its plasma till it burns |
+| `15` | `dimensions` | A black hole with 4 to 10 dimensions, and our space moving past it along a direction we do not have (`PageUp` / `PageDown` or the panel's slider: move it, `I`: let it go by itself, `U`: one more dimension) |
 
 Inside the window, `Esc` opens the menu: switch experiment, restart, change settings and key
 bindings, or quit. The main keys:
@@ -111,6 +112,7 @@ concerns live instead (**Not here**).
 | [`src/physics_utils/`](src/physics_utils/README.md) | Physical constants and Newtonian formulas |
 | [`src/physics_utils/relativity/`](src/physics_utils/relativity/README.md) | Special and general relativity: Lorentz, Kerr, wormholes, binary black holes |
 | [`src/physics_utils/plasma/`](src/physics_utils/plasma/README.md) | Plasma and fusion: reactivities, a tokamak's field, ion orbits, fuelling and exhaust, the power balance |
+| [`src/physics_utils/dimensions/`](src/physics_utils/dimensions/README.md) | How many dimensions there could be: orbits and black holes in any number of them, hidden ones, string theory's `26` and `10` |
 | [`src/fluid/`](src/fluid/README.md) | The shallow-water solver (water on a grid, in metres) and the exact solutions it is tested against |
 | [`src/projects/`](src/projects/README.md) | The simulations, one directory per kind of physics; picking an experiment; adding a new kind |
 | [`src/projects/interstellar/`](src/projects/interstellar/README.md) | The gravity experiments (`1`–`10`): their catalog, data, starting cameras and settings |
@@ -126,7 +128,7 @@ concerns live instead (**Not here**).
 | [`config/`](config/README.md) | The settings files themselves. Edit and relaunch, or save from the menu |
 | [`assets/`](assets/README.md) | The WGSL shaders the renderer loads, the gas shapes', the reactor's and the planets' Blender models, and the real sky's files `fetch-sky` makes |
 | [`tools/`](tools/README.md) | The Blender script that makes those models |
-| [`proofs/`](proofs/README.md) | Lean proofs of what the reactor's design rests on |
+| [`proofs/`](proofs/README.md) | Lean proofs of what the reactor's design rests on, and of what each number of dimensions would do |
 | [`tst/`](tst/README.md) | How tests are laid out and wired in. `tst/<layer>/` holds the tests for `src/<layer>/` and has its own `README.md` |
 
 To print every directory's summary at once (the whole index, without opening any file in full):

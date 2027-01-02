@@ -2564,3 +2564,178 @@ pub const WEATHER_LONGITUDES: usize = 128;
 /// **If you change it.** Past six hours a second it is faster than the Earth is ever seen to turn, and
 /// the hours may not be worked out in time.
 pub const WEATHER_LEAST_PACE: f64 = 3.0 * 3_600.0;
+
+/// The fragment shader that ray-marches the black hole of `experiment_15`, under `assets/`.
+///
+/// **Why this value.** Where the shaders are.
+///
+/// **Used by.** [`crate::render::higher_hole_view::HigherHoleMaterial`].
+///
+/// **If you change it.** Move the file with it.
+pub const HIGHER_HOLE_SHADER_PATH: &str = "shaders/higher_hole.wgsl";
+
+/// Each step of a ray past that hole, as a share of its distance from the middle, at medium quality.
+///
+/// **Why this value.** Half as long moves where a ray ends by under a pixel in every number of dimensions, but within a hair of the shadow (`higher_hole_ray_tests::steps_half_as_long_end_in_the_same_place`).
+///
+/// **Used by.** [`crate::render::higher_hole_view`].
+///
+/// **If you change it.** Larger is faster and shifts the sky by the shadow.
+pub const HIGHER_HOLE_RAY_STEP_FRACTION: f32 = 0.1;
+
+/// The most steps such a ray takes, at medium quality.
+///
+/// **Why this value.** A ray from the opening view to the sky takes about `70`; the rest is for those that go round the hole.
+///
+/// **Used by.** [`crate::render::higher_hole_view`].
+///
+/// **If you change it.** Lower, and a dark hairline round the shadow widens.
+pub const HIGHER_HOLE_RAY_MAX_STEPS: u32 = 300;
+
+/// How far out a departing ray is taken to have reached the sky, in horizons.
+///
+/// **Why this value.** What is left of the bend from there is under a thousandth of a radian for rays that passed within `100` horizons with four dimensions, and less with more. Steps grow with distance, so it costs little.
+///
+/// **Used by.** [`crate::render::higher_hole_ray`] and the shader, which must match.
+///
+/// **If you change it.** Smaller cuts the bend short.
+pub const HIGHER_HOLE_RAY_REACH: f32 = 300.0;
+
+/// The exposure its light is tone-mapped at.
+///
+/// **Why this value.** The other hole's, so the same stars look the same.
+///
+/// **Used by.** [`crate::render::higher_hole_view`].
+///
+/// **If you change it.** Brighter or darker stars, haze and bodies.
+pub const HIGHER_HOLE_EXPOSURE: f32 = BLACK_HOLE_EXPOSURE;
+
+/// The most bodies drawn round it.
+///
+/// **Why this value.** Chosen: more than are likely to be placed by hand, with `B`. No others are there. A ray looks for them only while it is within what they are within.
+///
+/// **Used by.** [`crate::render::higher_hole_ray`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader's arrays with it.
+pub const HIGHER_HOLE_MAX_BODIES: usize = 24;
+
+/// How fast our space moves along the hidden direction, by itself or while its key is held, in horizons a real second.
+///
+/// **Why this value.** Chosen: with five dimensions the hole's shadow then takes eight seconds from nothing to nothing.
+///
+/// **Used by.** [`crate::render::higher_hole_view::slide_space_system`] and [`crate::render::higher_hole_view::higher_hole_keys_system`].
+///
+/// **If you change it.** Only how long it takes.
+pub const HIGHER_HOLE_SLIDE_RATE: f64 = 0.5;
+
+/// How far along the hidden direction the haze has the whole colour of their side, in horizons.
+///
+/// **Why this value.** Where our space turns back ([`HIGHER_HOLE_SLIDE_RANGE`](crate::projects::interstellar::constants::HIGHER_HOLE_SLIDE_RANGE)); a test holds them together.
+///
+/// **Used by.** [`crate::render::higher_hole_sky::slice_colour`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_SLICE_FAR: f32 = 3.0;
+
+/// The colour of the haze at the hole's middle along the hidden direction.
+///
+/// **Why this value.** Chosen: white, which is neither side's.
+///
+/// **Used by.** [`crate::render::higher_hole_sky::slice_colour`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_SLICE_MIDDLE: Vec3 = Vec3::new(0.85, 0.85, 0.85);
+
+/// Their colour to the side where the hidden direction's numbers are over nought.
+///
+/// **Why this value.** Chosen: orange, which the colour-blind can tell from blue as well.
+///
+/// **Used by.** [`crate::render::higher_hole_sky::slice_colour`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_SLICE_OVER: Vec3 = Vec3::new(1.5, 0.5, 0.05);
+
+/// Their colour to the other side.
+///
+/// **Why this value.** Chosen: blue. Brighter than it need be by its numbers, as blue looks dark.
+///
+/// **Used by.** [`crate::render::higher_hole_sky::slice_colour`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_SLICE_UNDER: Vec3 = Vec3::new(0.1, 0.5, 2.0);
+
+/// How far off the stars of `experiment_15` are, in three shells: for each its distance from the hole in our three directions of space, how many cells there are across a side of the cube round it, and its largest star, in horizons.
+///
+/// **Why this value.** Chosen. They are past [`HIGHER_HOLE_RAY_REACH`], where light goes straight, and near enough that they are some pixels wide and that one slice of space has others than the next. Real stars are millions of horizons off. A cell, at its narrowest, is wider than a star.
+///
+/// **Used by.** [`crate::render::higher_hole_sky`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it. More cells are more stars.
+pub const HIGHER_HOLE_STAR_SHELLS: [Vec3; 3] = [
+    Vec3::new(600.0, 28.0, 1.3),
+    Vec3::new(900.0, 44.0, 1.0),
+    Vec3::new(1400.0, 68.0, 1.0),
+];
+
+/// How far apart stars of the same cell of the sky are along the hidden direction, in horizons.
+///
+/// **Why this value.** Chosen: our space, which moves six horizons, then meets another star or two in each cell, and a third or so of them are in it at any time.
+///
+/// **Used by.** [`crate::render::higher_hole_sky`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it. It has to be over three of the largest star's radii, or a star would not fit its cell.
+pub const HIGHER_HOLE_STAR_CELL: f32 = 4.0;
+
+/// How many clouds of the haze of `experiment_15` there are across its sky: their number in a length of it as long as it is far off.
+///
+/// **Why this value.** Chosen: clouds some `25°` across, with two finer kinds in them, so that several are in view and none is all of it.
+///
+/// **Used by.** [`crate::render::higher_hole_sky::haze`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_HAZE_ACROSS: f32 = 2.3;
+
+/// How far our space moves along the hidden direction for a cloud of it to become another, in horizons.
+///
+/// **Why this value.** Chosen: a few seconds' way, so that the change is seen and none is sudden.
+///
+/// **Used by.** [`crate::render::higher_hole_sky::haze`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_HAZE_ALONG: f32 = 1.2;
+
+/// How much of the haze is in its clouds, as a share; the rest is even.
+///
+/// **Why this value.** Chosen: clouds that are seen, and no sky without haze, so that the hole always has something to be dark before.
+///
+/// **Used by.** [`crate::render::higher_hole_sky::haze`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_HAZE_CLOUD: f32 = 0.85;
+
+/// How bright the haze is where it is thickest, times its colour, before exposure.
+///
+/// **Why this value.** Chosen: fainter than the stars, and bright enough for its colour to be seen.
+///
+/// **Used by.** [`crate::render::higher_hole_sky::haze`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_HAZE_GLOW: f32 = 0.024;
+
+/// How bright a ball is in its middle, times its colour, before exposure.
+///
+/// **Why this value.** Chosen: near the most the picture can show, and still of its colour.
+///
+/// **Used by.** [`crate::render::higher_hole_ray`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_BODY_GLOW: f32 = 0.35;
+
+/// How bright its edge is, as a share of its middle.
+///
+/// **Why this value.** Chosen: so that it looks round.
+///
+/// **Used by.** [`crate::render::higher_hole_ray`] and the shader, which must match.
+///
+/// **If you change it.** Change the shader with it.
+pub const HIGHER_HOLE_BODY_EDGE: f32 = 0.25;

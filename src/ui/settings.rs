@@ -49,8 +49,10 @@ use crate::projects::interstellar::binary_black_hole::BinarySettings;
 use crate::projects::interstellar::catalog::ExperimentId;
 use crate::projects::interstellar::constants::BINARY_ECCENTRICITY_RANGE;
 use crate::projects::interstellar::constants::{
-    WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE, WORMHOLE_THROAT_RANGE_UNITS,
+    HIGHER_HOLE_SLIDE_RANGE, WORMHOLE_HALF_LENGTH_RANGE, WORMHOLE_LENSING_WIDTH_RANGE,
+    WORMHOLE_THROAT_RANGE_UNITS,
 };
+use crate::projects::interstellar::higher_black_hole::HigherHoleSettings;
 use crate::projects::interstellar::wormhole::{WormholeForm, WormholeSettings};
 use crate::render::trail::TrailConfig;
 use crate::ui::arrival::ArrivalPopupConfig;
@@ -98,6 +100,11 @@ pub fn wormhole(entry: CatalogEntry) -> bool {
 /// The two black holes, `experiment_10`.
 pub fn binary(entry: CatalogEntry) -> bool {
     entry == CatalogEntry::Interstellar(ExperimentId::BinaryBlackHole)
+}
+
+/// The black hole with more dimensions, `experiment_15`.
+pub fn higher_hole(entry: CatalogEntry) -> bool {
+    entry == CatalogEntry::Interstellar(ExperimentId::HigherBlackHole)
 }
 
 /// The stream, `experiment_11`.
@@ -151,6 +158,7 @@ pub fn tab_project(tab: SettingsTab) -> Option<Project> {
         | SettingsTab::Collisions
         | SettingsTab::Wormhole
         | SettingsTab::Binary
+        | SettingsTab::HigherHole
         | SettingsTab::Spacecraft => Some(Project::Interstellar),
         SettingsTab::Stream | SettingsTab::Creek | SettingsTab::Gas | SettingsTab::Reactor => {
             Some(Project::Fluids)
@@ -169,6 +177,7 @@ pub fn tab_title(tab: SettingsTab) -> &'static str {
         SettingsTab::Collisions => "Collisions",
         SettingsTab::Wormhole => "Wormhole",
         SettingsTab::Binary => "Two holes",
+        SettingsTab::HigherHole => "Dimensions",
         SettingsTab::Spacecraft => "Spacecraft",
         SettingsTab::Stream => "Stream",
         SettingsTab::Creek => "Creek",
@@ -188,6 +197,7 @@ pub fn tab_file(tab: SettingsTab) -> &'static str {
         SettingsTab::Collisions => "collision.toml",
         SettingsTab::Wormhole => "wormhole.toml",
         SettingsTab::Binary => "binary.toml",
+        SettingsTab::HigherHole => "higher_hole.toml",
         SettingsTab::Spacecraft => "spacecraft.toml",
         SettingsTab::Stream => "stream.toml",
         SettingsTab::Creek => "creek.toml",
@@ -203,6 +213,7 @@ pub fn tab_uses(tab: SettingsTab) -> Uses {
         SettingsTab::Interface | SettingsTab::Trails | SettingsTab::Collisions => interstellar,
         SettingsTab::Wormhole => wormhole,
         SettingsTab::Binary => binary,
+        SettingsTab::HigherHole => higher_hole,
         SettingsTab::Spacecraft => spacecraft,
         SettingsTab::Stream => stream,
         SettingsTab::Creek => creek,
@@ -1191,6 +1202,48 @@ pub fn binary_group() -> Group<BinarySettings> {
         "The two black holes of experiment 10. At 0 they circle each other; the higher it is, the nearer they pass and the farther \
          they swing out, and the sooner they merge. Changing it starts them again; once they have merged, it waits for the \
          experiment's next start.",
+    ])
+}
+
+/// Settings > Dimensions: `higher_hole.toml`.
+pub fn higher_hole_group() -> Group<HigherHoleSettings> {
+    Group::<HigherHoleSettings>::new(
+        "",
+        vec![
+            Field::<HigherHoleSettings>::choice(
+                "Dimensions of space and time",
+                &[4, 5, 6, 7, 8, 9, 10],
+                |d| match d {
+                    4 => "4 (ours)".to_string(),
+                    10 => "10 (the superstring's)".to_string(),
+                    d => d.to_string(),
+                },
+                |h: &HigherHoleSettings| h.dimensions,
+                |h, d| h.dimensions = d,
+            ),
+            Field::<HigherHoleSettings>::toggle(
+                "Our space",
+                "goes past the hole by itself",
+                |h| h.sweep,
+                |h, v| h.sweep = v,
+            )
+            .hint("To and fro along a direction that is not one of our three. Left off, it is moved by hand. Needs 5 dimensions or more: with 4 there is none."),
+            Field::<HigherHoleSettings>::slider(
+                "How far beside it (horizons)",
+                |h| h.slide,
+                |h, v| {
+                    h.sweep &= v == h.slide;
+                    h.slide = v;
+                },
+                HIGHER_HOLE_SLIDE_RANGE.0..=HIGHER_HOLE_SLIDE_RANGE.1,
+                false,
+            )
+            .hint("Where our space is on its way past the hole, as with the slider of the panel. Setting it stops it there."),
+        ],
+    )
+    .notes(&[
+        "The black hole of experiment 15. The hole is drawn as large with any number of \
+         dimensions.",
     ])
 }
 

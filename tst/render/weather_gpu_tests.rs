@@ -1,149 +1,17 @@
 //! The clouds as the GPU draws them, by the shader the app uses, in an app without a window.
 
-use bevy::app::PluginsState;
 use bevy::color::Color;
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::pbr::{AmbientLight, MaterialPlugin};
+use bevy::pbr::MaterialPlugin;
 use bevy::pbr::{DirectionalLight, DirectionalLightBundle, MaterialMeshBundle, StandardMaterial};
 use bevy::prelude::*;
 use bevy::render::camera::{RenderTarget, ScalingMode};
-use bevy::render::render_asset::RenderAssets;
-use bevy::render::render_resource::{
-    BufferDescriptor, BufferUsages, ImageCopyBuffer, ImageDataLayout, Maintain, MapMode,
-    TextureUsages,
-};
-use bevy::render::renderer::{RenderDevice, RenderQueue};
-use bevy::render::texture::GpuImage;
-use bevy::render::RenderApp;
-use bevy::window::ExitCondition;
 
 use super::*;
 use crate::fluid::clouds::cover;
 use crate::render::eclipse::EclipseExtension;
 use crate::render::surfaces::{read_map, with_smaller_copies};
-
-const WIDTH: u32 = 512;
-const HEIGHT: u32 = 256;
-
-/// An app that draws bodies, with the app's own shaders, and no window.
-fn windowless() -> App {
-    let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .set(WindowPlugin {
-                primary_window: None,
-                exit_condition: ExitCondition::DontExit,
-                close_when_requested: false,
-            })
-            .set(AssetPlugin {
-                file_path: concat!(env!("CARGO_MANIFEST_DIR"), "/assets").into(),
-                ..default()
-            })
-            .disable::<bevy::log::LogPlugin>()
-            .disable::<bevy::winit::WinitPlugin>()
-            .disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>(),
-    )
-    .add_plugins(MaterialPlugin::<BodyMaterial>::default())
-    .insert_resource(ClearColor(Color::BLACK))
-    .insert_resource(AmbientLight {
-        brightness: 0.0,
-        ..default()
-    })
-    .insert_resource(Msaa::Off);
-    while app.plugins_state() == PluginsState::Adding {
-        bevy::tasks::tick_global_task_pools_on_main_thread();
-    }
-    app.finish();
-    app.cleanup();
-    app
-}
-
-/// A picture to draw on.
-fn canvas(app: &mut App) -> Handle<Image> {
-    let mut image = Image::new_fill(
-        Extent3d {
-            width: WIDTH,
-            height: HEIGHT,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        &[0; 4],
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    image.texture_descriptor.usage = TextureUsages::RENDER_ATTACHMENT
-        | TextureUsages::TEXTURE_BINDING
-        | TextureUsages::COPY_SRC
-        | TextureUsages::COPY_DST;
-    app.world_mut().resource_mut::<Assets<Image>>().add(image)
-}
-
-/// What the GPU has drawn on it, four bytes a pixel.
-fn read(app: &App, canvas: &Handle<Image>) -> Vec<u8> {
-    let world = app.sub_app(RenderApp).world();
-    let device = world.resource::<RenderDevice>();
-    let texture = &world
-        .resource::<RenderAssets<GpuImage>>()
-        .get(canvas)
-        .unwrap()
-        .texture;
-    // 512 pixels of four bytes are a multiple of the 256 a row must be.
-    let size = u64::from(4 * WIDTH * HEIGHT);
-    let buffer = device.create_buffer(&BufferDescriptor {
-        label: None,
-        size,
-        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&default());
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        ImageCopyBuffer {
-            buffer: &buffer,
-            layout: ImageDataLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * WIDTH),
-                rows_per_image: None,
-            },
-        },
-        Extent3d {
-            width: WIDTH,
-            height: HEIGHT,
-            depth_or_array_layers: 1,
-        },
-    );
-    world.resource::<RenderQueue>().submit([encoder.finish()]);
-    let slice = buffer.slice(..);
-    device.map_buffer(&slice, MapMode::Read, |done| done.unwrap());
-    device.poll(Maintain::Wait);
-    slice.get_mapped_range().to_vec()
-}
-
-/// Draw until something is seen: the shader is read and built on other threads.
-fn drawn(app: &mut App, canvas: &Handle<Image>) -> Vec<u8> {
-    let start = std::time::Instant::now();
-    loop {
-        app.update();
-        let seen = read_if_there(app, canvas);
-        if let Some(seen) = seen.filter(|s| s.chunks(4).any(|p| p[0] > 0)) {
-            // Once more, with everything in.
-            app.update();
-            app.update();
-            drop(seen);
-            return read(app, canvas);
-        }
-        assert!(start.elapsed().as_secs() < 60, "nothing drawn in a minute");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-}
-
-fn read_if_there(app: &App, canvas: &Handle<Image>) -> Option<Vec<u8>> {
-    app.sub_app(RenderApp)
-        .world()
-        .resource::<RenderAssets<GpuImage>>()
-        .get(canvas)?;
-    Some(read(app, canvas))
-}
+use crate::render::windowless::{canvas, drawn, windowless, HEIGHT, WIDTH};
 
 /// A picture of clouds that changes slowly from place to place, as values and as a map.
 fn slow_clouds() -> (Picture, Image) {
@@ -182,7 +50,9 @@ fn slow_clouds() -> (Picture, Image) {
 
 #[test]
 fn the_shader_draws_the_clouds_that_were_worked_out() {
-    let mut app = windowless();
+    let mut app = windowless(|app| {
+        app.add_plugins(MaterialPlugin::<BodyMaterial>::default());
+    });
     let (picture, map) = slow_clouds();
     let mut clouds = Clouds::new(&picture);
     let mut rng = Rng::new(1);

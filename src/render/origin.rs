@@ -44,7 +44,10 @@ impl DrawOrigin {
 
 /// Is `scene` drawn from near the camera?
 pub fn drawn_from_the_camera(scene: &Scene, spec: &ExperimentSpec) -> bool {
-    spec.general_lighting && scene.wormhole.is_none() && scene.props.iter().any(Prop::is_luminous)
+    spec.general_lighting
+        && scene.wormhole.is_none()
+        && scene.higher_hole.is_none()
+        && scene.props.iter().any(Prop::is_luminous)
 }
 
 /// Bevy system: give the camera and every body a [`Place`].

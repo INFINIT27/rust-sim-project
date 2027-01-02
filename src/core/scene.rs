@@ -1167,6 +1167,9 @@ pub struct Scene {
     /// The wormhole this scene is in, if it is in one: then its bodies coast through curved space and
     /// nothing pulls on anything. See [`crate::core::wormhole`].
     pub wormhole: Option<crate::core::wormhole::WormholeSpace>,
+    /// The black hole with four dimensions or more this scene is round, if it is: then its bodies fall freely past it and
+    /// nothing else pulls on anything. See [`crate::core::higher_hole`].
+    pub higher_hole: Option<crate::core::higher_hole::HigherHole>,
     /// The two black holes orbiting each other in this scene, if there are: their orbit moves them
     /// each substep, until they merge. See [`crate::core::binary`].
     pub binary: Option<crate::core::binary::BinaryHoles>,
@@ -1193,6 +1196,7 @@ impl PartialEq for Scene {
             && self.gravity_model == other.gravity_model
             && self.collision == other.collision
             && self.wormhole == other.wormhole
+            && self.higher_hole == other.higher_hole
             && self.binary == other.binary
             && self.ids == other.ids
             && self.next_id == other.next_id
@@ -1252,6 +1256,7 @@ impl Scene {
             gravity_model: GravityModel::Newtonian,
             collision: CollisionSettings::DEFAULT,
             wormhole: None,
+            higher_hole: None,
             binary: None,
             ids: Vec::new(),
             next_id: 0,
@@ -1309,6 +1314,7 @@ impl Scene {
             gravity_model: GravityModel::Newtonian,
             collision: CollisionSettings::DEFAULT,
             wormhole: None,
+            higher_hole: None,
             binary: None,
             ids: Vec::new(),
             next_id: 0,
@@ -1728,6 +1734,10 @@ impl Scene {
 
     /// How many substeps `step` is split into.
     fn substeps(&self, step: TimeStep) -> u32 {
+        if self.higher_hole.is_some() {
+            // Each body takes its own small steps.
+            return 1;
+        }
         match &self.wormhole {
             Some(space) => space.substeps(&self.props, step.seconds()),
             None => crate::collision::resolve::substep_count(&self.props, step),
@@ -1739,6 +1749,11 @@ impl Scene {
         if let Some(mut space) = self.wormhole.take() {
             space.coast(self, substep);
             self.wormhole = Some(space);
+            return;
+        }
+        if let Some(mut hole) = self.higher_hole.take() {
+            hole.fall(self, substep);
+            self.higher_hole = Some(hole);
             return;
         }
         // Read once: `integrate_gravity` takes `&mut self.props`, so the field cannot be

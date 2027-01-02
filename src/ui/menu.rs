@@ -80,6 +80,7 @@ use crate::projects::fluids::reactor::ReactorSettings;
 use crate::projects::fluids::stream::StreamSettings;
 use crate::projects::interstellar::binary_black_hole::BinarySettings;
 use crate::projects::interstellar::catalog::ExperimentSpec;
+use crate::projects::interstellar::higher_black_hole::HigherHoleSettings;
 use crate::projects::interstellar::selection::Selection;
 use crate::projects::interstellar::wormhole::WormholeSettings;
 use crate::projects::launch::Launch;
@@ -101,9 +102,9 @@ use crate::ui::crosshair::CrosshairConfig;
 use crate::ui::hud::DebugPanel;
 use crate::ui::settings::{
     arrival_group, binary_group, camera_group, collision_group, compass_group, creek_groups,
-    crosshair_group, draw_group, gas_groups, in_use, interstellar, marked, reactor_groups,
-    solver_group, stream_groups, tab_file, tab_project, tab_title, tab_uses, trails_group,
-    unused_note, video_group, wormhole_group,
+    crosshair_group, draw_group, gas_groups, higher_hole_group, in_use, interstellar, marked,
+    reactor_groups, solver_group, stream_groups, tab_file, tab_project, tab_title, tab_uses,
+    trails_group, unused_note, video_group, wormhole_group,
 };
 use crate::ui::stream_hud::stream_rows;
 
@@ -208,6 +209,8 @@ pub enum SaveTarget {
     Wormhole,
     /// `binary.toml`: the two black holes' orbit.
     Binary,
+    /// `higher_hole.toml`: the black hole with more dimensions.
+    HigherHole,
     /// `spacecraft.toml`.
     Spacecraft,
     /// `stream.toml`.
@@ -223,7 +226,7 @@ pub enum SaveTarget {
 impl SaveTarget {
     /// Every page that has a file, so the whole configuration can be written at once (which is
     /// what a relaunch does, to carry unsaved changes into the new run).
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Controls,
         Self::Video,
         Self::Camera,
@@ -232,6 +235,7 @@ impl SaveTarget {
         Self::Collisions,
         Self::Wormhole,
         Self::Binary,
+        Self::HigherHole,
         Self::Spacecraft,
         Self::Stream,
         Self::Creek,
@@ -250,6 +254,7 @@ impl SaveTarget {
             SettingsTab::Collisions => Self::Collisions,
             SettingsTab::Wormhole => Self::Wormhole,
             SettingsTab::Binary => Self::Binary,
+            SettingsTab::HigherHole => Self::HigherHole,
             SettingsTab::Spacecraft => Self::Spacecraft,
             SettingsTab::Stream => Self::Stream,
             SettingsTab::Creek => Self::Creek,
@@ -401,6 +406,7 @@ pub struct MenuSettings<'w> {
     collision: ResMut<'w, CollisionSettings>,
     wormhole: ResMut<'w, WormholeSettings>,
     binary: ResMut<'w, BinarySettings>,
+    higher_hole: ResMut<'w, HigherHoleSettings>,
     solver: ResMut<'w, GpuSolver>,
     camera: ResMut<'w, CameraSettings>,
     crosshair: ResMut<'w, CrosshairConfig>,
@@ -787,6 +793,9 @@ fn settings_page(
         }
         SettingsTab::Wormhole => draw_group(ui, &mut s.wormhole, &wormhole_group(), page, running),
         SettingsTab::Binary => draw_group(ui, &mut s.binary, &binary_group(), page, running),
+        SettingsTab::HigherHole => {
+            draw_group(ui, &mut s.higher_hole, &higher_hole_group(), page, running)
+        }
         SettingsTab::Spacecraft => match s.mission.as_mut() {
             Some(mission) => spacecraft_tab(ui, mission),
             None => {
@@ -851,6 +860,9 @@ fn reset_tab(tab: SettingsTab, menu: &mut MenuState, s: &mut MenuSettings) {
         }
         SettingsTab::Wormhole => edit_copy(&mut s.wormhole, |w| *w = WormholeSettings::default()),
         SettingsTab::Binary => edit_copy(&mut s.binary, |b| *b = BinarySettings::default()),
+        SettingsTab::HigherHole => {
+            edit_copy(&mut s.higher_hole, |h| *h = HigherHoleSettings::default());
+        }
         SettingsTab::Spacecraft => {
             if let Some(mission) = s.mission.as_mut() {
                 if mission.fleet != Fleet::default() {
@@ -1200,6 +1212,7 @@ impl Plugin for MenuPanelPlugin {
             .init_resource::<CollisionSettings>()
             .init_resource::<WormholeSettings>()
             .init_resource::<BinarySettings>()
+            .init_resource::<HigherHoleSettings>()
             .init_resource::<GpuSolver>()
             .init_resource::<CameraSettings>()
             .init_resource::<CrosshairConfig>()

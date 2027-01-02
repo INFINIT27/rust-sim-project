@@ -889,3 +889,30 @@ pub const WORMHOLE_SUBSTEP_RADII: f64 = 0.5;
 ///
 /// **If you change it.** Lower, and a fast clock lets bodies pass through each other sooner.
 pub const WORMHOLE_MAX_SUBSTEPS: u32 = 256;
+
+/// The longest step of a free fall round a black hole with four dimensions or more, by a clock far away, in what light takes to cross the body's distance from the middle.
+///
+/// **Why this value.** Half as long moves a body by under a millionth of a horizon in a turn (`higher_hole_tests`), and a few bodies take a few steps a frame.
+///
+/// **Used by.** [`crate::core::higher_hole::free_fall`].
+///
+/// **If you change it.** Larger, and a circle that should hold may drift; the test says when.
+pub const HIGHER_HOLE_STEP_FRACTION: f64 = 0.05;
+
+/// The most steps a body's free fall takes in one go.
+///
+/// **Why this value.** Enough for the steps above up to a clock some `250,000` times faster than ours at sixty frames a second, and still under a few milliseconds for all the bodies there are.
+///
+/// **Used by.** [`crate::core::higher_hole::free_fall`].
+///
+/// **If you change it.** Lower, and a fast clock makes the steps too long sooner; higher, and it slows the app.
+pub const HIGHER_HOLE_MAX_STEPS: u32 = 2_048;
+
+/// How near the middle a body is taken to have been swallowed, in horizons.
+///
+/// **Why this value.** Chosen. By a clock far away nothing ever reaches `1`; here, with four dimensions, a clock runs at a tenth of its rate and less, and light that gets out is faint.
+///
+/// **Used by.** [`crate::core::higher_hole`].
+///
+/// **If you change it.** Nearer `1`, and fallen bodies crowd at the horizon for longer.
+pub const HIGHER_HOLE_SWALLOW_HORIZONS: f64 = 1.01;

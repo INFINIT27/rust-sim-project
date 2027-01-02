@@ -16,11 +16,13 @@
 //! - [`scene`] — the data model: [`scene::Scene`], [`scene::Prop`] (a body plus
 //!   its velocity and mass), and the value types.
 //! - [`wormhole`] — bodies coasting through a wormhole, in place of gravity.
+//! - [`higher_hole`] — bodies falling freely round a black hole with four dimensions or more, in place of gravity.
 //! - [`integrator`] — the body of the `Scene::step` seam: mutual gravitation,
 //!   composed entirely from [`crate::physics_utils`] functions.
 
 pub mod binary;
 pub mod constants;
+pub mod higher_hole;
 pub mod integrator;
 pub mod scene;
 pub mod transfer;

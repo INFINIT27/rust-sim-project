@@ -1,7 +1,8 @@
 import Reactor
+import Dimensions
 
 /-!
-The definitions the theorems are about, worked out exactly at the numbers of our own reactor: `values.csv`, which the Rust tests hold the Rust to.
+The definitions the theorems are about, worked out exactly at the numbers of our own reactor, and at chosen ones for the dimensions: `values.csv`, which the Rust tests hold the Rust to.
 So the formulas proved of here and the ones that are run are the same.
 -/
 
@@ -44,7 +45,32 @@ def rows : List (String × Rat) :=
     ("solid_squared", Twist.solidSquared 4777 600),
     ("safety_with", Twist.safetyWith 4 (5 / 100)) ]
 
+open Dimensions in
+/-- Those of `Dimensions`. An orbit's `m` is one under the dimensions of space, and a hole's `p` three under those of space and time. -/
+def dimensionRows : List (String × Rat) :=
+  [ ("dim_pull", Orbits.pull 7 (3 / 2) 4),
+    ("dim_net_three", Orbits.net 7 2 (5 / 2) 2),
+    ("dim_net_five", Orbits.net 7 2 (5 / 2) 4),
+    ("dim_energy_three", Orbits.energy 3),
+    ("dim_energy_six", Orbits.energy 6),
+    ("dim_hole_spin", Holes.spin 1 (1 / 4)),
+    ("dim_hole_curvature_four", Holes.curvature 1 (1 / 4) (Holes.spin 1 (1 / 4))),
+    ("dim_hole_curvature_six", Holes.curvature 3 (1 / 64) (Holes.spin 3 (1 / 64))),
+    ("dim_hole_turning_five", Holes.turning (1 / 9) (Holes.spin 2 (1 / 9))),
+    ("dim_hole_light_six", Holes.lightHeight (2 / 5) 1),
+    ("dim_rung", Hidden.massSquared (1 / 2) (8 / 5) 3),
+    ("dim_ladder", Hidden.stronger (3 / 10)),
+    ("dim_ladder_half", Hidden.stronger (1 / 2)),
+    ("dim_planck", Hidden.planckSquared (5 / 2) (6 / 5) 3),
+    ("dim_twelfth", -(Strings.quarter / 3)),
+    ("dim_string_mass", Strings.massSquared 1 10),
+    ("dim_left_over", Strings.leftOver 4 (1 + 1 / 2) (-26 + 11)),
+    ("dim_on_circle", Strings.onCircle 3 2 (8 / 5) (5 / 2) (-2)),
+    ("dim_back_sooner", Walks.back (7 / 10) (3 / 2) 5),
+    ("dim_back_later", Walks.back (7 / 10) 3 5),
+    ("dim_turning", Times.turning (3 / 2) (5 / 2)) ]
+
 def main : IO Unit := do
   IO.println "name,value"
-  for (name, value) in rows do
+  for (name, value) in rows ++ dimensionRows do
     IO.println s!"{name},{places value}"

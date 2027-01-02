@@ -2005,3 +2005,61 @@ pub const ATTITUDES: [Attitude; 14] = [
         faces: None,
     },
 ];
+
+// -----------------------------------------------------------------------
+// The black hole with more dimensions (experiment_15)
+// -----------------------------------------------------------------------
+
+/// The fewest and the most dimensions of space and time `experiment_15`'s hole may have.
+///
+/// **Why this value.** Four is what we have, and with fewer there is no such hole. Ten is what the superstring asks for (D. Tong, *Lectures on String Theory*, 2009, arXiv:0908.0333, section 5.3.1; `dimensions::strings`).
+///
+/// **Used by.** [`crate::projects::interstellar::higher_black_hole`].
+///
+/// **If you change it.** The tests of light's paths go through this range.
+pub const HIGHER_HOLE_DIMENSIONS_RANGE: (u32, u32) = (4, 10);
+
+/// How many it opens with.
+///
+/// **Why this value.** Chosen: the first number that is not ours, and the one with which the hole is seen from furthest beside it.
+///
+/// **Used by.** [`crate::projects::interstellar::higher_black_hole::HigherHoleSettings`].
+///
+/// **If you change it.** Only how it opens.
+pub const DEFAULT_HIGHER_HOLE_DIMENSIONS: u32 = 5;
+
+/// How far to either side of the hole's middle our space may be, along the hidden direction, in horizons.
+///
+/// **Why this value.** Chosen: past where the hole's shadow is gone from our space, at `2` horizons with five dimensions and nearer with more, so that it is seen to go and to come back.
+///
+/// **Used by.** [`crate::projects::interstellar::higher_black_hole::HigherHoleSettings`], its slider in the menu, and the sweep.
+///
+/// **If you change it.** Wider, and the sweep spends longer where there is little to see.
+pub const HIGHER_HOLE_SLIDE_RANGE: (f64, f64) = (-3.0, 3.0);
+
+/// `experiment_15`'s simulated seconds per real second.
+///
+/// **Why this value.** Chosen: with four dimensions a circle at eight horizons takes some nine seconds, and with five seventeen, so that what is placed near it is seen to fall.
+///
+/// **Used by.** [`crate::projects::interstellar::higher_black_hole::higher_black_hole`].
+///
+/// **If you change it.** Bodies take small steps of their own, so it is as accurate until [`HIGHER_HOLE_MAX_STEPS`](crate::core::constants::HIGHER_HOLE_MAX_STEPS) says otherwise.
+pub const HIGHER_HOLE_TIME_SCALE: f32 = 1_000.0;
+
+/// Where the camera of `experiment_15` starts, in horizons from the middle.
+///
+/// **Why this value.** Chosen: `26` horizons off, so the hole is in view with much of the sky, and `27°` up.
+///
+/// **Used by.** [`crate::projects::interstellar::higher_black_hole::higher_black_hole`].
+///
+/// **If you change it.** It must frame [`HIGHER_HOLE_FRAMED_HORIZONS`].
+pub const HIGHER_HOLE_CAMERA_HORIZONS: Vec3 = Vec3::new(0.0, 12.0, 23.0);
+
+/// What `experiment_15`'s opening view must contain, in horizons round the middle.
+///
+/// **Why this value.** Chosen: the hole, and the stars that are bent most round it.
+///
+/// **Used by.** [`crate::projects::interstellar::higher_black_hole::higher_black_hole`].
+///
+/// **If you change it.** [`HIGHER_HOLE_CAMERA_HORIZONS`] must still frame it.
+pub const HIGHER_HOLE_FRAMED_HORIZONS: f32 = 9.0;

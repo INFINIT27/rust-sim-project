@@ -645,8 +645,8 @@ pub fn draw_trails_system(
     origin: Option<Res<DrawOrigin>>,
     mut gizmos: Gizmos<TrailGizmos>,
 ) {
-    // In a wormhole a straight line between two places is not where light would show it.
-    if !config.visible || scene.wormhole.is_some() {
+    // In a wormhole, or by a hole drawn by its light's paths, a straight line between two places is not where light would show it.
+    if !config.visible || scene.wormhole.is_some() || scene.higher_hole.is_some() {
         return;
     }
 

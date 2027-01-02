@@ -118,6 +118,22 @@ pub use crate::projects::interstellar::wormhole::{
     is_wormhole, wormhole, WormholeForm, WormholeSettings,
 };
 
+// The black hole with more dimensions: its settings, its scene, where its bodies go, how it is drawn, and its panel.
+pub use crate::core::higher_hole::{free_fall, free_fall_aside, HigherHole, Shown};
+pub use crate::projects::interstellar::higher_black_hole::{
+    higher_black_hole, horizon_units, is_higher_hole, set_hole, HigherHoleSettings,
+};
+pub use crate::render::higher_hole_ray::{LightEnd, RayBall, RayBand, RayHigherHole};
+pub use crate::render::higher_hole_sky::{haze, star_light, star_near, star_spot, Star};
+pub use crate::render::higher_hole_view::{
+    higher_hole_keys_system, ray_higher_hole, restart_higher_hole_system, slide_space_system,
+    sync_higher_hole_bodies_system, sync_higher_hole_view_system, HigherHoleBall,
+    HigherHoleMaterial, HigherHoleSphere, HigherHoleUniform, HigherHoleViewPlugin,
+};
+pub use crate::ui::higher_hole_hud::{
+    higher_hole_hud_system, higher_hole_rows, higher_hole_says, side_view, HigherHoleHudPlugin,
+};
+
 // The interstellar objects the `B` key can place, and the catalog they come from.
 pub use crate::projects::interstellar::objects::{stellar_object, StellarObject};
 

@@ -153,9 +153,13 @@ pub enum Action {
     ToggleOutline,
     /// Show or hide the geometry view of the wormhole.
     ToggleWormholeMap,
-    /// Raise the layer of gas that is shown.
+    /// Give the black hole of `experiment_15` one dimension more, and four after the most.
+    NextDimensions,
+    /// Let our space go past the black hole of `experiment_15` by itself, along a hidden direction, or stop it.
+    SlideSpace,
+    /// Raise the layer of gas that is shown; in `experiment_15`, move our space on.
     LayerUp,
-    /// Lower the layer of gas that is shown.
+    /// Lower the layer of gas that is shown; in `experiment_15`, move our space back.
     LayerDown,
 }
 
@@ -176,7 +180,7 @@ pub struct ActionInfo {
 
 impl Action {
     /// Every action, in the order of [`crate::constants::ACTIONS`].
-    pub const ALL: [Action; 30] = [
+    pub const ALL: [Action; 32] = [
         Action::MoveForward,
         Action::MoveBack,
         Action::MoveLeft,
@@ -205,6 +209,8 @@ impl Action {
         Action::ToggleHud,
         Action::ToggleOutline,
         Action::ToggleWormholeMap,
+        Action::NextDimensions,
+        Action::SlideSpace,
         Action::LayerUp,
         Action::LayerDown,
     ];
@@ -247,7 +253,7 @@ impl Action {
 /// ```
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct KeyMap {
-    keys: [KeyCode; 30],
+    keys: [KeyCode; 32],
 }
 
 impl Default for KeyMap {

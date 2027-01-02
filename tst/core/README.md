@@ -16,6 +16,7 @@ for what is under test and the invariants these tests exist to pin.
 | `scene_tests.rs` | Tests over `Scene`, `Prop`, `Body`, `Pose`, `Color`, `Aabb`, `Scene::remove`, and the `step(dt)` seam. |
 | `integrator_tests.rs` | Tests over mutual gravitation and the integration step. |
 | `binary_tests.rs` | Two black holes in a scene: moved by their orbit, pulling on what is round them, and becoming one. |
+| `higher_hole_tests.rs` | Free fall round the hole keeps its energy and spin, turns as often as the formula says and falls as long as the textbook integral; circles hold with four dimensions, and none with more. Bodies out of our space against a path stepped in four directions of space; bodies left behind as our space moves. |
 | `wormhole_tests.rs` | One is heavy. Bodies coasting through a wormhole keep their energy and angular momentum, cross when their aim is inside the throat, meet only on the same side, and bounce. |
 | `transfer_tests.rs` | One is heavy. Plans reach the target's centre at `15.4 km/s` v∞; Earth→Moon and Io→Europa are flown through the live integrator and land; moon folding conserves mass and momentum; the segment-entry test; and one opt-in (`--release -- --ignored`) Earth→Mars voyage. |
 | `proptest-regressions/` | Committed proptest failure seeds. Tool-owned; no `README.md` required. |

@@ -1,11 +1,14 @@
-name = "reactor"
-defaultTargets = ["Reactor", "values"]
+name = "proofs"
+defaultTargets = ["Reactor", "Dimensions", "values"]
 
 [leanOptions]
 weak.linter.unusedSectionVars = false
 
 [[lean_lib]]
 name = "Reactor"
+
+[[lean_lib]]
+name = "Dimensions"
 
 [[lean_exe]]
 name = "values"

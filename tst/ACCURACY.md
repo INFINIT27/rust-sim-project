@@ -151,7 +151,7 @@ Gone through on 2026-12-28.
 | Shown | Reckoned by | Held by | Within |
 | --- | --- | --- | --- |
 | `picture:shader` the picture | its twin in `render::binary_ray` | `the_shader_mirrors_its_twin` | the same lines |
-| `picture:sky` where the sky is seen | `relativity::superposed` | `the_sky_is_where_the_reference_says` | as that test says |
+| `picture:sky` where the stars' light comes from | `relativity::superposed` | `the_sky_is_where_the_reference_says` | as that test says |
 | `picture:two-holes` two holes' spacetime, added | an exact solution | not held: there is none to hold it to; one alone, and both from afar, are right (`superposed_tests`) |  |
 | `body:orbit` how they fall together | `relativity::binary` | `a_wide_orbit_decays_as_peters_says` | as that test says |
 | `body:remnant` what they become | published fits | `the_remnant_is_what_its_fits_were_built_to_give` | as that test says |
@@ -349,3 +349,40 @@ Built on 2026-12-28. It has a scene and panels of its own; what it shares with t
 | `bent:warnings` that no limit is passed as it burns | the run | `no_limit_is_passed_however_short_a_frame_is` | none, by steps from `1/144` to `0.1 s` |
 | `bent:beside` it against the slim tokamak | `reactor_compare` | `it_is_held_against_the_tokamak_of_its_size_as_that_was_kept` | the other's figures to `3%` |
 | `bent:hub` how thick the hub's fins are drawn | `plasma::cage` | not held: the share of a case's width it leans on is used for the whole way to the axis | |
+
+## experiment_15
+
+Gone through on 2026-12-31; our space moving past the hole on 2027-01-01, and the haze in place of lines and beads on 2027-01-02.
+
+| Shown | Reckoned by | Held by | Within |
+| --- | --- | --- | --- |
+| `picture:shader` the picture | its twin in `render::higher_hole_ray` | `the_shader_draws_what_its_twin_follows` | 4 of 256 levels, but for one pixel in a thousand, at bodies' edges |
+| `picture:sky` where the sky is seen | the exact integral for light, itself held to N. Tsukamoto et al. (2014) | `light_ends_where_the_exact_integral_says` | 0.0015 rad; 0.01 within a twentieth of the shadow's edge |
+| `picture:shadow` the shadow's size | `dimensions::holes::shadow_radius` | `the_shadow_is_as_wide_as_light_says` | a thousandth |
+| `picture:steps` what a ray's steps do to it | steps half as long | `steps_half_as_long_end_in_the_same_place` | 0.001 rad |
+| `motion:bodies` how what is placed falls | the kept energy and spin, and the textbook integral for a fall from rest | `a_dropped_body_takes_as_long_as_the_integral_says` | a ten-thousandth of a horizon |
+| `motion:steps` what a body's steps do to it | steps far shorter | `shorter_steps_lead_to_the_same_place` | a hundred-thousandth of a horizon in a turn |
+| `motion:circles` that circles hold with our four dimensions and with no more | `dimensions::holes`, proved in Lean | `circles_hold_with_our_four_and_with_no_more` | 4 to 8 horizons, a hundredth too fast or too slow |
+| `panel:rows` the panel's figures | `dimensions::holes`; what is left beside the middle, proved in Lean | `the_figures_are_those_of_the_hole` | the digits shown |
+| `panel:says` what is said of our space and the hole | the same | `the_words_go_with_the_figures` | exact |
+| `panel:side` bodies from the side | the scene | `from_the_side_bodies_are_as_far_off_as_they_are` | rounding |
+| `space:sky` where the stars' light comes from beside the hole, along the hidden direction too | the exact integral for light, in the plane it goes in | `light_from_out_of_our_space_ends_where_the_exact_integral_says` | 0.0015 rad, past a tenth over the shadow's edge |
+| `space:eye` that what the eye sees is not squeezed | the hole's own measure of our space | `an_eye_beside_the_hole_measures_as_space_does` | rounding |
+| `space:shadow` the shadow as our space moves away | `dimensions::holes::slice_radius`; that it goes, proved in Lean | `the_shadow_shrinks_and_is_gone_as_our_space_moves_away` | a hundredth, from a hundred horizons off |
+| `space:colour` the haze's colour, by which slice our space is | `slice_colour`, over as far as our space goes | `the_colour_says_which_slice_it_is` | a thousandth, all over the sky |
+| `space:edge` that nothing marks off a part of our space | the haze a thousandth of a radian aside | `the_haze_is_all_over_and_has_no_edge` | some everywhere, and a thirtieth of its brightness apart |
+| `space:clouds` that the haze changes all over the sky | its clouds `1.5` horizons on, in each of 24 parts of it | `the_haze_changes_in_every_part_of_the_sky` | by a fifth of their spread in each, and by more than half on the whole |
+| `space:fine` haze finer than a pixel | its mean | `haze_finer_than_a_pixel_is_even` | rounding |
+| `space:haze` the haze round the hole | light bent out of our space would come from other slices' haze | not held: it is a mark and not a thing, and bends only as light's way in our three directions does; the stars bend in all four |  |
+| `space:bodies` how a body falls out of our space | a path stepped in all four directions of space, written out apart | `a_body_out_of_our_space_falls_as_through_four_directions` | a hundred-thousandth of a horizon |
+| `space:put` where our space is once it is moved by hand | how long the key is held, at the rate set | `our_space_goes_where_it_is_moved_and_stays_there` | rounding |
+| `space:leaving` how large a body is as it leaves | what is left of it | `a_body_leaving_our_space_shrinks_and_is_gone` | a hundredth of a horizon |
+| `space:drawn` where bodies are drawn | `HigherHole::shown` | `bodies_are_drawn_where_they_are_along_the_hidden_direction` | exact |
+| `space:star` how large a star is in our space | what a slice has of a ball | `a_star_grows_and_shrinks_as_a_slice_of_a_ball` | a hundredth of a horizon |
+| `space:whole` that all of our space moves, and not a part of it | the stars each slice cuts, in each of 24 parts of the sky | `the_whole_sky_changes_as_our_space_moves` | under a fifth still there `1.5` horizons on, and none `3` on |
+| `space:spread` the light of a star smaller than a pixel | that of the star | `a_star_spread_over_a_pixel_keeps_its_light` | a thousandth |
+| `space:beyond` what stars there would be along the hidden direction | nothing | not held: they and the haze are made up, as nothing says what would be there; the panel says so |  |
+| `space:move` what moving does to what is seen | light's shift and slant for a moving eye | not held: the eye is taken to stand still wherever our space is |  |
+| `body:light` the light of what is placed | how it would shift, dim and come late | not held: they are drawn in their own colour where they are now, and not where light left them |  |
+| `hole:size` how large the hole is | Sgr A*'s mass, if it did not spin and had four dimensions | not held: chosen the same for every number of dimensions, as nothing says what it would be |  |
+| `hole:dimensions` that there are more, as large as ours | nothing | not held: there is no sign of any; the experiment shows what they would do |  |

@@ -491,6 +491,25 @@ fn every_page_saves_a_file_that_loads_back_as_what_was_saved() {
         let error = parse(bad, BinaryFile::into_runtime).unwrap_err();
         assert!(error.contains("`eccentricity`"), "{error}");
     }
+    let higher_hole = HigherHoleSettings {
+        dimensions: 7,
+        sweep: false,
+        slide: -1.5,
+    };
+    let reloaded = save_and_reload(
+        HIGHER_HOLE_FILE,
+        &HigherHoleFile::from_runtime(&higher_hole),
+    );
+    assert_eq!(reloaded.higher_hole, higher_hole);
+    for (bad, key) in [
+        ("dimensions = 3", "`dimensions`"),
+        ("dimensions = 11", "`dimensions`"),
+        ("slide = nan", "`slide`"),
+        ("slide = 3.5", "`slide`"),
+    ] {
+        let error = parse(bad, HigherHoleFile::into_runtime).unwrap_err();
+        assert!(error.contains(key), "{error}");
+    }
     let error = parse("form = \"morris\"", WormholeFile::into_runtime).unwrap_err();
     assert!(error.contains("`form`"), "{error}");
 
